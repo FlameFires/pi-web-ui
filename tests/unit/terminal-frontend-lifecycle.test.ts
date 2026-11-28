@@ -6,7 +6,7 @@ import { _chatReducerForTest as reduce, type ChatState, type TerminalMeta } from
 import { makeTerminalBridge } from "../../web/src/terminal-bridge";
 
 const source = (path: string) => readFileSync(new URL(`../../web/src/${path}`, import.meta.url), "utf8");
-const chatSource = source("use-chat.ts");
+const chatSource = source("features/chat/use-chat.ts");
 const termSource = source("components/TermXterm.tsx");
 const execute = (code: string, context: Record<string, unknown>) =>
 	runInNewContext(stripTypeScriptTypes(code), context);

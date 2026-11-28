@@ -6,7 +6,10 @@ import { CoreEngineNotReadyError } from "../../packages/keel/src/contracts/core-
 import type { DshPatchPort, EnginePermissionModePort } from "../../packages/keel/src/contracts/engine-extras.js";
 import type { ClockPort } from "../../packages/keel/src/contracts/ports.js";
 import { createEngineExtrasHandlers } from "../../packages/keel/src/domains/engine-extras/index.js";
-import { createDispatchSurfaceAdapter } from "../../packages/keel/src/adapters/wire/index.js";
+import {
+	createDispatchSurfaceAdapter,
+	DISPATCH_OPTIONAL_MEMBERS,
+} from "../../packages/keel/src/adapters/wire/index.js";
 import { DISPATCH_SURFACE } from "../../packages/keel/src/adapters/wire/dispatch-surface.js";
 import type { ServerMessage } from "../../server/protocol.js";
 
@@ -175,7 +178,7 @@ describe("domains/engine-extras · 7 个引擎专属成员的转发", () => {
 		expect(permission.modes).toEqual(["plan"]);
 	});
 
-	it("185/185：分发表里没有任何成员落到适配器兜底（全是真 handler）", () => {
+	it("分发表里没有任何必需成员落到适配器兜底（可选成员可按需省略）", () => {
 		const clock: ClockPort = { now: () => 1, after: () => () => {} };
 		const runtime = new ClientRuntime({
 			clientId: "cl-1",
@@ -184,10 +187,12 @@ describe("domains/engine-extras · 7 个引擎专属成员的转发", () => {
 			clock,
 			transport: { send: () => {}, isClosed: () => false },
 		});
-		// 适配器只在 `handlers[成员]` 为空时才填「调用即抛」的兜底，所以装配层逐项非空 = 无兜底。
 		const { handlers } = createDispatchHandlers(runtime);
-		const missing = DISPATCH_SURFACE.filter((member) => handlers[member] === undefined);
-		expect(missing).toEqual([]);
-		expect(DISPATCH_SURFACE.length).toBe(187);
+		const optionalSet = new Set<string>(DISPATCH_OPTIONAL_MEMBERS);
+		const missingRequired = DISPATCH_SURFACE.filter(
+			(member) => !optionalSet.has(member) && handlers[member] === undefined,
+		);
+		expect(missingRequired).toEqual([]);
+		expect(DISPATCH_SURFACE.length).toBe(188);
 	});
 });

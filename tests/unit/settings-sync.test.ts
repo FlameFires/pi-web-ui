@@ -13,6 +13,10 @@ import {
 } from "../../web/src/settings-sync.js";
 
 const SETTINGS_SRC = readFileSync(join(__dirname, "..", "..", "web", "src", "components", "SettingsModal.tsx"), "utf8");
+const PROMPT_TAB_SRC = readFileSync(
+	join(__dirname, "..", "..", "web", "src", "components", "settings", "PromptTab.tsx"),
+	"utf8",
+);
 
 describe("设置补丁 overlay：map 字段必须按服务端合并语义叠加", () => {
 	it("局部 promptOverrides 补丁不能抹掉其它 token", () => {
@@ -109,13 +113,13 @@ describe("草稿重建：本地占用（编辑中 / 未回执）绝不被服务�
 
 describe("设置面板接线守卫（禁止退回“整块用服务端覆盖本地草稿”的写法）", () => {
 	it("段落覆盖草稿走 reconcileOverrideDraft，且保留 dirty 集合", () => {
-		expect(SETTINGS_SRC).toContain("reconcileOverrideDraft(prev, settings.promptOverrides, keepTokens)");
-		expect(SETTINGS_SRC).toContain("releaseConfirmedDrafts(");
-		expect(SETTINGS_SRC).toContain("overridesDirtyRef.current.add(tk)");
+		expect(PROMPT_TAB_SRC).toContain("reconcileOverrideDraft(prev, settings.promptOverrides, keepTokens)");
+		expect(PROMPT_TAB_SRC).toContain("releaseConfirmedDrafts(");
+		expect(PROMPT_TAB_SRC).toContain("overridesDirtyRef.current.add(tk)");
 	});
 
 	it("不再把局部 patch 当成整个 promptOverrides 重建草稿", () => {
-		expect(SETTINGS_SRC).not.toContain("for (const [k, v] of Object.entries(settings.promptOverrides ?? {}))");
+		expect(PROMPT_TAB_SRC).not.toContain("for (const [k, v] of Object.entries(settings.promptOverrides ?? {}))");
 	});
 
 	it("保存状态来自服务端回执（useSettingsSync），不再用定时器假装已保存", () => {
@@ -125,13 +129,13 @@ describe("设置面板接线守卫（禁止退回“整块用服务端覆盖本�
 	});
 
 	it("「恢复默认模板并清空所有覆盖」逐 token 发空串（空对象补丁删不掉服务端覆盖）", () => {
-		expect(SETTINGS_SRC).toContain("const clearing: Record<string, string> = {};");
-		expect(SETTINGS_SRC).toContain("promptOverrides: clearing,");
-		expect(SETTINGS_SRC).not.toContain("promptOverrides: {},");
+		expect(PROMPT_TAB_SRC).toContain("const clearing: Record<string, string> = {};");
+		expect(PROMPT_TAB_SRC).toContain("promptOverrides: clearing,");
+		expect(PROMPT_TAB_SRC).not.toContain("promptOverrides: {},");
 	});
 
 	it("覆盖编辑有自动落盘（不依赖 blur）+ 失焦提交", () => {
-		expect(SETTINGS_SRC).toContain("scheduleOverrideCommit(tk)");
-		expect(SETTINGS_SRC).toContain("commitOverride(tk)");
+		expect(PROMPT_TAB_SRC).toContain("scheduleOverrideCommit(tk)");
+		expect(PROMPT_TAB_SRC).toContain("commitOverride(tk)");
 	});
 });

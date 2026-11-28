@@ -11,15 +11,23 @@ const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
 /** 存量巨型文件的行数棘轮上限（只许随拆分下调，禁止上调）。 */
 const FILE_LINE_RATCHET: Record<string, number> = {
-	"web/src/styles.css": 41590,
-	"web/src/components/SettingsModal.tsx": 5027,
-	"web/src/App.tsx": 3980,
-	"web/src/components/LeftPanel.tsx": 3846,
-	"web/src/use-chat.ts": 3555,
-	"web/src/components/ChatInput.tsx": 2325,
-	"web/src/components/Message.tsx": 2291,
-	"web/src/components/ModelConfigModal.tsx": 2163,
-	"web/src/components/SCMPanel.tsx": 2104,
+	"web/src/styles.css": 6610,
+	"web/src/components/SettingsModal.tsx": 661,
+	"web/src/App.tsx": 795,
+	"web/src/components/LeftPanel.tsx": 495,
+	"web/src/use-chat.ts": 50,
+	"web/src/components/ChatInput.tsx": 1485,
+	"web/src/components/Message.tsx": 812,
+	"web/src/components/MessageList.tsx": 1125,
+	"web/src/components/RightPanel.tsx": 1120,
+	"web/src/components/TopBar.tsx": 1150,
+	"web/src/components/ToolInspectorModal.tsx": 130,
+	"web/src/components/DirectoryBrowser.tsx": 570,
+	"web/src/components/ToolCallBlock.tsx": 520,
+	"web/src/components/McpServersPanel.tsx": 150,
+	"web/src/components/BarItem.tsx": 510,
+	"web/src/components/ModelConfigModal.tsx": 1220,
+	"web/src/components/SCMPanel.tsx": 950,
 };
 
 function countLines(relPath: string): number {

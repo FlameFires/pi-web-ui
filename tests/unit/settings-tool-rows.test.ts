@@ -5,7 +5,10 @@ import { AGENT_TOOL_CATALOG, CONVERSATION_TOOL_NAME, TERMINAL_TOOL_NAMES } from 
 import { applyFlowState, buildFlowCategories, buildOnDemandOptions } from "../../web/src/tool-inventory.js";
 import { zh } from "../../web/src/i18n.js";
 
-const SETTINGS_SRC = readFileSync(join(__dirname, "..", "..", "web", "src", "components", "SettingsModal.tsx"), "utf8");
+const SETTINGS_SRC = readFileSync(
+	join(__dirname, "..", "..", "web", "src", "components", "settings", "ToolsTab.tsx"),
+	"utf8",
+);
 
 const LOOP_RENDERED = new Set<string>([...TERMINAL_TOOL_NAMES, CONVERSATION_TOOL_NAME]);
 
@@ -82,7 +85,7 @@ describe("设置「工具」页覆盖率", () => {
 			/const applyToolPromptOverride = \(name: string, override: UiToolPromptOverride \| null\) =>([\s\S]*?);/,
 		)?.[1];
 		expect(expression).toBeTruthy();
-		const apply = new Function("name", "override", "setPartial", `return ${expression?.trim()}`);
+		const apply = new Function("name", "override", "onPatch", `return ${expression?.trim()}`);
 		for (const name of ["conversation", "communicate"]) {
 			for (const override of [null, { description: "Shared prompt" }]) {
 				let result: unknown;

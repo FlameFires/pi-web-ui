@@ -8,6 +8,7 @@ import { LanguageProvider } from "../../web/src/i18n.js";
 import { getContextMenu, resetContextMenu } from "../../web/src/context-menu-state.js";
 import type { UiSlotEntry } from "../../web/src/ui-slots.js";
 import type { ChatState } from "../../web/src/use-chat.js";
+import { readStylesCss } from "./helpers/styles-css.js";
 
 const chatStub = {
 	status: "open",
@@ -447,17 +448,15 @@ describe("上下左右四栏通用 BarItem 渲染测试", () => {
 	});
 
 	it("styles.css 中锁定纯图标按钮在 no-labels 模式下边框为圆形（border-radius: 50%）", () => {
-		const fs = require("node:fs");
 		const path = require("node:path");
-		const css = fs.readFileSync(path.join(__dirname, "../../web/src/styles.css"), "utf8").replace(/^\t/gm, "");
+		const css = readStylesCss(path.join(__dirname, "../../web/src/styles.css")).replace(/^\t/gm, "");
 		expect(css).toContain("border-radius: 50%;");
 		expect(css).toMatch(/\.topbar\.no-labels[\s\S]*?border-radius:\s*50%/);
 	});
 
 	it("styles.css 中锁定带角标/额外内容的顶栏按钮在 no-labels 模式下悬浮与常态均为 7px 圆角矩形，防止畸变为椭圆", () => {
-		const fs = require("node:fs");
 		const path = require("node:path");
-		const css = fs.readFileSync(path.join(__dirname, "../../web/src/styles.css"), "utf8").replace(/^\t/gm, "");
+		const css = readStylesCss(path.join(__dirname, "../../web/src/styles.css")).replace(/^\t/gm, "");
 		expect(css).toMatch(
 			/\.topbar\.no-labels\s+\.chip:not\(:has\(svg ~ svg\)\):not\(:has\(\.bg-task-badge\)\):not\(:has\(\.update-badge\)\):not\(:has\(\.update-dot\)\):hover/,
 		);
@@ -465,9 +464,8 @@ describe("上下左右四栏通用 BarItem 渲染测试", () => {
 	});
 
 	it("styles.css 中锁定侧边栏隐藏文字，且有文字时是小圆角（7px），默认不显示边框", () => {
-		const fs = require("node:fs");
 		const path = require("node:path");
-		const css = fs.readFileSync(path.join(__dirname, "../../web/src/styles.css"), "utf8").replace(/^\t/gm, "");
+		const css = readStylesCss(path.join(__dirname, "../../web/src/styles.css")).replace(/^\t/gm, "");
 		expect(css).toMatch(/\.side-dock\s+\.bar-item-text\s*\{[^}]*display:\s*none;/);
 		expect(css).toMatch(/\.bar-item\s*\{[^}]*border:\s*1px\s*solid\s*transparent/);
 		expect(css).toMatch(/\.bar-item\s*\{[^}]*border-radius:\s*7px/);

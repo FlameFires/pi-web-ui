@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createElement } from "react";
@@ -10,9 +9,10 @@ import { GoalBar } from "../../web/src/components/GoalBar.js";
 import { setGoalCompose, setGoalPanelOpen } from "../../web/src/goal-compose.js";
 import { LanguageProvider } from "../../web/src/i18n.js";
 import type { GoalStatus } from "../../web/src/types.js";
+import { readStylesCss } from "./helpers/styles-css.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const CSS = readFileSync(join(ROOT, "web", "src", "styles.css"), "utf8");
+const CSS = readStylesCss(join(ROOT, "web", "src", "styles.css"));
 
 let root: Root | null = null;
 

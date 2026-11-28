@@ -19,6 +19,7 @@
 - [主题切换](#主题切换)
 - [CSS 分层（`@layer guard, base, theme, drawer;`）](#css-分层layer-guard-base-theme-drawer)
 - [中央列几何（消息列与输入框永远等宽对齐）](#中央列几何消息列与输入框永远等宽对齐)
+- [前端架构分层与功能边界](#前端架构分层与功能边界)
 
 ## 本轮对话计时
 
@@ -191,3 +192,15 @@ pi 的 `schedule` 创建任务时单独持久化创建来源（稳定 SDK 会话
 - **滚动容器补偿**：`.messages` 带 `scrollbar-gutter: stable both-edges`，内容盒左右各被扣掉一条 gutter，所以它用 `padding-inline: max(0px, calc(var(--chat-inset) - var(--msgs-gutter)))`（外面那层 `max(0px, …)` 是防御：负 padding 会让整条声明失效、内容直接贴边）；`--msgs-gutter` 由 `web/src/scrollbar-gutter.ts` 维护——首帧前用与 `.messages` 同设置的探针给初值（必须 `overflow-y: auto` + `stable both-edges`，用 `overflow-y: scroll` 量到的是叠加层滚动条 0px，与实际占位宽度不符，这正是历史上「消息列比输入框窄 20px」的根因），`.messages` 挂载后改用真实元素实测并覆盖，窗口尺寸变化时再校一次。
 - **提问导航条让位**：`qn-rail` 钉在消息区右侧 14~38px，桌面（≥641px，rail 仅此时存在）恒定预留 `--chat-rail: 48px`，左右同时加 → 两列依旧等宽、左右边缘依旧对齐；主列够宽时（居中留白 > 48px）`max()` 取原值，宽屏观感不变。恒定预留而非「有 rail 才预留」是为了避免第一条消息发出、rail 出现时整列突然缩 28px。
 - **回归**：`tests/chat-column-align-test.mjs`（多视口 × 宽屏聊天列开关 × 手机，逐一比对 `.msg` / `.msg-text` / `.msg-collapsed` / `.retry-notice` / `.inputbox` / `.goalbar` / `.slash-menu` / `.dialog-inline` 的左右边缘与宽度，并断言 rail 不压消息列）。
+
+## 前端架构分层与功能边界
+
+前端代码按职责分层组织（详见 [`docs/proposals/frontend-architecture-optimization.md`](proposals/frontend-architecture-optimization.md)）：
+
+- **`web/src/app/`**：应用外壳与跨功能编排（`WorkspaceShell`、通知/TTS、附件协调、工作区导航、UI 槽位与插件宿主桥），`web/src/App.tsx` 只保留顶层装配。
+- **`web/src/state/`**：聊天状态单源（`chat-types`、`chat-state`、`session-cache`、分段 `chat-reducer-*` 与 `use-chat-controller`），`web/src/use-chat.ts` 作为兼容门面保持对外导出不变。
+- **`web/src/features/`**：按业务域垂直切片——`settings/`、`sidebar/`、`messages/`、`composer/`，各自封装领域模型、Hooks 与子组件；门面组件（`SettingsModal`、`LeftPanel`、`Message`、`ChatInput`）只保留对外 props 契约与顶层布局。
+- **`web/src/styles/`**：按领域拆分的子样式（`canvas.css`、`device-center.css`、`device-groups.css`、`file-preview.css`、`mcp.css`、`inspector.css`、`plugin-manager.css`、`installed-plugins.css`、`scm.css`、`scheduler.css`、`template.css`、`prompt.css`、`smart.css`、`engine.css`、`tpl.css`、`dsh.css`、`preset.css`、`skills.css`、`toolflow.css`、`providers.css`、`question-card.css`、`slash-menu.css`、`terminal.css`、`sidebar.css`、`settings.css`、`icon-editor.css`、`topbar.css`、`messages.css`、`composer.css`、`quick-ask.css`、`workspace.css`、`dialogs.css`、`browser.css`、`plugins-ui.css`、`sound.css`、`attachments.css`、`statusbar.css`、`plan-board.css`、`present.css`），统一通过 `web/src/styles.css` 顶部的 `@import "./styles/..." layer(base);` 显式入层，不破坏 `@layer guard, base, theme, drawer;` 层序。
+- **守卫**：
+  - `tests/unit/frontend-arch-guard.test.ts`：存量巨型文件行数棘轮（只许降、不许升）。
+  - `tests/unit/frontend-boundaries.test.ts`：冻结 `web -> server` 运行时导入 allowlist（禁新增、清陈旧），禁止 `features/` 与 `components/` 反向依赖 `app/` 或 `App.tsx`，并校验 `./styles/` 子样式必须带 `layer(...)`。

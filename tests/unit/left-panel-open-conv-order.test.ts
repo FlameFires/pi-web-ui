@@ -10,9 +10,10 @@ import { LeftPanel } from "../../web/src/components/LeftPanel.js";
 import { setAppGlobals } from "../../web/src/app-globals.js";
 import { clearAllUnread, markConversationUnread } from "../../web/src/unread-conversations.js";
 import { conversationOrder, recordUserPrompt } from "../../web/src/conversation-order.js";
+import { readStylesCss } from "./helpers/styles-css.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const CSS = readFileSync(join(ROOT, "web/src/styles.css"), "utf8");
+const CSS = readStylesCss(join(ROOT, "web/src/styles.css"));
 const BOTS_CSS = readFileSync(join(ROOT, "web/src/components/agent-bots.css"), "utf8");
 
 let root: Root | null = null;

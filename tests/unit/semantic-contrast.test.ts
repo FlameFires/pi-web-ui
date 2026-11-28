@@ -3,6 +3,7 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { contrast, parseHex } from "../helpers/theme-contrast.js";
+import { readStylesCss } from "./helpers/styles-css.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const THEMES_DIR = join(ROOT, "themes");
@@ -81,7 +82,7 @@ function walk(dir: string, out: string[] = []): string[] {
 }
 
 describe("语义色实底的前景对比度", () => {
-	const stylesCss = readFileSync(STYLES_PATH, "utf8");
+	const stylesCss = readStylesCss(STYLES_PATH);
 	const themeFiles = readdirSync(THEMES_DIR).filter((f) => f.endsWith(".css"));
 	const cases = themeFiles.map((file) => ({ file, css: readFileSync(join(THEMES_DIR, file), "utf8") }));
 

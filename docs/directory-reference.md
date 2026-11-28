@@ -201,9 +201,13 @@ server/
 
 ```
 web/src/
-├── App.tsx             # 顶层布局
+├── App.tsx             # 顶层布局与装配
+├── app/                # 应用外壳与跨功能编排（WorkspaceShell / 通知 TTS / 附件 / 导航 / UI 槽位 / 插件桥）
+├── state/              # 聊天状态单源（chat-types / chat-state / session-cache / chat-reducer-* / use-chat-controller）
+├── features/           # 业务垂直切片（settings / sidebar / messages / composer）
+├── styles/             # 分层子样式（canvas.css 等，由 styles.css 经 @import ... layer(base) 引入）
 ├── main.tsx            # 入口：首帧前应用主题防闪烁 + initAuthToken
-├── use-chat.ts         # ★ useChat()：WebSocket 连接管理、reducer 状态机、终端 bridge
+├── use-chat.ts         # ★ useChat() 兼容门面（实际状态机与控制器在 state/）
 ├── app-globals.ts      # ★ 全局运行态 store（engine/managed/tabs/版本号 + 全局发送器 appSend）
 ├── types.ts            # ★ wire 协议 re-export shim（export type * from "../../server/protocol"）
 ├── protocol-version.ts # 协议版本 re-export（单源在 server/protocol-version.ts）

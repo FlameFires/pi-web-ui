@@ -1,8 +1,7 @@
 # 前端结构与可维护性优化方案
 
-> 状态：**提案（未落地）**。
-> 目标：参照 `packages/keel/src/` 已经落地的分层、端口和边界守卫，把前端从“少量巨型编排文件”逐步改造成“状态有所有者、功能有边界、对外接口稳定”的结构。
-> 本文只定义方案与验收，不代表立即修改业务代码。
+> 状态：**已落地（F1–F7）**。
+> 验收记录：已完成 `SettingsModal`（F1）、`use-chat`（F2）、`App.tsx`（F3）、`LeftPanel.tsx`（F4）、`Message.tsx` / `ChatInput.tsx`（F5）、共享边界守卫与 `canvas.css` 分层拆分（F6），以及文档同步与棘轮预算下调（F7）。守卫：`tests/unit/frontend-arch-guard.test.ts`、`tests/unit/frontend-boundaries.test.ts`。
 
 ## 目录
 

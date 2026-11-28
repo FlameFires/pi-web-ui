@@ -1,7 +1,6 @@
 import {
 	Fragment,
 	memo,
-	startTransition,
 	useCallback,
 	useEffect,
 	useLayoutEffect,
@@ -10,23 +9,16 @@ import {
 	useState,
 	type ReactNode,
 } from "react";
-import { flushSync } from "react-dom";
 
 import type { CSSProperties } from "react";
 import { FiArrowDown, FiChevronRight } from "react-icons/fi";
-import type { ClientMessage, PromptAttachment, ToolStatus, UiMessage, UiState } from "../types";
-import { Message, asText } from "./Message";
-import { Markdown } from "./Markdown";
-import { appResourceUrl } from "../base-url";
-import { openImageLightbox } from "../image-lightbox-bridge";
-import { openFilePreview } from "../file-preview-bridge";
+import type { PromptAttachment, ToolStatus, UiMessage, UiState } from "../types";
+import { Message } from "./Message";
 
 import { collectQuestionAttachments } from "../question-attachments";
 import { questionNavLayout } from "../question-nav";
 import { useHideQuestionNav } from "../chat-width-settings";
 
-import { parseSkillBlock } from "../skill-block";
-import { computeEarlierCount } from "../history-window";
 import { CollapsedMessage } from "./CollapsedMessage";
 import { reviewFoldKind } from "../goal-review-fold";
 import { useFlowStreamMode } from "../flow-mode";
@@ -51,10 +43,21 @@ import { useT } from "../i18n";
 import { isExportableMessage, setExportMessageCatalog, useExportImage } from "../export-image-state";
 import { SaveImageDialog } from "./SaveImageDialog";
 import { SelectionQuoteButton } from "./SelectionQuoteButton";
-import { TextQuoteCard } from "./TextQuoteCard";
 import { splitQuotedPrompt } from "../../../server/text-quote.js";
 import { appSend } from "../app-globals";
 import { resolveMessageIdForJump } from "../session-url";
+import { CompactionBanner, QueuedMessage } from "../features/messages/list/MessageListBanners";
+import {
+	clusterMessages,
+	estimateClusterHeight,
+	isPureToolMessage,
+	syncStreamRenderKeys,
+	type ClusterOptions,
+	type MessageClusterItem,
+	type StreamKeyTracker,
+} from "../features/messages/list/message-clustering";
+import { useReversePagination } from "../features/messages/list/use-reverse-pagination";
+import { useQuestionNav } from "../features/messages/list/use-question-nav";
 
 const EMPTY_LIVE = new Map<string, { toolName: string; text: string }>();
 const EMPTY_ID_SET: ReadonlySet<string> = new Set();
@@ -68,250 +71,18 @@ const LAZY_MOUNT_MARGIN = 1200;
 const LAZY_UNMOUNT_MARGIN = 2400;
 const ALWAYS_BUDGET = 1600;
 
-function QueuedMessage({
-	kind,
-	text,
-	index,
-	id,
-	onRemoveQueued,
-	onRecallQueued,
-}: {
-	kind: "steer" | "followUp";
-	text: string;
-	index: number;
-	id?: string;
-	onRemoveQueued?: (kind: "steer" | "followUp", text: string, index: number, id?: string) => void;
-	onRecallQueued?: (kind: "steer" | "followUp", text: string, index: number, id?: string) => void;
-}) {
-	const t = useT();
-	const parsed = splitQuotedPrompt(text);
-	return (
-		<div className="msg msg-user msg-queued" data-role="user">
-			<div className="msg-meta">
-				<span className="msg-role">{t("role.user")}</span>
-				<span className={`queued-tag ${kind === "steer" ? "steer" : "follow"}`}>
-					{kind === "steer" ? t("queueSteerTag") : t("queueFollowTag")}
-				</span>
-				<div className="msg-queued-actions">
-					{onRecallQueued && (
-						<button
-							type="button"
-							className="msg-queued-recall"
-							title={t("queueRecallTip")}
-							aria-label={t("queueRecallTip")}
-							onClick={() => onRecallQueued(kind, text, index, id)}
-						>
-							↩
-						</button>
-					)}
-					{onRemoveQueued && (
-						<button
-							type="button"
-							className="msg-queued-remove"
-							title={t("queueRemoveTip")}
-							aria-label={t("queueRemoveTip")}
-							onClick={() => onRemoveQueued(kind, text, index, id)}
-						>
-							✕
-						</button>
-					)}
-				</div>
-			</div>
-			<div className="msg-body">
-				<div className="msg-text">
-					{parsed.quotes.map((quote, i) => (
-						<TextQuoteCard key={`quote-${i}`} quote={quote} />
-					))}
-					{parsed.attachments && parsed.attachments.length > 0 && (
-						<div className="queued-attachments">
-							{parsed.attachments.map((att, i) => {
-								const hasPath = Boolean(
-									att.path && att.type !== "page" && att.type !== "conversation" && att.type !== "canvas",
-								);
-								const canPreview = Boolean(att.url || hasPath);
-								const handleClick = () => {
-									if (att.url) {
-										openImageLightbox({
-											src: att.url.startsWith("/") ? appResourceUrl(att.url) : att.url,
-											alt: att.name,
-										});
-									} else if (hasPath && att.path) {
-										openFilePreview({ path: att.path, name: att.name });
-									}
-								};
-								return (
-									<span
-										key={`att-${i}`}
-										className={`queued-att-chip${canPreview ? " previewable" : ""}`}
-										title={
-											canPreview ? `${att.name} (${att.url ? t("toolImageZoom") : t("fileOpenPreview")})` : att.name
-										}
-										onClick={canPreview ? handleClick : undefined}
-										role={canPreview ? "button" : undefined}
-										tabIndex={canPreview ? 0 : undefined}
-										onKeyDown={
-											canPreview
-												? (e) => {
-														if (e.key === "Enter" || e.key === " ") {
-															e.preventDefault();
-															handleClick();
-														}
-													}
-												: undefined
-										}
-									>
-										<span className="queued-att-icon">
-											{att.type === "image" || att.type === "vision-bridge"
-												? "🖼️"
-												: att.type === "folder"
-													? "📁"
-													: att.type === "page"
-														? "🌐"
-														: att.type === "conversation"
-															? "💬"
-															: "📎"}
-										</span>
-										<span className="queued-att-name">{att.name}</span>
-									</span>
-								);
-							})}
-						</div>
-					)}
-					{parsed.text ? <Markdown text={parsed.text} hardBreaks /> : null}
-				</div>
-			</div>
-		</div>
-	);
-}
-
-function CompactionBanner({ compaction }: { compaction: NonNullable<UiState["compaction"]> }) {
-	const t = useT();
-	const [, setTick] = useState(0);
-	useEffect(() => {
-		const timer = setInterval(() => setTick((n) => n + 1), 1000);
-		return () => clearInterval(timer);
-	}, []);
-	const elapsed = Math.max(0, Math.floor((Date.now() - compaction.startedAt) / 1000));
-	const reason =
-		compaction.reason === "manual"
-			? t("compactingReasonManual")
-			: compaction.reason === "overflow"
-				? t("compactingReasonOverflow")
-				: t("compactingReasonThreshold");
-	return (
-		<div className="compact-notice" role="status">
-			<span className="compact-pulse" />
-			<span className="compact-text">
-				{t("compactingContext")} · {elapsed}s
-			</span>
-			<span className="compact-reason">{reason}</span>
-		</div>
-	);
-}
+export {
+	clusterMessages,
+	estimateClusterHeight,
+	isPureToolMessage,
+	syncStreamRenderKeys,
+	type ClusterOptions,
+	type MessageClusterItem,
+	type StreamKeyTracker,
+};
 
 function hasToolCall(m: UiMessage): boolean {
 	return m.content.some((b) => b.type === "toolCall");
-}
-
-export interface StreamKeyTracker {
-	convKey: string;
-	pending: { index: number; streamKey: string } | null;
-	finalizedMap: Map<string, string>;
-}
-
-export function syncStreamRenderKeys(
-	tracker: StreamKeyTracker,
-	convKey: string,
-	persistedMessages: readonly Pick<UiMessage, "id" | "role">[],
-	streamingMessage: Pick<UiMessage, "id" | "role"> | null | undefined,
-	onTransferred?: (fromStreamKey: string, toMessageId: string) => void,
-): ReadonlyMap<string, string> {
-	if (tracker.convKey !== convKey) {
-		tracker.convKey = convKey;
-		tracker.pending = null;
-		tracker.finalizedMap.clear();
-	}
-	if (tracker.pending && streamingMessage?.id !== tracker.pending.streamKey) {
-		const { index, streamKey } = tracker.pending;
-		for (let i = Math.max(0, index); i < persistedMessages.length; i++) {
-			const candidate = persistedMessages[i];
-			if (candidate.role === "assistant" && !tracker.finalizedMap.has(candidate.id)) {
-				tracker.finalizedMap.set(candidate.id, streamKey);
-				onTransferred?.(streamKey, candidate.id);
-				break;
-			}
-		}
-		tracker.pending = null;
-	}
-	if (streamingMessage && tracker.pending?.streamKey !== streamingMessage.id) {
-		tracker.pending = { index: persistedMessages.length, streamKey: streamingMessage.id };
-	}
-	return tracker.finalizedMap;
-}
-
-function hasMeaningfulText(m: UiMessage): boolean {
-	if (!Array.isArray(m.content)) return false;
-	return m.content.some((b) => {
-		const t = asText(b);
-		return t && t.text.trim().length > 0;
-	});
-}
-
-export function isPureToolMessage(m: UiMessage): boolean {
-	if (m.role && m.role !== "assistant") return false;
-	if (m.customType) return false;
-	if (!Array.isArray(m.content) || m.content.length === 0) return false;
-	if (hasMeaningfulText(m)) return false;
-	return m.content.some((b) => b.type === "toolCall" || b.type === "thinking");
-}
-
-function isAssistantFlowMessage(m: UiMessage): boolean {
-	if (m.customType) return false;
-	return m.role === "assistant" || !m.role;
-}
-
-export type MessageClusterItem =
-	{ type: "single"; message: UiMessage } | { type: "tool_cluster"; id: string; messages: UiMessage[] };
-
-export interface ClusterOptions {
-	mergeTurns?: boolean;
-}
-
-export function clusterMessages(list: readonly UiMessage[], opts?: ClusterOptions): MessageClusterItem[] {
-	const mergeTurns = !!opts?.mergeTurns;
-	const out: MessageClusterItem[] = [];
-	let currentCluster: { type: "tool_cluster"; id: string; messages: UiMessage[] } | null = null;
-
-	for (let i = 0; i < list.length; i++) {
-		const m = list[i];
-		if (m.role === "system" || m.role === "toolResult") continue;
-		const fold = reviewFoldKind(m);
-
-		const isAssistantCandidate = isAssistantFlowMessage(m);
-		const pureTool = isPureToolMessage(m);
-		const isTrailingStreamCandidate =
-			!pureTool && !!currentCluster && isAssistantCandidate && !fold && i === list.length - 1 && !hasMeaningfulText(m);
-
-		const joinsCluster = fold ? false : mergeTurns ? isAssistantCandidate : pureTool || isTrailingStreamCandidate;
-
-		if (joinsCluster) {
-			if (!currentCluster) {
-				currentCluster = { type: "tool_cluster", id: `cluster-${m.id}`, messages: [m] };
-				out.push(currentCluster);
-			} else {
-				currentCluster.messages.push(m);
-			}
-		} else {
-			currentCluster = null;
-			out.push({ type: "single", message: m });
-		}
-	}
-	return out;
-}
-
-export function estimateClusterHeight(messages: readonly UiMessage[], merged = false): number {
-	if (merged) return Math.max(48, Math.ceil(messages.length / 4) * 30);
-	return Math.max(48, messages.length * 52);
 }
 
 interface LazyToolClusterProps {
@@ -530,309 +301,29 @@ export function MessageList({
 	const lastSweepCountRef = useRef(0);
 	const sweepIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-	const defaultPageSize = flowStream ? Math.max(240, keepRecentCount * 2) : Math.max(60, keepRecentCount * 2);
-	const earlierPageSize = flowStream ? 120 : 30;
-	const FIRST_PAINT_COUNT = 10;
-	const firstPaintSize = Math.min(defaultPageSize, FIRST_PAINT_COUNT);
-	const [visibleCount, setVisibleCount] = useState<number>(() => firstPaintSize);
-	const convKey = `${state.conversationId ?? ""}:${state.sessionFile ?? ""}`;
-	const [lastPreview, setLastPreview] = useState(preview);
-	const previewHandoff = lastPreview && !preview;
-	if (lastPreview !== preview) setLastPreview(preview);
-	const prevPagingConvKeyRef = useRef(convKey);
-	const prevMsgLenRef = useRef(messages.length);
-	const prevFirstMsgIdRef = useRef(messages[0]?.id);
-	const initialPreloadConvRef = useRef<string | null>(null);
-	const pendingAnchorRef = useRef<{
-		sh: number;
-		st: number;
-		id: string | null;
-		top: number;
-		msgLen: number;
-		firstId: string | undefined;
-	} | null>(null);
-	const pagePendingRef = useRef(false);
-	const [anchorLock, setAnchorLock] = useState(false);
-	const anchorLockRef = useRef(false);
-	const setAnchorLockBoth = useCallback((v: boolean) => {
-		anchorLockRef.current = v;
-		setAnchorLock(v);
-	}, []);
-	const settleRafRef = useRef(0);
-	const settleBaseRef = useRef<{ id: string | null; top: number; sh: number; st: number } | null>(null);
-	const findTopAnchor = useCallback((): { id: string | null; top: number } | null => {
-		const el = scrollRef.current;
-		if (!el) return null;
-		const cTop = el.getBoundingClientRect().top;
-		const nodes = el.querySelectorAll<HTMLElement>("[data-lazy-id]");
-		for (let i = 0; i < nodes.length; i++) {
-			const node = nodes[i];
-			const r = node.getBoundingClientRect();
-			if (r.bottom > cTop + 2) return { id: node.dataset.lazyId ?? null, top: r.top - cTop };
-		}
-		return null;
-	}, []);
-	const cancelSettle = useCallback(() => {
-		if (settleRafRef.current) {
-			cancelAnimationFrame(settleRafRef.current);
-			settleRafRef.current = 0;
-		}
-		settleBaseRef.current = null;
-	}, []);
-	const capturePrependAnchor = useCallback(() => {
-		const el = scrollRef.current;
-		const a = findTopAnchor();
-		pendingAnchorRef.current = {
-			sh: el ? el.scrollHeight : 0,
-			st: el ? el.scrollTop : 0,
-			id: a?.id ?? null,
-			top: a?.top ?? 0,
-			msgLen: messages.length,
-			firstId: messages[0]?.id,
-		};
-	}, [findTopAnchor, messages]);
-	const restorePrependAnchor = useCallback((pend: { sh: number; st: number; id: string | null; top: number }) => {
-		const el = scrollRef.current;
-		if (!el) return;
-		if (pend.id) {
-			let node: HTMLElement | null = null;
-			try {
-				node = el.querySelector<HTMLElement>('[data-lazy-id="' + CSS.escape(pend.id) + '"]');
-			} catch {
-				node = null;
-			}
-			if (node) {
-				const drift = node.getBoundingClientRect().top - el.getBoundingClientRect().top - pend.top;
-				if (drift !== 0) el.scrollTop += drift;
-				return;
-			}
-		}
-		el.scrollTop = pend.st + (el.scrollHeight - pend.sh);
-	}, []);
-	const settlePrepend = useCallback(() => {
-		const pend = pendingAnchorRef.current;
-		const el = scrollRef.current;
-		if (!el || !pend) return;
-		cancelSettle();
-		setAnchorLockBoth(true);
-		restorePrependAnchor(pend);
-		const cur = findTopAnchor();
-		settleBaseRef.current = {
-			id: cur?.id ?? null,
-			top: cur?.top ?? 0,
-			sh: el.scrollHeight,
-			st: el.scrollTop,
-		};
-		let frames = 0;
-		let still = 0;
-		const step = () => {
-			settleRafRef.current = 0;
-			const root = scrollRef.current;
-			const base = settleBaseRef.current;
-			if (!root || !base) {
-				setAnchorLockBoth(false);
-				return;
-			}
-			if (Math.abs(root.scrollTop - base.st) > 2) {
-				const fresh = findTopAnchor();
-				settleBaseRef.current = {
-					id: fresh?.id ?? null,
-					top: fresh?.top ?? 0,
-					sh: root.scrollHeight,
-					st: root.scrollTop,
-				};
-				still = 0;
-			} else {
-				let drift = 0;
-				let found = false;
-				if (base.id) {
-					let node: HTMLElement | null = null;
-					try {
-						node = root.querySelector<HTMLElement>('[data-lazy-id="' + CSS.escape(base.id) + '"]');
-					} catch {
-						node = null;
-					}
-					if (node) {
-						found = true;
-						drift = node.getBoundingClientRect().top - root.getBoundingClientRect().top - base.top;
-					}
-				}
-				if (!found) {
-					drift = root.scrollHeight - base.sh;
-					const fresh = findTopAnchor();
-					if (drift !== 0) root.scrollTop += drift;
-					settleBaseRef.current = {
-						id: fresh?.id ?? null,
-						top: fresh?.top ?? 0,
-						sh: root.scrollHeight,
-						st: root.scrollTop,
-					};
-				} else {
-					if (drift !== 0) root.scrollTop += drift;
-					settleBaseRef.current = { ...base, sh: root.scrollHeight, st: root.scrollTop };
-				}
-				still = drift === 0 ? still + 1 : 0;
-			}
-			frames++;
-			if ((still >= 3 && frames >= 4) || frames >= 30) {
-				settleBaseRef.current = null;
-				setAnchorLockBoth(false);
-				return;
-			}
-			settleRafRef.current = requestAnimationFrame(step);
-		};
-		settleRafRef.current = requestAnimationFrame(step);
-	}, [cancelSettle, findTopAnchor, restorePrependAnchor, setAnchorLockBoth]);
-	if (prevPagingConvKeyRef.current !== convKey || previewHandoff) {
-		prevPagingConvKeyRef.current = convKey;
-		initialPreloadConvRef.current = null;
-		setVisibleCount(
-			previewHandoff ? Math.max(firstPaintSize, Math.min(visibleCount, prevMsgLenRef.current)) : firstPaintSize,
-		);
-		prevMsgLenRef.current = messages.length;
-		prevFirstMsgIdRef.current = messages[0]?.id;
-		pendingAnchorRef.current = null;
-		cancelSettle();
-		if (anchorLockRef.current) setAnchorLockBoth(false);
-		pagePendingRef.current = false;
-	}
-	useLayoutEffect(() => {
-		const delta = messages.length - prevMsgLenRef.current;
-		prevMsgLenRef.current = messages.length;
-		const firstId = messages[0]?.id;
-		const isPrepend = firstId !== prevFirstMsgIdRef.current;
-		prevFirstMsgIdRef.current = firstId;
-
-		if (delta <= 0) return;
-		setVisibleCount((cur) => cur + delta);
-		if (!isPrepend) return;
-		pagePendingRef.current = false;
-		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [messages.length]);
-	useLayoutEffect(() => {
-		const pend = pendingAnchorRef.current;
-		if (!pend) return;
-		const firstId = messages[0]?.id;
-		const serverArrived = firstId !== pend.firstId;
-		const pureLocal = messages.length === pend.msgLen && !serverArrived;
-		if (!serverArrived && !pureLocal) return;
-		if (pagePendingRef.current && pureLocal) {
-			settlePrepend();
-			capturePrependAnchor();
-			return;
-		}
-		pendingAnchorRef.current = null;
-		settlePrepend();
-		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [visibleCount]);
-
-	const isPagingActive = !!reversePagination && !exportImage.open && !searchOpen;
-	useEffect(() => {
-		if (!isPagingActive || visibleCount >= defaultPageSize) return;
-		let raf2 = 0;
-		const raf1 = requestAnimationFrame(() => {
-			raf2 = requestAnimationFrame(() => {
-				startTransition(() => setVisibleCount((cur) => (cur < defaultPageSize ? defaultPageSize : cur)));
-			});
-		});
-		return () => {
-			cancelAnimationFrame(raf1);
-			cancelAnimationFrame(raf2);
-		};
-	}, [isPagingActive, visibleCount, defaultPageSize, convKey]);
-	const effectiveVisibleCount = isPagingActive ? Math.min(messages.length, visibleCount) : messages.length;
-	useEffect(() => {
-		pagePendingRef.current = false;
-	}, [state.historyStart, state.historyTotal]);
-	const historyStart = Math.max(0, state.historyStart ?? 0);
-	const historyStartRef = useRef(historyStart);
-	historyStartRef.current = historyStart;
-	const earlierCount = computeEarlierCount({
-		isPagingActive,
-		totalMessages: messages.length,
+	const {
+		convKey,
+		previewHandoff,
+		anchorLock,
 		visibleCount,
-		historyStart,
+		setVisibleCount,
+		isPagingActive,
+		hasEarlier,
+		visibleMessages,
+		loadEarlier,
+		cancelSettle,
+	} = useReversePagination({
+		state,
+		messages,
+		preview,
+		readOnly,
+		reversePagination,
+		flowStream,
+		keepRecentCount,
+		exportOpen: exportImage.open,
+		searchOpen,
+		scrollRef,
 	});
-	const hasEarlier = !preview && !exportImage.open && !searchOpen && earlierCount > 0;
-	const visibleMessages =
-		isPagingActive && effectiveVisibleCount < messages.length ? messages.slice(-effectiveVisibleCount) : messages;
-
-	const requestServerPage = useCallback(
-		(opts: { count?: number; all?: boolean }) => {
-			if (preview || readOnly) return;
-			if (pagePendingRef.current) return;
-			pagePendingRef.current = true;
-			cancelSettle();
-			capturePrependAnchor();
-			const firstMsgId = messages[0]?.id;
-			const curStart = historyStartRef.current;
-			appSend(
-				opts.all
-					? ({
-							type: "load_earlier_messages",
-							all: true,
-							conversationId: state.conversationId ?? undefined,
-							beforeId: firstMsgId,
-							before: curStart,
-						} satisfies ClientMessage)
-					: ({
-							type: "load_earlier_messages",
-							count: opts.count ?? earlierPageSize,
-							conversationId: state.conversationId ?? undefined,
-							beforeId: firstMsgId,
-							before: curStart,
-						} satisfies ClientMessage),
-			);
-			setTimeout(() => {
-				pagePendingRef.current = false;
-			}, 3000);
-		},
-		[preview, readOnly, messages, earlierPageSize, cancelSettle, capturePrependAnchor, state.conversationId],
-	);
-
-	const loadEarlier = useCallback(
-		(count?: number) => {
-			if (preview) return;
-			const page = count ?? earlierPageSize;
-			cancelSettle();
-			if (isPagingActive && messages.length - visibleCount >= page) {
-				capturePrependAnchor();
-				setVisibleCount((cur) => Math.min(messages.length, cur + page));
-				return;
-			}
-			if (isPagingActive && messages.length > visibleCount) {
-				capturePrependAnchor();
-				setVisibleCount(messages.length);
-			}
-			if (historyStartRef.current > 0) requestServerPage({ count: page });
-		},
-		[isPagingActive, messages, visibleCount, requestServerPage, earlierPageSize, cancelSettle, capturePrependAnchor],
-	);
-
-	const hasEarlierRef = useRef(hasEarlier);
-	hasEarlierRef.current = hasEarlier;
-	const loadEarlierRef = useRef(loadEarlier);
-	loadEarlierRef.current = loadEarlier;
-
-	useEffect(() => {
-		const cid = state.conversationId;
-		if (!cid || initialPreloadConvRef.current === cid) return;
-		if (!hasEarlier || preview) return;
-		const timer = setTimeout(() => {
-			if (initialPreloadConvRef.current === cid) return;
-			initialPreloadConvRef.current = cid;
-			if (hasEarlierRef.current) {
-				loadEarlier();
-			}
-		}, 150);
-		return () => clearTimeout(timer);
-	}, [state.conversationId, hasEarlier, preview, loadEarlier]);
-
-	const needsFullHistory = !preview && (searchOpen || exportImage.open);
-	useEffect(() => {
-		if (!needsFullHistory) return;
-		if (historyStartRef.current > 0) requestServerPage({ all: true });
-	}, [needsFullHistory, requestServerPage]);
 
 	const clusteredItems = useMemo(() => {
 		const items = clusterMessages(visibleMessages, clusterOptions);
@@ -1057,80 +548,22 @@ export function MessageList({
 		[],
 	);
 
-	const questions = useMemo(() => {
-		const qs: { id: string; text: string }[] = [];
-		for (const m of state.messages) {
-			if (m.role !== "user") continue;
-			const joined = m.content
-				.map((b) => asText(b)?.text ?? "")
-				.filter(Boolean)
-				.join(" ");
-			const sb = parseSkillBlock(joined);
-			const text = sb ? (sb.userMessage ?? `skill:${sb.name}`) : joined.trim();
-			if (!text) continue;
-			qs.push({ id: m.id, text });
-		}
-		return qs;
-	}, [state.messages]);
-
-	const qnIndex = useMemo(() => {
-		const m = new Map<string, number>();
-		questions.forEach((q, i) => m.set(q.id, i));
-		return m;
-	}, [questions]);
-
-	const [activeIdx, setActiveIdx] = useState(-1);
-	const activeIdxRef = useRef(-1);
-	const activeRafRef = useRef(0);
-	const questionsRef = useRef(questions);
-	useEffect(() => {
-		questionsRef.current = questions;
-	}, [questions]);
-
-	const updateActiveFromScroll = useCallback(() => {
-		const el = scrollRef.current;
-		const qs = questionsRef.current;
-		if (!el || qs.length === 0) return;
-		if (stickRef.current && !escapedRef.current) {
-			const lastIdx = qs.length - 1;
-			if (lastIdx !== activeIdxRef.current) {
-				activeIdxRef.current = lastIdx;
-				setActiveIdx(lastIdx);
-			}
-			return;
-		}
-		const containerTop = el.getBoundingClientRect().top;
-		const margin = 140;
-		let best = -1;
-		for (let i = 0; i < qs.length; i++) {
-			const node = elsRef.current.get(qs[i].id) ?? el.querySelector<HTMLElement>(`[data-msg-id="${qs[i].id}"]`);
-			if (!node) continue;
-			if (node.getBoundingClientRect().top <= containerTop + margin) best = i;
-			else break;
-		}
-		if (best !== activeIdxRef.current) {
-			activeIdxRef.current = best;
-			setActiveIdx(best);
-		}
-	}, []);
-
-	const scheduleActiveFromScroll = useCallback(() => {
-		if (activeRafRef.current) return;
-		activeRafRef.current = requestAnimationFrame(() => {
-			activeRafRef.current = 0;
-			updateActiveFromScroll();
-		});
-	}, [updateActiveFromScroll]);
-
-	useEffect(() => () => cancelAnimationFrame(activeRafRef.current), []);
-
-	useEffect(() => {
-		updateActiveFromScroll();
-	}, [questions, updateActiveFromScroll]);
-
 	const expand = useCallback((id: string) => {
 		setExpanded((prev) => (prev.has(id) ? prev : new Set(prev).add(id)));
 	}, []);
+
+	const { questions, qnIndex, activeIdx, scheduleActiveFromScroll, jumpTo } = useQuestionNav({
+		messages: state.messages,
+		visibleCount,
+		setVisibleCount,
+		isPagingActive,
+		scrollRef,
+		stickRef,
+		escapedRef,
+		elsRef,
+		expand,
+		setPinned,
+	});
 
 	useLayoutEffect(() => {
 		setExportMessageCatalog(
@@ -1173,38 +606,6 @@ export function MessageList({
 			return next;
 		});
 	}, []);
-
-	const jumpTo = useCallback(
-		(id: string) => {
-			if (isPagingActive) {
-				const targetIdx = messages.findIndex((m) => m.id === id);
-				if (targetIdx !== -1 && targetIdx < messages.length - visibleCount) {
-					flushSync(() => {
-						setVisibleCount(messages.length - targetIdx + 5);
-					});
-				}
-			}
-			flushSync(() => {
-				expand(id);
-				setPinned((prev) => (prev.has(id) ? prev : new Set(prev).add(id)));
-			});
-			const qIdx = questionsRef.current.findIndex((q) => q.id === id);
-			activeIdxRef.current = qIdx;
-			setActiveIdx(qIdx);
-			requestAnimationFrame(() => {
-				const el = scrollRef.current?.querySelector<HTMLElement>(`[data-msg-id="${id}"]`);
-				if (el) {
-					scrollRef.current?.querySelectorAll(".msg-flash").forEach((n) => n.classList.remove("msg-flash"));
-					el.scrollIntoView({ block: "start" });
-					el.classList.remove("msg-flash");
-					void el.offsetWidth;
-					el.classList.add("msg-flash");
-					if (el !== scrollRef.current?.lastElementChild) escapedRef.current = true;
-				}
-			});
-		},
-		[expand],
-	);
 
 	const rollbackEdit = useCallback(
 		(messageId: string) => {
@@ -1589,6 +990,7 @@ export function MessageList({
 							key={id || `q-steer-${i}`}
 							kind="steer"
 							text={text}
+							parsed={splitQuotedPrompt(text)}
 							index={i}
 							id={id}
 							onRemoveQueued={readOnly ? undefined : onRemoveQueued}
@@ -1605,6 +1007,7 @@ export function MessageList({
 							key={id || `q-fu-${i}`}
 							kind="followUp"
 							text={text}
+							parsed={splitQuotedPrompt(text)}
 							index={i}
 							id={id}
 							onRemoveQueued={readOnly ? undefined : onRemoveQueued}

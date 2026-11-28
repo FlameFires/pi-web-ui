@@ -25,7 +25,7 @@ describe("左栏行归属由引擎裁定", () => {
 	});
 
 	it("客户端只在兼容分支里保留启发式", () => {
-		const panel = readFileSync(join(root, "web/src/components/LeftPanel.tsx"), "utf8");
+		const panel = readFileSync(join(root, "web/src/features/sidebar/project-tree.ts"), "utf8");
 		expect(panel.includes('c.rowKind !== "history"')).toBe(true);
 		expect(panel.includes("legacyOwnsRow")).toBe(true);
 		// 启发式只允许出现在 legacyOwnsRow 内部
