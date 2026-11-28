@@ -1557,7 +1557,7 @@ export type ClientMessage =
 	| { type: "check_updates_all"; force?: true }
 	| { type: "check_plugin_updates" }
 	| { type: "restart_service" }
-	| { type: "switch_engine"; engine: EngineId }
+	| { type: "switch_engine"; engine: EngineId; handoff?: boolean }
 	| { type: "check_engines"; force?: boolean }
 	| { type: "update_engine"; engineId: string }
 	| { type: "uninstall_engine"; engineId: string }
@@ -1948,7 +1948,7 @@ export type ClientMessage =
 	| { type: "refresh_worktrees" }
 	| { type: "switch_worktree"; path: string }
 	| { type: "remove_worktree"; path: string; force?: boolean }
-	| { type: "delete_session"; path: string; engine?: EngineId }
+	| { type: "delete_session"; path: string; engine?: EngineId; force?: boolean }
 	| { type: "delete_project_sessions"; path: string }
 	| { type: "rename_session"; path: string; name: string }
 	| { type: "rename_conversation"; id: string; name: string }
@@ -2076,6 +2076,7 @@ export interface SessionSummary {
 	modified: number;
 	source?: "web" | "tui";
 	pinned?: boolean;
+	unread?: boolean;
 	parentSessionPath?: string;
 }
 

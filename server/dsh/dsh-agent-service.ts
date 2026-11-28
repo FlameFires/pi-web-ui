@@ -3330,6 +3330,10 @@ export class DshClientSession {
 		});
 	}
 
+	getMessagesOfConversation(convId: string): UiMessage[] | undefined {
+		return this.convs.get(convId)?.messages;
+	}
+
 	getCompactedMessages(compactionMessageId: string, conversationId?: string): void {
 		const conv = conversationId ? this.convs.get(conversationId) : this.conv;
 		const msg = conv?.messages.find((m) => m.id === compactionMessageId);
@@ -3382,6 +3386,87 @@ export class DshClientSession {
 				level: "error",
 				text: `删除失败：${(err as Error).message}`,
 				textEn: `Delete failed: ${(err as Error).message}`,
+			});
+		}
+	}
+
+	async deleteProjectSessions(projectCwd: string): Promise<void> {
+		const targetKey = normalizePathKey(projectCwd);
+		const protectedSessionIds = new Set<string>();
+		let activeToRemoveId: string | undefined;
+
+		for (const conv of [...this.convs.values()]) {
+			if (normalizePathKey(conv.cwd) !== targetKey) continue;
+			if (conv.isStreaming) {
+				if (conv.sessionId) protectedSessionIds.add(conv.sessionId);
+				continue;
+			}
+			if (conv.id === this.activeId) {
+				activeToRemoveId = conv.id;
+			} else {
+				this.removeConversation(conv.id);
+			}
+		}
+
+		if (activeToRemoveId) {
+			const remaining = [...this.convs.values()].find((c) => c.id !== activeToRemoveId);
+			if (remaining) {
+				await this.switchConversation(remaining.id);
+			} else if (this.engineActive === false) {
+				const placeholder = this.addConversation(`chat-${randomUUID().slice(0, 12)}`, this.cwd, false);
+				placeholder.listed = false;
+				this.activateConversation(placeholder);
+			} else {
+				const blank = this.addConversation(`chat-${randomUUID().slice(0, 12)}`, this.cwd, false);
+				blank.listed = true;
+				this.activateConversation(blank);
+			}
+			if (activeToRemoveId !== this.activeId) {
+				this.removeConversation(activeToRemoveId);
+			}
+		}
+
+		let deletedCount = 0;
+		try {
+			const { rmSync } = await import("node:fs");
+			const files = findSessionFilesForCwd(this.sessionRoot, projectCwd);
+			for (const file of files) {
+				const sessionId = basename(dirname(file));
+				if (sessionId.startsWith("review-")) continue;
+				if (protectedSessionIds.has(sessionId)) continue;
+				const abs = resolve(file);
+				if (!abs.startsWith(this.sessionRoot + sep)) continue;
+				rmSync(abs, { recursive: true, force: true });
+				deletedCount++;
+			}
+		} catch (err) {
+			this.emit({
+				type: "notice",
+				level: "error",
+				text: `删除失败：${(err as Error).message}`,
+				textEn: `Delete failed: ${(err as Error).message}`,
+			});
+		}
+
+		if (targetKey === normalizePathKey(this.cwd)) {
+			this.emitConversations();
+			this.flushSnapshot();
+		}
+		await this.pushSessions(projectCwd);
+
+		if (protectedSessionIds.size > 0) {
+			this.emit({
+				type: "notice",
+				level: "warning",
+				text: `已删除 ${deletedCount} 条对话记录，另有 ${protectedSessionIds.size} 条正在后台运行的对话未删除`,
+				textEn: `Deleted ${deletedCount} transcript(s); ${protectedSessionIds.size} running in background were kept`,
+			});
+		} else if (deletedCount > 0) {
+			this.emit({
+				type: "notice",
+				level: "info",
+				text: `已删除 ${deletedCount} 条对话记录`,
+				textEn: `Deleted ${deletedCount} transcript(s)`,
 			});
 		}
 	}

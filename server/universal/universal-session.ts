@@ -1743,6 +1743,72 @@ export class UniversalSession implements DispatchSession {
 		}
 	}
 
+	async deleteProjectSessions(projectCwd: string): Promise<void> {
+		const targetKey = normalizePathKey(projectCwd);
+		const protectedIds = new Set<string>();
+		let activeRemoved = false;
+
+		for (const conv of Array.from(this.conversations.values())) {
+			const convKey = normalizePathKey(conv.cwd ?? this.cwd);
+			if (convKey !== targetKey) continue;
+			const isRunning = Boolean(this.activeTurns.has(conv.id) || conv.subagentStreaming);
+			if (isRunning) {
+				protectedIds.add(conv.id);
+				continue;
+			}
+			const driver = this.conversationDrivers.get(conv.id);
+			if (driver && driver !== this.driver) {
+				try {
+					void driver.dispose();
+				} catch {}
+			}
+			this.conversationDrivers.delete(conv.id);
+			this.conversations.delete(conv.id);
+			this.sessionDrafts.delete(conv.id);
+			this.sessionCwdById.delete(conv.id);
+			if (this.activeConvId === conv.id) activeRemoved = true;
+		}
+
+		if (activeRemoved) {
+			const remaining = Array.from(this.conversations.values()).filter(
+				(c) => normalizePathKey(c.cwd ?? this.cwd) === normalizePathKey(this.cwd) && !c.isSubagent,
+			);
+			if (remaining.length > 0) {
+				this.activeConvId = remaining[0].id;
+			} else {
+				const blank = this.createEmptyConversation("新对话", false);
+				this.conversations.set(blank.id, blank);
+				this.activeConvId = blank.id;
+			}
+		}
+
+		let deletedCount = 0;
+		for (const conv of this.store.listConversations(projectCwd)) {
+			if (protectedIds.has(conv.id)) continue;
+			await this.store.deleteConversation(projectCwd, conv.id);
+			this.sessionCwdById.delete(conv.id);
+			deletedCount++;
+		}
+
+		if (normalizePathKey(projectCwd) === normalizePathKey(this.cwd)) {
+			this.emitConversations();
+			this.flushSnapshot();
+			await this.refreshSessions();
+		} else {
+			await this.pushSessionsForCwd(projectCwd);
+		}
+
+		if (protectedIds.size > 0) {
+			this.emitNotice(
+				"warning",
+				`已删除 ${deletedCount} 条对话记录，另有 ${protectedIds.size} 条正在后台运行的对话未删除`,
+				`Deleted ${deletedCount} transcript(s); ${protectedIds.size} running in background were kept`,
+			);
+		} else if (deletedCount > 0) {
+			this.emitNotice("info", `已删除 ${deletedCount} 条对话记录`, `Deleted ${deletedCount} transcript(s)`);
+		}
+	}
+
 	async dismissConversation(id: string, withFinishedSubagents = false, force = false): Promise<void> {
 		const conv = this.conversations.get(id);
 		if (!conv) return;

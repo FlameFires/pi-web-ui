@@ -21,6 +21,8 @@
 import "../shared/hide-console-windows.js";
 import { resolveDefaultDataDir } from "../shared/data-dir.js";
 import { sleep } from "./async-utils.js";
+import { UnifiedSessionIndex } from "./unified-sessions.js";
+import { bootstrapUnifiedSessionIndex } from "./unified-sessions-bootstrap.js";
 import { botExecutionMessageAllowed } from "./device-center/bot-execution.js";
 import { createBotDraftStore, normalizeBotDraft } from "./device-center/bot-drafts.js";
 import { createBotDraftRunner } from "./bot-draft-runner.js";
@@ -794,6 +796,8 @@ mobilePush.registerRoutes(app);
 registerTtsRoutes(app);
 
 const sharedStateStore = new ClientStateStore(join(DATA_DIR, "client-state.json"));
+const unifiedSessionIndex = new UnifiedSessionIndex(DATA_DIR);
+void bootstrapUnifiedSessionIndex(unifiedSessionIndex, { dataDir: DATA_DIR, agentDir: getAgentDir() });
 const backgroundTasks = new BackgroundTaskService({
 	dataDir: DATA_DIR,
 	getSession: (clientId) => service.get(clientId),
@@ -2986,7 +2990,7 @@ wss.on("connection", (ws) => {
 				setClientEngine(clientId, targetEngine);
 				return;
 			}
-			const nextCs = await broker.switchActiveEngine(targetEngine);
+			const nextCs = await broker.switchActiveEngine(targetEngine, { handoff: msg.handoff });
 			if (!nextCs || closed) return;
 			if (targetEngine === "claude") {
 				void probeClaudeCode().then((probe) => {
@@ -3413,7 +3417,8 @@ wss.on("connection", (ws) => {
 		}
 		if (
 			broker &&
-			(msg.type === "new_chat" ||
+			(msg.type === "prompt" ||
+				msg.type === "new_chat" ||
 				msg.type === "new_cli_chat" ||
 				msg.type === "switch_conversation" ||
 				msg.type === "switch_session" ||
@@ -3425,14 +3430,15 @@ wss.on("connection", (ws) => {
 				msg.type === "rename_session" ||
 				msg.type === "pin_session" ||
 				msg.type === "list_sessions" ||
+				msg.type === "search_sessions" ||
 				msg.type === "set_cwd" ||
 				msg.type === "remove_project" ||
 				msg.type === "rename_project")
 		) {
 			void broker
 				.routeMessage(msg)
-				.then(({ handled, targetCs, targetService }) => {
-					if (!handled && targetCs && !closed) dispatchToSession(msg, targetCs, targetService);
+				.then(({ handled, targetCs, targetService, rewrittenMsg }) => {
+					if (!handled && targetCs && !closed) dispatchToSession(rewrittenMsg ?? msg, targetCs, targetService);
 				})
 				.catch((err) => {
 					if (closed) return;
@@ -3850,6 +3856,7 @@ wss.on("connection", (ws) => {
 					probeEngine: (engine, force) => probeEngine(engine, force, { skipUpdateCheck: true }),
 					send,
 					sendShared,
+					sessionIndex: unifiedSessionIndex,
 					buildReady: (engine) => {
 						setClientEngine(cid, engine);
 						return readyMsg(cid);

@@ -1,5 +1,8 @@
 import { isNativeCliEngineId } from "./engine-catalog.js";
+import { buildEngineHandoffPrompt, extractHandoffSource } from "./engine-handoff.js";
 import type { DispatchSession, EngineService } from "./engine-service.js";
+import { deleteSessionWithLifecycle } from "./session-lifecycle.js";
+import type { UnifiedSessionIndex } from "./unified-sessions.js";
 import type {
 	ClientMessage,
 	ConversationSummary,
@@ -7,6 +10,7 @@ import type {
 	EngineId,
 	ProjectSummary,
 	ServerMessage,
+	SessionSearchResult,
 	SessionSummary,
 } from "./protocol.js";
 
@@ -52,6 +56,16 @@ interface StoredSessions {
 	hasMore?: boolean;
 }
 
+interface PendingSearch {
+	reqId: number;
+	query: string;
+	expected: Set<EngineId>;
+	received: Set<EngineId>;
+	results: SessionSearchResult[];
+	anyOk: boolean;
+	timer: ReturnType<typeof setTimeout>;
+}
+
 export interface MultiEngineBrokerOptions {
 	clientId: string;
 	initialEngine: EngineId;
@@ -63,6 +77,7 @@ export interface MultiEngineBrokerOptions {
 	buildReady: (engine: EngineId) => ServerMessage;
 	onEngineChanged: (engine: EngineId) => void;
 	onAfterActiveAttach?: (engine: EngineId, cs: DispatchSession) => void;
+	sessionIndex?: UnifiedSessionIndex;
 }
 
 /**
@@ -87,6 +102,8 @@ export class MultiEngineBroker {
 	private readonly nativeCliConvIds = new Set<string>();
 	private readonly nativeCliSessionKeys = new Set<string>();
 	private readonly requestedProjectPaths = new Set<string>();
+	private readonly pendingSearches = new Map<number, PendingSearch>();
+	private readonly pendingHandoffs = new Map<EngineId, string>();
 
 	constructor(private readonly options: MultiEngineBrokerOptions) {
 		this.activeEngine = options.initialEngine;
@@ -196,6 +213,7 @@ export class MultiEngineBroker {
 				activeId: msg.activeId,
 				...(msg.elsewhere ? { elsewhere: msg.elsewhere } : {}),
 			});
+			this.options.sessionIndex?.syncEngineConversations(engine, tagged, msg.activeId);
 			for (const [id, owner] of this.convEngineMap.entries()) {
 				if (owner === engine) this.convEngineMap.delete(id);
 			}
@@ -231,6 +249,7 @@ export class MultiEngineBroker {
 				return;
 			}
 			const tagged: SessionSummary[] = msg.sessions.map((s) => ({ ...s, engine }));
+			this.options.sessionIndex?.syncEngineSessions(engine, rawCwd, tagged);
 			this.sessionsByKey.set(key, {
 				engine,
 				cwdKey,
@@ -257,6 +276,20 @@ export class MultiEngineBroker {
 			}
 			this.emitMergedSessions(cwdKey, rawCwd);
 			return;
+		}
+		if (msg.type === "session_search_results") {
+			const pending = this.pendingSearches.get(msg.reqId);
+			if (pending) {
+				pending.received.add(engine);
+				if (msg.ok) pending.anyOk = true;
+				for (const item of msg.results) {
+					pending.results.push({ ...item, engine });
+				}
+				if (pending.received.size >= pending.expected.size) {
+					this.flushPendingSearch(msg.reqId);
+				}
+				return;
+			}
 		}
 		if (this.cliOverlayActive && CLI_OVERLAY_FRAME_TYPES.has(msg.type)) {
 			if (engine === "pi") this.options.send(msg);
@@ -305,7 +338,7 @@ export class MultiEngineBroker {
 
 	private emitMergedProjects(): void {
 		const byPath = new Map<string, ProjectSummary>();
-		for (const list of this.projectsByEngine.values()) {
+		const mergeList = (list: ProjectSummary[]) => {
 			for (const p of list) {
 				const key = normalizePathKey(p.path);
 				if (!key) continue;
@@ -321,9 +354,43 @@ export class MultiEngineBroker {
 					});
 				}
 			}
+		};
+		for (const list of this.projectsByEngine.values()) {
+			mergeList(list);
 		}
 		const merged = Array.from(byPath.values()).sort((a, b) => (b.lastUsed ?? 0) - (a.lastUsed ?? 0));
 		this.options.send({ type: "projects", projects: merged });
+	}
+
+	private flushPendingSearch(reqId: number): void {
+		const pending = this.pendingSearches.get(reqId);
+		if (!pending) return;
+		this.pendingSearches.delete(reqId);
+		clearTimeout(pending.timer);
+
+		const deduped = new Map<string, SessionSearchResult>();
+		const pushResult = (item: SessionSearchResult) => {
+			const eng = item.engine ?? this.activeEngine;
+			const key = `${eng}:${normalizePathKey(item.path) || item.sessionId || item.path}`;
+			const prev = deduped.get(key);
+			if (!prev || (item.anchors.length > 0 && prev.anchors.length === 0)) {
+				deduped.set(key, { ...item, engine: eng });
+			}
+		};
+		for (const r of pending.results) pushResult(r);
+		if (this.options.sessionIndex) {
+			for (const r of this.options.sessionIndex.searchSessions(pending.query)) {
+				pushResult(r);
+			}
+		}
+		const merged = Array.from(deduped.values()).sort((a, b) => (b.modified ?? 0) - (a.modified ?? 0));
+		this.options.send({
+			type: "session_search_results",
+			reqId,
+			query: pending.query,
+			ok: pending.anyOk || merged.length > 0,
+			results: merged,
+		});
 	}
 
 	private emitMergedSessions(cwdKey: string, cwd?: string): void {
@@ -348,7 +415,10 @@ export class MultiEngineBroker {
 		});
 	}
 
-	async switchActiveEngine(targetEngine: EngineId, opts?: { skipSnapshot?: boolean }): Promise<DispatchSession | null> {
+	async switchActiveEngine(
+		targetEngine: EngineId,
+		opts?: { skipSnapshot?: boolean; handoff?: boolean },
+	): Promise<DispatchSession | null> {
 		if (this.disposed) return null;
 		const wasCliOverlay = this.cliOverlayActive;
 		this.cliOverlayActive = false;
@@ -380,6 +450,8 @@ export class MultiEngineBroker {
 		}
 		const seq = ++this.switchSeq;
 		const prevEngine = this.activeEngine;
+		const handoffSource = opts?.handoff ? extractHandoffSource(this.attached.get(prevEngine)?.cs) : null;
+		const handoffPrompt = handoffSource ? buildEngineHandoffPrompt(handoffSource.messages, prevEngine) : undefined;
 		this.activeEngine = targetEngine;
 		this.attached.get(prevEngine)?.cs?.setEngineActive?.(false);
 		this.needsFullSnapshot.add(targetEngine);
@@ -387,6 +459,19 @@ export class MultiEngineBroker {
 		const cs = await this.ensureAttached(targetEngine);
 		if (this.disposed || seq !== this.switchSeq) return null;
 		cs.setEngineActive?.(true);
+		if (handoffSource && handoffPrompt) {
+			if (normalizePathKey(cs.cwd) !== normalizePathKey(handoffSource.cwd)) {
+				await cs.setCwd(handoffSource.cwd);
+			}
+			await cs.newChat();
+			this.pendingHandoffs.set(targetEngine, handoffPrompt);
+			this.options.send({
+				type: "notice",
+				level: "info",
+				text: `已携带原对话上下文切换至 ${targetEngine.toUpperCase()}，下一条消息将自动续接`,
+				textEn: `Switched to ${targetEngine.toUpperCase()} with conversation context; your next message will continue seamlessly`,
+			});
+		}
 		this.options.send(this.options.buildReady(targetEngine));
 		if (!opts?.skipSnapshot) {
 			this.options.onAfterActiveAttach?.(targetEngine, cs);
@@ -402,8 +487,11 @@ export class MultiEngineBroker {
 		if (isNativeCliEngineId(explicit)) return explicit;
 		const byPath = this.sessionEngineMap.get(normalizePathKey(path));
 		if (byPath) return byPath;
-		if (sessionId) return this.sessionEngineMap.get(sessionId);
-		return undefined;
+		if (sessionId) {
+			const byId = this.sessionEngineMap.get(sessionId);
+			if (byId) return byId;
+		}
+		return this.options.sessionIndex?.resolveEngine(path, sessionId);
 	}
 
 	resolveConversationEngine(id: string, explicit?: unknown): EngineId | undefined {
@@ -416,15 +504,39 @@ export class MultiEngineBroker {
 	 * - 返回 `handled: true` 表示已在此完成全部处理；
 	 * - 返回 `handled: false, targetCs` 表示需要继续走标准的 `dispatchClientMessage(msg, targetCs)`。
 	 */
-	async routeMessage(
-		msg: ClientMessage,
-	): Promise<{ handled: boolean; targetCs?: DispatchSession; targetService?: EngineService }> {
+	async routeMessage(msg: ClientMessage): Promise<{
+		handled: boolean;
+		targetCs?: DispatchSession;
+		targetService?: EngineService;
+		rewrittenMsg?: ClientMessage;
+	}> {
 		if (this.disposed) return { handled: true };
-		const withService = (engine: EngineId, cs: DispatchSession) => ({
+		const withService = (engine: EngineId, cs: DispatchSession, rewrittenMsg?: ClientMessage) => ({
 			handled: false,
 			targetCs: cs,
 			targetService: this.attached.get(engine)?.service,
+			...(rewrittenMsg ? { rewrittenMsg } : {}),
 		});
+		if (msg.type === "prompt") {
+			const cs = await this.ensureAttached(this.activeEngine);
+			const handoff = !this.cliOverlayActive ? this.pendingHandoffs.get(this.activeEngine) : undefined;
+			if (handoff) {
+				this.pendingHandoffs.delete(this.activeEngine);
+				return withService(this.activeEngine, cs, {
+					...msg,
+					text: `${handoff}\n\n${msg.text}`,
+				});
+			}
+			return withService(this.activeEngine, cs);
+		}
+		if (
+			msg.type === "new_chat" ||
+			msg.type === "new_cli_chat" ||
+			msg.type === "switch_conversation" ||
+			msg.type === "switch_session"
+		) {
+			this.pendingHandoffs.delete(this.activeEngine);
+		}
 		if (msg.type === "new_chat") {
 			this.cliOverlayActive = false;
 			const targetEngine = isNativeCliEngineId(msg.engine) ? msg.engine : this.activeEngine;
@@ -486,7 +598,26 @@ export class MultiEngineBroker {
 		}
 		if (msg.type === "delete_session" || msg.type === "rename_session" || msg.type === "pin_session") {
 			const explicitEngine = msg.type === "delete_session" ? msg.engine : undefined;
-			const owner = explicitEngine ?? this.sessionEngineMap.get(normalizePathKey(msg.path));
+			const owner = this.resolveSessionEngine(msg.path, undefined, explicitEngine);
+			if (msg.type === "delete_session") {
+				if (msg.force) {
+					const targetEngine = owner ?? this.activeEngine;
+					const cs = await this.ensureAttached(targetEngine);
+					await deleteSessionWithLifecycle({
+						path: msg.path,
+						engine: targetEngine,
+						force: true,
+						cs,
+						sessionIndex: this.options.sessionIndex,
+					});
+					return { handled: true };
+				}
+				this.options.sessionIndex?.removeSession(msg.path, owner);
+			} else if (msg.type === "rename_session") {
+				this.options.sessionIndex?.renameSession(msg.path, msg.name, owner);
+			} else if (msg.type === "pin_session") {
+				this.options.sessionIndex?.pinSession(msg.path, msg.pinned, owner);
+			}
 			if (owner && owner !== this.activeEngine) {
 				const cs = await this.ensureAttached(owner);
 				return withService(owner, cs);
@@ -494,8 +625,30 @@ export class MultiEngineBroker {
 		}
 		if (msg.type === "list_sessions") {
 			if (msg.path) this.requestedProjectPaths.add(msg.path);
-			if (this.bgMountPromise) await this.bgMountPromise.catch(() => {});
 			const activeCs = await this.ensureAttached(this.activeEngine);
+			const targetCwd = msg.path ?? activeCs.cwd;
+			if (this.options.sessionIndex && targetCwd) {
+				const cwdKey = normalizePathKey(targetCwd);
+				let hasCached = false;
+				for (const entry of this.sessionsByKey.values()) {
+					if (entry.cwdKey === cwdKey) {
+						hasCached = true;
+						break;
+					}
+				}
+				if (!hasCached) {
+					const indexed = this.options.sessionIndex.listSessions(targetCwd, msg.limit);
+					if (indexed.sessions.length > 0) {
+						this.options.send({
+							type: "sessions",
+							sessions: indexed.sessions,
+							cwd: targetCwd,
+							...(indexed.hasMore ? { hasMore: true } : {}),
+						});
+					}
+				}
+			}
+			if (this.bgMountPromise) await this.bgMountPromise.catch(() => {});
 			const targets = Array.from(this.attached.values())
 				.map((a) => a.cs)
 				.filter((c): c is DispatchSession => Boolean(c));
@@ -512,6 +665,45 @@ export class MultiEngineBroker {
 			if (targets.length === 0) await activeCs.refreshSessions();
 			return { handled: true };
 		}
+		if (msg.type === "search_sessions") {
+			if (this.bgMountPromise) await this.bgMountPromise.catch(() => {});
+			await this.ensureAttached(this.activeEngine);
+			const searchable = Array.from(this.attached.values()).filter((entry) => entry.cs?.searchSessions);
+			if (searchable.length === 0) {
+				const fallback = this.options.sessionIndex?.searchSessions(msg.query) ?? [];
+				this.options.send({
+					type: "session_search_results",
+					reqId: msg.reqId,
+					query: msg.query,
+					ok: true,
+					results: fallback,
+				});
+				return { handled: true };
+			}
+			const prev = this.pendingSearches.get(msg.reqId);
+			if (prev) clearTimeout(prev.timer);
+			const timer = setTimeout(() => this.flushPendingSearch(msg.reqId), 3000);
+			this.pendingSearches.set(msg.reqId, {
+				reqId: msg.reqId,
+				query: msg.query,
+				expected: new Set(searchable.map((e) => e.engine)),
+				received: new Set(),
+				results: [],
+				anyOk: false,
+				timer,
+			});
+			for (const entry of searchable) {
+				void entry.cs!.searchSessions(msg.query, msg.reqId).catch(() => {
+					const pending = this.pendingSearches.get(msg.reqId);
+					if (!pending) return;
+					pending.received.add(entry.engine);
+					if (pending.received.size >= pending.expected.size) {
+						this.flushPendingSearch(msg.reqId);
+					}
+				});
+			}
+			return { handled: true };
+		}
 		if (msg.type === "set_cwd") {
 			const activeCs = await this.ensureAttached(this.activeEngine);
 			return { handled: false, targetCs: activeCs };
@@ -526,6 +718,23 @@ export class MultiEngineBroker {
 			return { handled: false, targetCs: activeCs };
 		}
 		if (msg.type === "delete_project_sessions") {
+			if (this.bgMountPromise) await this.bgMountPromise.catch(() => {});
+			const knownEngines = this.options.sessionIndex?.getKnownEnginesForProject(msg.path) ?? [];
+			this.options.sessionIndex?.removeProjectSessions(msg.path);
+			const targetCwdKey = normalizePathKey(msg.path);
+			for (const [k, entry] of this.sessionsByKey) {
+				if (entry.cwdKey === targetCwdKey) {
+					this.sessionsByKey.set(k, { ...entry, sessions: [], hasMore: false });
+				}
+			}
+			for (const eng of knownEngines) {
+				if (!this.attached.has(eng) && eng !== this.activeEngine) {
+					try {
+						const probe = eng === "pi" ? { installed: true } : await this.options.probeEngine(eng);
+						if (probe.installed) await this.ensureAttached(eng);
+					} catch {}
+				}
+			}
 			const activeCs = await this.ensureAttached(this.activeEngine);
 			for (const entry of this.attached.values()) {
 				if (entry.engine !== this.activeEngine && entry.cs?.deleteProjectSessions) {
@@ -555,5 +764,10 @@ export class MultiEngineBroker {
 		this.convEngineMap.clear();
 		this.sessionEngineMap.clear();
 		this.requestedProjectPaths.clear();
+		for (const pending of this.pendingSearches.values()) {
+			clearTimeout(pending.timer);
+		}
+		this.pendingSearches.clear();
+		this.pendingHandoffs.clear();
 	}
 }

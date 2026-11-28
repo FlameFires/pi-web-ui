@@ -96,17 +96,33 @@ export async function deleteSession(deps: DeleteSessionDeps, path: string): Prom
 	const activeId = deps.registry.activeId();
 	const targetCwd = holder?.meta.cwd ?? (await readCwdFromSessionHeader(abs)) ?? undefined;
 
+	const isRunningHolder = (conv: Conversation): boolean =>
+		conv.phase === "running" ||
+		deps.registry
+			.list()
+			.some((sub) => sub.meta.kind === "subagent" && sub.meta.parentId === conv.id && sub.phase === "running");
+
 	if (holder && holder.id !== activeId) {
-		notice({
-			type: "notice",
-			level: "warning",
-			text: "该对话正在后台运行，请先停止或关闭该对话再删除",
-			textEn: "This conversation is still running — stop or close it before deleting",
-		});
-		await deps.refreshSessions(targetCwd);
-		return;
-	}
-	if (holder) {
+		if (isRunningHolder(holder)) {
+			notice({
+				type: "notice",
+				level: "warning",
+				text: "该对话正在后台运行，请先停止或关闭该对话再删除",
+				textEn: "This conversation is still running — stop or close it before deleting",
+			});
+			await deps.refreshSessions(targetCwd);
+			return;
+		}
+		// 已结束但仍挂在运行列表中的非活动对话：先优雅移出再删盘，不再误报“正在后台运行”。
+		if (deps.registry.has(holder.id)) {
+			await dismissConversation({
+				registry: deps.registry,
+				conversationId: holder.id,
+				now: deps.now,
+				...(deps.closeSession ? { closeSession: deps.closeSession } : {}),
+			});
+		}
+	} else if (holder) {
 		const next = await nextSessionAfterDeleting(deps, abs);
 		if (next) await deps.switchSessionTo(next);
 		else deps.createBlankConversation();
@@ -164,14 +180,34 @@ export async function deleteProjectSessions(deps: DeleteProjectSessionsDeps, pro
 	};
 	const activeId = deps.registry.activeId();
 	const protectedFiles = new Set<string>();
+	const idleToDismiss: Conversation[] = [];
 	let activeInProject: Conversation | undefined;
+
+	const isRunningConv = (conv: Conversation): boolean =>
+		conv.phase === "running" ||
+		deps.registry
+			.list()
+			.some((sub) => sub.meta.kind === "subagent" && sub.meta.parentId === conv.id && sub.phase === "running");
 
 	for (const conv of deps.registry.list()) {
 		if (!samefile(conv.meta.cwd, projectCwd)) continue;
 		if (conv.id === activeId) {
 			activeInProject = conv;
-		} else if (conv.meta.sessionFile) {
-			protectedFiles.add(normalizeForCompare(conv.meta.sessionFile));
+		} else if (isRunningConv(conv)) {
+			if (conv.meta.sessionFile) protectedFiles.add(normalizeForCompare(conv.meta.sessionFile));
+		} else {
+			idleToDismiss.push(conv);
+		}
+	}
+
+	for (const idleConv of idleToDismiss) {
+		if (deps.registry.has(idleConv.id)) {
+			await dismissConversation({
+				registry: deps.registry,
+				conversationId: idleConv.id,
+				now: deps.now,
+				...(deps.closeSession ? { closeSession: deps.closeSession } : {}),
+			});
 		}
 	}
 

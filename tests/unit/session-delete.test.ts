@@ -94,6 +94,7 @@ describe("session-delete", () => {
 			createdAt: 1,
 			sessionFile: file,
 		});
+		c1.beginTurn(1);
 		const c2 = new Conversation({ id: "c2", kind: "user", clientId: "test", cwd: bgCwd, createdAt: 2 });
 		registry.add(c1);
 		registry.add(c2);
@@ -145,6 +146,7 @@ describe("session-delete", () => {
 			createdAt: 2,
 			sessionFile: fBg,
 		});
+		cBg.beginTurn(2);
 		registry.add(cActive);
 		registry.add(cBg);
 		registry.activate("c1");
@@ -178,5 +180,47 @@ describe("session-delete", () => {
 		expect(existsSync(fBg)).toBe(true);
 		expect(refreshed).toEqual([projCwd]);
 		expect(sent.some((m) => m.type === "notice" && m.level === "warning")).toBe(true);
+	});
+
+	it("已结束但仍留在运行列表中的非活动对话可直接删除，不误报正在后台运行", async () => {
+		const root = mkdtempSync(join(tmpdir(), "pi-session-del-idle-"));
+		const projCwd = join(root, "idle-proj");
+		const file = seedTranscript(root, projCwd, "idle-1");
+		const registry = new ConversationRegistry<Conversation>();
+		const cIdle = new Conversation({
+			id: "c-idle",
+			kind: "user",
+			clientId: "test",
+			cwd: projCwd,
+			createdAt: 1,
+			sessionFile: file,
+		});
+		const cActive = new Conversation({ id: "c-active", kind: "user", clientId: "test", cwd: projCwd, createdAt: 2 });
+		registry.add(cIdle);
+		registry.add(cActive);
+		registry.activate("c-active");
+
+		const sent: ServerMessage[] = [];
+		const refreshSessions = vi.fn();
+
+		await deleteSession(
+			{
+				registry,
+				transport: () => ({ send: (m) => sent.push(m), isClosed: () => false }),
+				historyRoot: () => undefined,
+				historyState: () => new Map(),
+				switchSessionTo: async () => {},
+				createBlankConversation: () => {},
+				isAllowedPath: () => true,
+				now: () => 1000,
+				refreshSessions,
+			},
+			file,
+		);
+
+		expect(existsSync(file)).toBe(false);
+		expect(registry.has("c-idle")).toBe(false);
+		expect(refreshSessions).toHaveBeenCalledWith(projCwd);
+		expect(sent.some((m) => m.type === "notice" && m.level === "warning")).toBe(false);
 	});
 });
