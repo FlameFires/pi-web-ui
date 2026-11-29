@@ -10,6 +10,15 @@
 
 ## [Unreleased]
 
+暂无未发布内容。
+
+## [0.127.1] - 2026-11-30
+
+### Fixed
+
+- **扩展注册的 provider 可选可用（#1039）**：`modelPusher.getModel()` 现在与模型列表同源——先问会话级 runtime（扩展 `registerProvider()` 注册的 provider 只活在那一份里），拿不到才回退进程级。之前是「面板里看得见、一选就报『模型不存在』」，子代理指定这类模型时也会静默跑在父会话模型上。解析失败文案改为「模型不存在或供应商未注册」，子代理降级 warning 同步这一口径。
+- **一条对话不再裂成多条（#1040）**：同一份转录只允许一个持有者。`ConversationRegistry.add()` 遇到「该文件已被一条活着的对话持有」直接 fail-closed，不再静默摘掉旧对话的 `sessionFile` 留一行空壳 + 一行顶着默认标题的副本；打开路径按转录记在飞表，查空到读 header 的窗口里第二个请求等第一个落定再复用；`onSessionFile` 换主人时发 warning；连接期恢复最近会话 / 预开钉住会话先查持有者。
+
 ## [0.127.0] - 2026-11-29
 
 ### Added
@@ -27,9 +36,11 @@
 - **文件管理、macOS 软链路径校验与多引擎修复（#1036）**：修复 `AgyDriver` 制表符分隔的模型列表解析、macOS 软链路径归属判定、文件归档/管理边界以及 DSH 沙盒会话切换的校验顺序。
 
 <!-- auto-i18n:start -->
+
 ### i18n
 
 - 前端删除 key（4）：`modelQuestionCustom`、`modelQuestionOther`、`optionPreview`、`toolFlowAllOff`
+
 <!-- auto-i18n:end -->
 
 ## [0.126.0] - 2026-11-28
@@ -52,12 +63,14 @@
 - **跨引擎插件对话归属与回合收尾推送（#1032）**：修复 `pluginMgr.conversationProvider` 未按客户端当前活跃引擎过滤导致后台待命引擎覆盖快照的问题，以及回合收尾补推历史列表避免对话消失。
 
 <!-- auto-i18n:start -->
+
 ### i18n
 
 - 前端新增 key（50）：`renameProject`、`renameProjectPlaceholder`、`projectNamePlaceholder`、`deleteAllProjectSessions`、`deleteAllProjectSessionsConfirm`、`modelQuestionOther`、`modelQuestionSubmitShort`、`globalPromptFilesTitle`、`globalPromptFilesDesc`、`globalPromptFilesHint`、`globalPromptRefresh`、`globalPromptLoading`、`globalPromptEmpty`、`globalPromptExists`、`globalPromptMissing`、`globalPromptPiHint`、`globalPromptOtherAgentHint`、`globalPromptEditorPlaceholder`、`globalPromptSave`、`globalPromptSaving`、`globalPromptSaved`、`globalPromptRevisionHint`、`globalPromptTruncated`、`globalPromptRulesDir`、`globalPromptRuleCount`、`globalPromptDirUnavailable`、`globalPromptCustomAdd`、`globalPromptCustomAddHint`、`globalPromptCustomPath`、`globalPromptCustomLabel`、`globalPromptAdd`、`globalPromptAdding`、`globalPromptRemove`、`globalPromptRemoveConfirm`、`globalPromptCustomStorageBlocked`、`globalPromptAgent_pi`、`globalPromptAgent_claude`、`globalPromptAgent_codex`、`globalPromptAgent_cursor`、`globalPromptAgent_windsurf`、`globalPromptAgent_gemini`、`globalPromptAgent_opencode`、`globalPromptAgent_qwen`、`globalPromptAgent_custom`、`globalPromptKind_system`、`globalPromptKind_append`、`globalPromptKind_context`、`globalPromptKind_rules`、`internalMcpEnabled`、`internalMcpEnabledDesc`
 - 前端删除 key（1）：`questionStep`
 - 前端中文变更（19）：`docTitle`、`hostResourcesTip`、`updateTabTitle`、`piSdkSplitNote`、`piSdkBundledNote`、`updatesAxisRuntimeNote`、`restartServiceTip`、`notifyWindowsHint`、`ttsPreviewLine`、`setupDesc`、`goalBarStaleBackend`、`deviceSetupCurrentHint`、`deviceHubLocalOnly`、`browserControlInstallStep4`、`projectTitleDesc`、`instanceNameDesc`、`pluginInspectNotPlugin`、`connectingServer`、`browserControlNoHostBridge`
 - 前端英文变更（19）：`docTitle`、`hostResourcesTip`、`updateTabTitle`、`piSdkSplitNote`、`piSdkBundledNote`、`updatesAxisRuntimeNote`、`restartServiceTip`、`notifyWindowsHint`、`ttsPreviewLine`、`setupDesc`、`goalBarStaleBackend`、`deviceSetupCurrentHint`、`deviceHubLocalOnly`、`browserControlInstallStep4`、`projectTitleDesc`、`instanceNameDesc`、`pluginInspectNotPlugin`、`connectingServer`、`browserControlNoHostBridge`
+
 <!-- auto-i18n:end -->
 
 ## [0.125.0] - 2026-11-27
