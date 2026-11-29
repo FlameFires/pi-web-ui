@@ -209,13 +209,22 @@ async function main() {
 		const soulAgain = row(page, "soul").locator("textarea").first();
 		await soulAgain.click();
 		await page.keyboard.type("-FAIL", { delay: 10 });
-		await tap(page, page.locator(".settings-tab").first()).catch(() => {});
+		await tap(page, page.locator('.settings-tab:not([data-tab="prompt"])').first()).catch(() => {});
 		const failedPill = page.locator(".settings-live-pill.failed").first();
-		const sawFailed = await until(async () => (await failedPill.count()) > 0, 60, 250);
+		let failedText = "";
+		const sawFailed = await until(
+			async () => {
+				if ((await failedPill.count()) === 0) return false;
+				failedText = (await failedPill.innerText().catch(() => "")).trim();
+				return failedText.length > 0;
+			},
+			60,
+			250,
+		);
 		check(
 			"保存未确认时胶囊显式报警（failed）",
 			sawFailed,
-			sawFailed ? (await failedPill.innerText()).trim() : (await pill.innerText()).trim(),
+			sawFailed ? failedText : ((await pill.innerText().catch(() => "")) ?? "").trim(),
 		);
 
 		check("无前端异常", errors.filter((e) => !/WebSocket|ws/i.test(e)).length === 0, errors.slice(0, 2).join(" | "));

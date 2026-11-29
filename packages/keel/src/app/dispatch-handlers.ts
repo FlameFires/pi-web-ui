@@ -3,7 +3,7 @@ import { isPersistedSession, persistSessionFile } from "../adapters/sdk/session-
 import { sessionMessageSeqOf } from "../adapters/sdk/view.js";
 import { resolveWorkspaceSessionDir } from "../remote-workspace.js";
 import type { DispatchHandlers } from "../adapters/wire/index.js";
-import { applyConversationApprovalPolicy, createBlankChatOp } from "./dispatch-blank-chat.js";
+import { applyConversationApprovalPolicy, createBlankChatOp, isConvBackgroundActive } from "./dispatch-blank-chat.js";
 import { CoreEngineNotReadyError } from "../contracts/core-engine-errors.js";
 import type { Conversation, ConversationInit, ConversationRegistry } from "../kernel/conversation/index.js";
 import type { ComposerDraftsStore } from "../composer-drafts.js";
@@ -441,7 +441,11 @@ export function createDispatchHandlers(runtime: DispatchRuntime): DispatchAssemb
 		registry: runtime.registry,
 		transport: () => runtime.options.transport,
 		historyState: () => runtime.historyState(),
-		createBlankConversation: () => void runtime.createConversation(),
+		createBlankConversation: () => {
+			runtime.createConversation();
+			runtime.pushConversations();
+			runtime.publisher.flush({ forceFull: true });
+		},
 		now: () => runtime.options.clock.now(),
 		...(runtime.options.sessions ? { closeSession: (id: string) => runtime.options.sessions?.close(id as never) } : {}),
 		...(runtime.options.isAllowedPath ? { isAllowedPath: runtime.options.isAllowedPath } : {}),
@@ -449,6 +453,7 @@ export function createDispatchHandlers(runtime: DispatchRuntime): DispatchAssemb
 			const f = runtime.optionalFrames();
 			await (cwd && f?.refreshSessionsFor ? f.refreshSessionsFor(cwd) : f?.refreshSessions());
 		},
+		isBackgroundActive: (conv: Conversation) => isConvBackgroundActive(runtime.options.retainEvidence, conv),
 		...(runtime.options.stateStore
 			? { clearPinnedSession: (t: string) => runtime.options.stateStore?.()?.clearPinnedSession?.(t) }
 			: {}),

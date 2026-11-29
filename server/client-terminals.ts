@@ -1,6 +1,9 @@
 import type { ServerLang } from "./i18n.js";
 import type { ClientMessage, ServerMessage, TerminalInfo } from "./protocol.js";
 import { TerminalManager } from "./terminals.js";
+import { handleTerminalMessage } from "./dispatch-domain-handlers.js";
+import type { NativeCliPasteContext } from "./native-cli.js";
+import type { DispatchSession } from "../packages/keel/src/engine-service.js";
 
 export interface ClientTerminalContext {
 	getCwd: () => string;
@@ -117,7 +120,7 @@ export class ClientTerminalRegistry {
 	 * 返回 `true` 表示已由独立终端宿主接管，不再进入引擎路由；
 	 * 返回 `false` 表示属于对话级（`ownerKind: "conversation"` / `agentBash`）或非终端消息。
 	 */
-	handleMessage(clientId: string, msg: ClientMessage): boolean {
+	handleMessage(clientId: string, msg: ClientMessage, pasteContext?: NativeCliPasteContext): boolean {
 		switch (msg.type) {
 			case "terminal_create": {
 				if (msg.ownerKind === "conversation" || msg.agentBash === true) return false;
@@ -204,6 +207,17 @@ export class ClientTerminalRegistry {
 					return true;
 				}
 				return false;
+			}
+			case "terminal_cli_paste": {
+				if (msg.ownerKind === "conversation") return false;
+				const tm = this.findManager(clientId);
+				if (msg.ownerKind !== "client" && !tm?.has(msg.terminalId)) return false;
+				const stub = {
+					findTerminalManager: () => tm,
+					getTerminalManager: () => tm,
+					getUserTerminalManager: () => tm,
+				} as unknown as DispatchSession;
+				return handleTerminalMessage(msg, stub, pasteContext);
 			}
 			default:
 				return false;

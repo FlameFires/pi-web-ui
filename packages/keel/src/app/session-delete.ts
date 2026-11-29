@@ -25,6 +25,7 @@ export interface DeleteSessionDeps {
 	now(): number;
 	/** 删成功后重扫历史列表（传 targetCwd 时刷新对应项目，否则刷新当前项目）。 */
 	refreshSessions(targetCwd?: string): void | Promise<void>;
+	isBackgroundActive?(conv: Conversation): boolean;
 	clearPinnedSession?(path: string): void;
 }
 
@@ -98,6 +99,7 @@ export async function deleteSession(deps: DeleteSessionDeps, path: string): Prom
 
 	const isRunningHolder = (conv: Conversation): boolean =>
 		conv.phase === "running" ||
+		Boolean(deps.isBackgroundActive?.(conv)) ||
 		deps.registry
 			.list()
 			.some((sub) => sub.meta.kind === "subagent" && sub.meta.parentId === conv.id && sub.phase === "running");

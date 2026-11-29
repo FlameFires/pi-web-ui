@@ -97,14 +97,13 @@ describe("core/app · 连接期首条对话（A）", () => {
 		expect((snap ?? full)?.state.conversationId).toBe("c-1");
 	});
 
-	it("attach 后活动空白对话进入「运行的对话」列表并标为 active", async () => {
+	it("空白对话不进「运行的对话」（有内容前不出行）", async () => {
 		const engine = engineWith();
 		const { sent } = collector();
 		await engine.attach("c1", (msg) => void sent.push(msg));
 		const convs = sent.filter((m) => m.type === "conversations").at(-1) as
 			Extract<ServerMessage, { type: "conversations" }> | undefined;
-		expect(convs?.conversations).toHaveLength(1);
-		expect(convs?.conversations?.[0]).toMatchObject({ id: "c-1", rowKind: "open", messageCount: 0 });
+		expect(convs?.conversations ?? []).toEqual([]);
 		expect(convs?.activeId).toBe("c-1");
 	});
 

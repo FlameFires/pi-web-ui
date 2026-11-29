@@ -66,7 +66,7 @@ export interface PromptEntry {
 	 * `new_chat`：空白对话复用，否则真建一条；两边都出帧。返回收尾后的活动对话。
 	 * `allowReuse: false` = 临时对话（老实现 `ephemeral` 分支**不**复用空白对话：它要的是一条新记录）。
 	 */
-	startNewChat(botId?: string, allowReuse?: boolean, botName?: string): Conversation;
+	startNewChat(botId?: string, allowReuse?: boolean, botName?: string, ephemeral?: boolean): Conversation;
 	publishNewChat(forceFull?: boolean): void;
 	/** 附件 asides（`prompt` 与编辑重问共用）：`conv` 缺省 = 当前对话。 */
 	deliverAttachments(attachments?: readonly PromptAttachment[], conv?: Conversation): Promise<void>;
@@ -100,16 +100,16 @@ export function createPromptEntry(deps: PromptEntryDeps): PromptEntry {
 		deps.publisher.flush({ forceFull });
 	};
 
-	const startNewChat = (botId?: string, allowReuse = true, botName?: string): Conversation => {
+	const startNewChat = (botId?: string, allowReuse = true, botName?: string, ephemeral = !allowReuse): Conversation => {
 		const active = deps.registry.activeConv();
 		if (allowReuse && !botId && active && active.meta.kind === "user" && isBlank(active)) {
 			publishNewChat(true);
 			return active;
 		}
-		// 临时对话（`allowReuse: false`）：会话开在内存里，不写 `.jsonl`（`persist_conversation` 才转正）。
+		// 临时对话（`ephemeral: true`）：会话开在内存里，不写 `.jsonl`（`persist_conversation` 才转正）。
 		const conv = deps.createConversation({
 			...(botId ? { kind: "bot" as const, botId, ...(botName ? { botName, title: botName } : {}) } : {}),
-			...(allowReuse ? {} : { ephemeral: true }),
+			...(ephemeral ? { ephemeral: true } : {}),
 		});
 		return conv;
 	};

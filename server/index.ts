@@ -3435,7 +3435,50 @@ wss.on("connection", (ws) => {
 			refuse(msg, { text: refusal, textEn: refusal, error: refusal }, send);
 			return;
 		}
-		if (!cid.startsWith("device-task-") && clientTerminals.handleMessage(cid, msg)) return;
+		const buildPasteCtx = (
+			pasteCid: string,
+			pasteCs: DispatchSession | undefined,
+			pasteSend: (m: ServerMessage) => void,
+		) => {
+			const cliPasteSettings = sharedStateStore.getSettingsSnapshot(pasteCid);
+			return {
+				clientId: pasteCid,
+				dataDir: DATA_DIR,
+				settings: cliPasteSettings,
+				send: pasteSend,
+				materializeAttachments: (
+					attachments: Parameters<typeof materializeNativeCliReferences>[0],
+					conversationId?: string,
+					pasteText?: string,
+				) =>
+					materializeNativeCliReferences(attachments, {
+						clientId: pasteCid,
+						settings: cliPasteSettings,
+						dataDir: DATA_DIR,
+						pasteText,
+						readPage: async (req, signal) => {
+							if (!pasteCs?.pageCall) throw new Error("This engine cannot read browser references");
+							return pasteCs.pageCall(req, signal, conversationId);
+						},
+						readConversation: async (source, signal) => {
+							if (!pasteCs?.readQuickAskConversation)
+								throw new Error("This engine cannot read conversation references");
+							return pasteCs.readQuickAskConversation(source, signal);
+						},
+					}),
+			};
+		};
+		if (
+			!cid.startsWith("device-task-") &&
+			clientTerminals.handleMessage(
+				cid,
+				msg,
+				msg.type === "terminal_cli_paste"
+					? buildPasteCtx(cid, broker?.getActiveSession() ?? service.get(cid), send)
+					: undefined,
+			)
+		)
+			return;
 		if (msg.type === "set_cwd" && msg.path) {
 			clientCwd = msg.path;
 		}

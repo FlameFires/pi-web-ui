@@ -18,7 +18,7 @@ export function createBlankChatOp(
 	return async () => {
 		if (runtime.isDisposed()) return false;
 		const previous = runtime.registry.activeConv();
-		const conv = promptEntry.startNewChat(undefined, false);
+		const conv = promptEntry.startNewChat(undefined, false, undefined, false);
 		if (previous && previous.id !== conv.id) displacePrevious(previous);
 		if (runtime.options.sessions) {
 			void runtime.options.sessions.ensure(conv).catch((err) => {
@@ -28,6 +28,20 @@ export function createBlankChatOp(
 		promptEntry.publishNewChat(true);
 		return true;
 	};
+}
+
+export function isConvBackgroundActive(
+	retainEvidence:
+		| ((conv: Conversation) => {
+				hasActiveSubagentRun?: boolean;
+				hasPendingWake?: boolean;
+				hasRunningBackgroundTask?: boolean;
+		  })
+		| undefined,
+	conv: Conversation,
+): boolean {
+	const ev = retainEvidence?.(conv);
+	return Boolean(ev?.hasActiveSubagentRun || ev?.hasPendingWake || ev?.hasRunningBackgroundTask);
 }
 
 /** 写入对话审批策略并刷新设置帧与快照（子代理对话忽略）。 */
