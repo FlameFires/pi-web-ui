@@ -167,8 +167,8 @@ function LoadedSettingsModal({
 	const uiSlots = buildUiSlots(withPluginViewItems(chat.plugins), {
 		locale,
 		t: (key: string) => t(key as Parameters<typeof t>[0]),
-		disabledPlugins: chat.settings?.disabledPlugins ?? [],
-		layout: chat.settings?.uiLayout,
+		disabledPlugins: settings.disabledPlugins ?? [],
+		layout: settings.uiLayout,
 		diagnostics: uiDiagnostics,
 	});
 
@@ -585,7 +585,7 @@ function LoadedSettingsModal({
 							{tab === "dsh-extensions" && <DshExtensionsTab dshMarket={chat.dshMarket} dshPatches={chat.dshPatches} />}
 							{tab === "layout" && (
 								<LayoutTab
-									layout={chat.settings?.uiLayout}
+									layout={settings.uiLayout}
 									uiSlots={uiSlots}
 									uiDiagnostics={uiDiagnostics}
 									isDsh={isDsh}

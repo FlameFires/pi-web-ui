@@ -158,6 +158,9 @@ export function sendClientMessage(deps: SendMessageDeps, msg: ClientMessage, con
 		if (msg.type === "check_plugin_updates") {
 			dispatch({ type: "plugin_updates_check_started" });
 		}
+		if (msg.type === "edit_message" && curState?.conversationId) {
+			dispatch({ type: "reask_start", conversationId: curState.conversationId });
+		}
 		ws.send(JSON.stringify(msg));
 		if (msg.type === "prompt") {
 			if (context?.userInitiated && (msg.text.trim() || msg.attachments?.length)) {

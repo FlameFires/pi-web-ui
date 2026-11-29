@@ -45,7 +45,7 @@ export function useFileSearchTree({
 			(currentPath === "" ||
 				currentPath === MACHINE_ROOT ||
 				r.path === currentPath ||
-				r.path.startsWith(`${currentPath}/`)),
+				(currentPath === "/" ? r.path.startsWith("/") : r.path.startsWith(`${currentPath}/`))),
 	);
 
 	useEffect(() => {
@@ -55,7 +55,8 @@ export function useFileSearchTree({
 	const searchTree = useMemo(() => {
 		if (fileFilterQuery === "") return [];
 		const root: SearchTreeNode = { name: "", path: "", type: "dir", matched: false, children: [] };
-		const scopePrefix = currentPath !== "" && currentPath !== MACHINE_ROOT ? `${currentPath}/` : "";
+		const scopePrefix =
+			currentPath !== "" && currentPath !== MACHINE_ROOT ? (currentPath === "/" ? "/" : `${currentPath}/`) : "";
 		const q = fileFilterQuery.toLowerCase();
 		const insertPath = (fullPath: string, leafType: "file" | "dir") => {
 			const rel =
@@ -63,10 +64,10 @@ export function useFileSearchTree({
 			const parts = rel.split("/").filter(Boolean);
 			if (parts.length === 0) return;
 			let node = root;
-			let acc = scopePrefix === "" ? "" : scopePrefix.slice(0, -1);
+			let acc = scopePrefix === "" ? "" : scopePrefix === "/" ? "" : scopePrefix.slice(0, -1);
 			parts.forEach((part, i) => {
 				const last = i === parts.length - 1;
-				acc = acc === "" ? part : `${acc}/${part}`;
+				acc = acc === "" ? (scopePrefix === "/" ? `/${part}` : part) : `${acc}/${part}`;
 				let child = node.children.find((c) => c.name === part);
 				if (!child) {
 					child = { name: part, path: acc, type: last ? leafType : "dir", matched: false, children: [] };

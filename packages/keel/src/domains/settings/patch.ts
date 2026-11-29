@@ -13,6 +13,24 @@ export const CLIENT_SETTINGS_KEYS: ReadonlySet<string> = new Set<string>([
 	...OPTIONAL_ONLY_KEYS,
 ]);
 
+/** 客户端 `set_settings` 允许携带的附加控制字段（非 `ClientSettings` 本体）。 */
+const SET_SETTINGS_META_KEYS: ReadonlySet<string> = new Set<string>(["disabledMarkers", "quickPhrasesSeeded"]);
+
+/**
+ * 从原始 WebSocket `set_settings` 消息中提取合法的设置补丁字段。
+ * 单源基于 `CLIENT_SETTINGS_KEYS`，新增设置字段时无需在转发层重复枚举。
+ */
+export function pickSetSettingsPayload(raw: Record<string, unknown>): Record<string, unknown> {
+	const out: Record<string, unknown> = {};
+	for (const [key, value] of Object.entries(raw)) {
+		if (value === undefined || key === "_promptPluginDevConfigured") continue;
+		if (CLIENT_SETTINGS_KEYS.has(key) || SET_SETTINGS_META_KEYS.has(key)) {
+			out[key] = value;
+		}
+	}
+	return out;
+}
+
 export interface SettingsPatchResult {
 	next: Partial<ClientSettings>;
 	/** 真的发生了增 / 改的键，沿用补丁里的出现顺序。 */

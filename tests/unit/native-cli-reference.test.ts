@@ -111,7 +111,7 @@ describe("planNativeCliReferences", () => {
 	});
 
 	it("produces real readable upload paths and preserves line numbers through prepareNativeCliPaste", () => {
-		const root = mkdtempSync(join(tmpdir(), "pi-native-cli-reference-"));
+		const root = realpathSync(mkdtempSync(join(tmpdir(), "pi-native-cli-reference-")));
 		vi.stubEnv("PI_WEB_DATA_DIR", join(root, "data"));
 		try {
 			const workspace = join(root, "workspace");

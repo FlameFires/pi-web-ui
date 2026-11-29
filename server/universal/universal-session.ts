@@ -106,7 +106,7 @@ import type {
 import { PluginTurnTimer } from "../../packages/keel/src/plugin-run-timing.js";
 import { generateScmCommitMessageWithInference } from "../scm-commitmsg.js";
 import { toWireModel } from "../../packages/keel/src/domains/models/catalog.js";
-import { mergeSettingsPatch } from "../settings-patch.js";
+import { commitSettingsPatch, type SettingsCommitInput } from "../settings-commit.js";
 import { getAppVersion } from "../pkg-info.js";
 import { createQueuedEntry, removeQueuedEntry, toQueuedPromptItems, type QueuedMessageEntry } from "../queue-utils.js";
 import {
@@ -250,6 +250,8 @@ export class UniversalSession implements DispatchSession {
 	private thinkingLevel = "medium";
 	private lang = "zh";
 	private readonly modelsMap = new Map<string, { id: string; name: string; provider: string; vision: boolean }>();
+	private modelsListed = false;
+	private firstModelListId?: string;
 
 	private readonly driverFactory?: DriverFactory;
 	private onRunEvent?: (event: PluginRunEvent) => void;
@@ -727,11 +729,12 @@ export class UniversalSession implements DispatchSession {
 		this.pushSettings();
 		void this.pushSlashCommands();
 		const defModel = this.stateStore?.getDefaultModel(this.engine);
-		if (defModel) {
-			send({ type: "default_model", modelId: defModel });
-		}
+		send({ type: "default_model", modelId: defModel || null });
 		this.send({ type: "terminal_list", scope: "conversation", conversationId: this.activeConvId, terminals: [] });
 		this.bg.push();
+		if (!this.modelsListed) {
+			void this.listModels().catch(() => {});
+		}
 		void this.refreshSessions();
 		void this.pushProjects();
 		// 新 sink 没有基线，第一帧本来就是全量；不必（也不该）拿 `force` 把全场都顶成整包。
@@ -1264,7 +1267,10 @@ export class UniversalSession implements DispatchSession {
 			} finally {
 				if (internalMcpToken) {
 					internalMcpRegistry.unregister(internalMcpToken);
-					driver.setInternalMcp?.(null);
+					const active = this.activeTurns.get(conv.id);
+					if (!this.disposed && (!active || active === turn)) {
+						driver.setInternalMcp?.(null);
+					}
 				}
 			}
 		} catch (err) {
@@ -2042,7 +2048,7 @@ export class UniversalSession implements DispatchSession {
 			await this.store.saveConversation(conv.cwd ?? this.cwd, conv);
 		}
 		this.emitConversations();
-		this.flushSnapshot(true);
+		if (conv.messages.length > 0) this.flushSnapshot(true);
 		void this.refreshSessions();
 
 		await this.prompt(text, attachments, undefined, conv, context ? `Previous conversation context:\n${context}` : "");
@@ -2387,39 +2393,20 @@ export class UniversalSession implements DispatchSession {
 		return this.bg.cleanStale(minutes * 60_000, { manual: true });
 	}
 
-	async listModels(): Promise<void> {
-		if (this.driver.listModels) {
-			const models = await this.driver.listModels();
-			const modelInfos: ModelInfo[] = models.map((m) => {
-				const hasSlash = m.id.includes("/");
-				const provider = m.provider ?? (hasSlash ? m.id.split("/")[0] : this.driver.id);
-				const bareId = hasSlash ? m.id.slice(m.id.indexOf("/") + 1) : m.id;
-				const wire = toWireModel({
-					id: bareId,
-					name: m.name,
-					provider,
-					reasoning: m.reasoning ?? false,
-					input: m.input ?? (m.vision ? ["image"] : []),
-				});
-				const entry = { ...wire, id: bareId };
-				this.modelsMap.set(wire.id, entry);
-				this.modelsMap.set(bareId, entry);
-				return wire;
-			});
-			this.send({
-				type: "models",
-				models: modelInfos,
-			});
-			this.flushSnapshot();
-		}
+	private isModelCompatible(modelId: string): boolean {
+		if (!modelId) return false;
+		if (this.modelsMap.size === 0) return true;
+		return this.modelsMap.has(modelId);
 	}
 
-	async setModel(modelId: string): Promise<void> {
-		if (this.driver.id === "claude-code") modelId = normalizeClaudeModelId(modelId);
-		this.currentModel = modelId;
-		if (this.stateStore) {
-			this.stateStore.saveProjectModel(this.clientId, this.cwd, modelId, this.engine);
-		}
+	private pickCompatibleFallbackModel(): string | undefined {
+		const engineDef = this.stateStore?.getDefaultModel(this.engine)?.trim();
+		if (engineDef && this.isModelCompatible(engineDef)) return engineDef;
+		if (this.modelsMap.has("default")) return "default";
+		return this.firstModelListId;
+	}
+
+	private async applyModelToDrivers(modelId: string): Promise<void> {
 		const remembered = getModelThinkingLevelFromSettings(modelId, this.agentDir);
 		if (remembered) {
 			this.thinkingLevel = remembered;
@@ -2437,6 +2424,61 @@ export class UniversalSession implements DispatchSession {
 				driver.setThinkingLevel(this.thinkingLevel);
 			}
 		}
+	}
+
+	async listModels(): Promise<void> {
+		if (this.driver.listModels) {
+			const models = await this.driver.listModels();
+			this.modelsMap.clear();
+			const modelInfos: ModelInfo[] = models.map((m) => {
+				const hasSlash = m.id.includes("/");
+				const provider = m.provider ?? (hasSlash ? m.id.split("/")[0] : this.driver.id);
+				const bareId = hasSlash ? m.id.slice(m.id.indexOf("/") + 1) : m.id;
+				const wire = toWireModel({
+					id: bareId,
+					name: m.name,
+					provider,
+					reasoning: m.reasoning ?? false,
+					input: m.input ?? (m.vision ? ["image"] : []),
+				});
+				const entry = { ...wire, id: bareId };
+				this.modelsMap.set(wire.id, entry);
+				this.modelsMap.set(bareId, entry);
+				return wire;
+			});
+			this.modelsListed = true;
+			this.firstModelListId = modelInfos[0]?.id;
+			this.send({
+				type: "models",
+				models: modelInfos,
+			});
+			if (modelInfos.length > 0 && !this.isModelCompatible(this.currentModel)) {
+				const prevModel = this.currentModel;
+				const fallback = this.pickCompatibleFallbackModel();
+				if (fallback && fallback !== this.currentModel) {
+					this.currentModel = fallback;
+					await this.applyModelToDrivers(fallback);
+					const info = this.resolveCurrentModelInfo();
+					if (prevModel && prevModel !== "default") {
+						this.emitNotice(
+							"info",
+							`检测到模型「${prevModel}」与当前引擎不兼容，已自动切换为默认模型「${info.name}」`,
+							`Model "${prevModel}" is incompatible with the current engine; switched to default model "${info.name}"`,
+						);
+					}
+				}
+			}
+			this.flushSnapshot();
+		}
+	}
+
+	async setModel(modelId: string): Promise<void> {
+		if (this.driver.id === "claude-code") modelId = normalizeClaudeModelId(modelId);
+		this.currentModel = modelId;
+		if (this.stateStore) {
+			this.stateStore.saveProjectModel(this.clientId, this.cwd, modelId, this.engine);
+		}
+		await this.applyModelToDrivers(modelId);
 		const info = this.resolveCurrentModelInfo();
 		this.emitNotice("info", `已切换到模型：${info.name}`, `Switched to model: ${info.name}`);
 		this.flushSnapshot();
@@ -2453,6 +2495,11 @@ export class UniversalSession implements DispatchSession {
 			`🌍 Global default model set to ${modelId}`,
 		);
 		this.flushSnapshot();
+	}
+
+	pushDefaultModel(): void {
+		const defModel = this.stateStore?.getDefaultModel(this.engine);
+		this.send({ type: "default_model", modelId: defModel || null });
 	}
 
 	clearDefaultModel(): void {
@@ -2527,8 +2574,14 @@ export class UniversalSession implements DispatchSession {
 			const savedModel =
 				this.stateStore?.getProjectModel(this.clientId, path, this.engine) ??
 				this.stateStore?.getDefaultModel(this.engine);
-			if (savedModel && savedModel !== this.currentModel) {
-				void this.setModel(savedModel).catch(() => {});
+			const targetModel =
+				savedModel && (!this.modelsListed || this.isModelCompatible(savedModel))
+					? savedModel
+					: this.modelsListed && !this.isModelCompatible(this.currentModel)
+						? this.pickCompatibleFallbackModel()
+						: undefined;
+			if (targetModel && targetModel !== this.currentModel) {
+				void this.setModel(targetModel).catch(() => {});
 			}
 			this.flushSnapshot(true);
 		} finally {
@@ -3138,8 +3191,7 @@ export class UniversalSession implements DispatchSession {
 			this.markerSvc.setDisabledMarkers(partial.disabledMarkers.filter((x): x is string => typeof x === "string"));
 		}
 		if (this.stateStore) {
-			const before = this.stateStore.getSettingsSnapshot(this.clientId);
-			this.stateStore.saveSettings(this.clientId, mergeSettingsPatch(before, partial) as Partial<ClientSettings>);
+			commitSettingsPatch(this.stateStore, this.clientId, partial as SettingsCommitInput);
 		}
 		this.pushSettings();
 	}

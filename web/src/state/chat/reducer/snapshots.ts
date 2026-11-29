@@ -6,6 +6,13 @@ import { readCachedSessions } from "../session-cache";
 import type { Action, ChatState } from "../types";
 import { pruneLiveOutputs, pruneToolStatuses } from "./helpers";
 
+function nextReaskConversationId(prev: string | null, next: UiState): string | null {
+	if (!prev) return null;
+	if (next.conversationId !== prev) return null;
+	if (next.messages.length > 0 || Boolean(next.streamingMessage) || next.isStreaming) return null;
+	return prev;
+}
+
 export function reduceSnapshots(state: ChatState, action: Action): ChatState | undefined {
 	switch (action.type) {
 		case "status":
@@ -37,6 +44,7 @@ export function reduceSnapshots(state: ChatState, action: Action): ChatState | u
 				...(engineChanged
 					? ({
 							models: [],
+							defaultModel: null,
 							dsh: null,
 							dshPatches: null,
 							dshMarket: null,
@@ -100,6 +108,7 @@ export function reduceSnapshots(state: ChatState, action: Action): ChatState | u
 				state: reconciled.state,
 				optimisticQueue: reconciled.tracker,
 				transition: nextTransition,
+				reaskConversationId: nextReaskConversationId(state.reaskConversationId, reconciled.state),
 				sessions: nextSessions,
 				approval: reconciled.state.pendingApproval ?? null,
 				approvals:
@@ -133,6 +142,7 @@ export function reduceSnapshots(state: ChatState, action: Action): ChatState | u
 				...state,
 				ready: true,
 				state: merged,
+				reaskConversationId: nextReaskConversationId(state.reaskConversationId, merged),
 				optimisticQueue: reconciled.tracker,
 				approval: merged.pendingApproval !== undefined ? (merged.pendingApproval ?? null) : state.approval,
 				approvals: merged.pendingApprovals ?? state.approvals,

@@ -23,9 +23,9 @@ import type { DshPatchPort, EnginePermissionModePort } from "../contracts/engine
 import type { MobileNotificationEvent } from "../mobile-notification-events.js";
 import type { ServerLang } from "../i18n.js";
 import type { ProjectSource } from "../adapters/state/index.js";
-import { createModelRuntimeFactory } from "../adapters/models/index.js";
 import { chatModeTranscriptOf, type ChatModeTranscript } from "../adapters/sdk/chat-mode.js";
-import { createModelPusher, type ModelPusher } from "../domains/models/index.js";
+import type { ModelPusher } from "../domains/models/index.js";
+import { createHostModelPusher } from "./host-model-pusher.js";
 import type { TerminalHost } from "../domains/terminals/index.js";
 import { CoreEngineNotReadyError } from "../contracts/core-engine-errors.js";
 import { lazyCatalogResolve } from "../domains/tools/lazy-state.js";
@@ -219,6 +219,11 @@ export interface CoreScmCommitMessageSinks {
 	sessionModel(): { provider: string; id: string } | undefined;
 }
 
+export interface UiBridgeHostContext {
+	activeConversationId: () => string | null;
+	isConversationAlive: (conversationId: string) => boolean;
+}
+
 /** 宿主面工厂全表：`CoreEngineOptions` 直接 `extends` 这一份，装配只认它。 */
 export interface HostFaceFactories {
 	/**
@@ -265,7 +270,11 @@ export interface HostFaceFactories {
 	 * UI 桥工厂（宿主实现 `server/core-ui-bridge-adapter.ts`，**每客户端一份**）：`send` 是该客户端当下的帧出口。
 	 * 缺省 = 未接：4 个 dialog/overlay handler 同步抛，`env.piConfigured` / `env.piAgentInstalled` 退回 `false`。
 	 */
-	uiBridge?: (clientId: string, send?: (msg: ServerMessage) => void) => UiBridgePort | undefined;
+	uiBridge?: (
+		clientId: string,
+		send?: (msg: ServerMessage) => void,
+		context?: UiBridgeHostContext,
+	) => UiBridgePort | undefined;
 	/**
 	 * DSH 补丁管理面工厂（宿主实现 `server/core-engine-extras-adapter.ts`，包 `DshClientSession` 六个现有方法）；
 	 * 缺省 = 未接（六个 handler 同步抛）。非 dsh 引擎上调到时由宿主回可读错，不静默假成功。
@@ -508,33 +517,15 @@ export function createHostFaces(deps: HostFaceDeps): HostFaces {
 	// 随手问上下文读取：转录摘取与磁盘历史读都在宿主叶子里，内核只解析会话。
 	const quickAsk = deps.quickAsk?.();
 	// UI 桥（每客户端一份）：dialog / overlay 表归宿主那份 `WebUIContext`，页面 / 手机挂起表归内核。
-	const uiBridge = deps.uiBridge?.(clientId, (msg) => transport.send(msg));
+	const uiBridge = deps.uiBridge?.(clientId, (msg) => transport.send(msg), {
+		activeConversationId: () => runtime.registry.activeId() || null,
+		isConversationAlive: (conversationId) => runtime.registry.has(conversationId),
+	});
 	// 引擎专属面（DSH 补丁 / claude 权限模式）：这两个端口本来就不是本引擎的语义，
 	// 「这条连接跑的是哪个引擎」只有宿主答得上来，所以只把 clientId 递进去，判定在适配器里。
 	const dshPatches = deps.dshPatches?.({ clientId });
 	const enginePermissionMode = deps.enginePermissionMode?.({ clientId });
-	const modelPusher = createModelPusher({
-		transport,
-		agentDir,
-		runtimeFactory: createModelRuntimeFactory(),
-		sessionRuntime: () => {
-			const active = runtime.registry.activeConv();
-			const opened = active ? sessions.get(active.id) : undefined;
-			const activeMr = (opened?.session as { modelRuntime?: unknown } | undefined)?.modelRuntime;
-			if (activeMr) return activeMr as never;
-			for (const conv of runtime.registry.list()) {
-				const mr = (sessions.get(conv.id)?.session as { modelRuntime?: unknown } | undefined)?.modelRuntime;
-				if (mr) return mr as never;
-			}
-			return undefined;
-		},
-		// 启用范围是「账号设置」（SDK 设置层），只有真开了会话才拿得到；拿不到就不带 enabled。
-		enabledPatterns: () => {
-			const conv = runtime.registry.activeConv();
-			const opened = conv ? sessions.get(conv.id) : undefined;
-			return opened?.session.settingsManager?.getEnabledModels?.();
-		},
-	});
+	const modelPusher = createHostModelPusher(transport, agentDir, runtime, sessions);
 	const subagents = createSubagentRuntime({
 		runtime,
 		sessions,

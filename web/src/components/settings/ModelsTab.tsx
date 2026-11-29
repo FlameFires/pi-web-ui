@@ -76,23 +76,32 @@ export function ModelsTab({
 						}
 					};
 
+					const handleSelectEngine = () => {
+						if (!isInstalled) {
+							if (item.installCommand) {
+								onRunTerminalCommand(t("installEngineTabTitle", { name: item.badge }), item.installCommand);
+							}
+							return;
+						}
+						if (!isSelected) appSend({ type: "switch_engine", engine: item.id as EngineId });
+					};
+
 					return (
-						<button
+						<div
 							key={item.id}
-							type="button"
 							role="radio"
+							tabIndex={0}
 							aria-checked={isSelected}
 							data-testid={`engine-switch-${item.id}`}
 							title={!isInstalled ? t("engineInstallTip") : undefined}
 							className={`set-mode-btn${isSelected ? " active" : ""}${!isInstalled ? " uninstalled" : ""}`}
-							onClick={() => {
-								if (!isInstalled) {
-									if (item.installCommand) {
-										onRunTerminalCommand(t("installEngineTabTitle", { name: item.badge }), item.installCommand);
-									}
-									return;
+							onClick={handleSelectEngine}
+							onKeyDown={(e) => {
+								if (e.target !== e.currentTarget) return;
+								if (e.key === "Enter" || e.key === " ") {
+									e.preventDefault();
+									handleSelectEngine();
 								}
-								if (!isSelected) appSend({ type: "switch_engine", engine: item.id as EngineId });
 							}}
 						>
 							<div
@@ -183,7 +192,7 @@ export function ModelsTab({
 								</div>
 							</div>
 							<div className="set-mode-desc">{t(item.descKey)}</div>
-						</button>
+						</div>
 					);
 				})}
 			</div>

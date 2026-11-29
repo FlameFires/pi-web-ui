@@ -121,6 +121,7 @@ export function useChat() {
 		claudePermission: null,
 		protocolMismatch: false,
 		transition: null,
+		reaskConversationId: null,
 		sandboxDiff: null,
 		optimisticQueue: createOptimisticQueueTracker(),
 	});
@@ -181,7 +182,7 @@ export function useChat() {
 			return () => clearTimeout(timer);
 		}
 		const cur = chat.state;
-		if (cur && chat.ready) {
+		if (cur && chat.ready && chat.transition.kind !== "cwd") {
 			const normTarget = (chat.transition.target ?? "").trim().replace(/\\/g, "/").toLowerCase();
 			const normSid = (cur.sessionId ?? "").trim().replace(/\\/g, "/").toLowerCase();
 			const normFile = (cur.sessionFile ?? "").trim().replace(/\\/g, "/").toLowerCase();

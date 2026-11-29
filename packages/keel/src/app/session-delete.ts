@@ -123,6 +123,16 @@ export async function deleteSession(deps: DeleteSessionDeps, path: string): Prom
 			});
 		}
 	} else if (holder) {
+		if (isRunningHolder(holder)) {
+			notice({
+				type: "notice",
+				level: "warning",
+				text: "该对话正在运行中，请先停止或关闭该对话再删除",
+				textEn: "This conversation is still running — stop or close it before deleting",
+			});
+			await deps.refreshSessions(targetCwd);
+			return;
+		}
 		const next = await nextSessionAfterDeleting(deps, abs);
 		if (next) await deps.switchSessionTo(next);
 		else deps.createBlankConversation();
@@ -191,10 +201,10 @@ export async function deleteProjectSessions(deps: DeleteProjectSessionsDeps, pro
 
 	for (const conv of deps.registry.list()) {
 		if (!samefile(conv.meta.cwd, projectCwd)) continue;
-		if (conv.id === activeId) {
-			activeInProject = conv;
-		} else if (isRunningConv(conv)) {
+		if (isRunningConv(conv)) {
 			if (conv.meta.sessionFile) protectedFiles.add(normalizeForCompare(conv.meta.sessionFile));
+		} else if (conv.id === activeId) {
+			activeInProject = conv;
 		} else {
 			idleToDismiss.push(conv);
 		}

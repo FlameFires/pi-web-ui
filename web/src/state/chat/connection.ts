@@ -98,6 +98,16 @@ export function openChatSocket(deps: ConnectionDeps): void {
 	const ws = new WebSocket(wsUrl());
 	wsRef.current = ws;
 	let helloSentAt = 0;
+	let lastReactActiveId = chatApi.current.chat.activeConversationId || chatApi.current.chat.state?.conversationId;
+	let syncActiveId = lastReactActiveId;
+	const currentActiveId = (): string | undefined => {
+		const reactActive = chatApi.current.chat.activeConversationId || chatApi.current.chat.state?.conversationId;
+		if (reactActive !== lastReactActiveId) {
+			lastReactActiveId = reactActive;
+			syncActiveId = reactActive;
+		}
+		return syncActiveId;
+	};
 
 	ws.onopen = () => {
 		if (wsRef.current !== ws) return;
@@ -128,13 +138,15 @@ export function openChatSocket(deps: ConnectionDeps): void {
 			SESSION_STREAM_MESSAGE_TYPES.has(msg.type) &&
 			!isClientTerminalStream(msg)
 		) {
-			const activeId = chatApi.current.chat.activeConversationId || chatApi.current.chat.state?.conversationId;
+			const activeId = currentActiveId();
 			if (activeId && msg.conversationId !== activeId) {
 				return;
 			}
 		}
 		switch (msg.type) {
 			case "ready": {
+				syncActiveId = undefined;
+				lastReactActiveId = chatApi.current.chat.activeConversationId || chatApi.current.chat.state?.conversationId;
 				retryRef.current = 0;
 				const mine = typeof __BUILD_ID__ !== "undefined" ? __BUILD_ID__ : "";
 				const autoReload = chatApi.current.chat.settings?.autoReload ?? true;
@@ -199,6 +211,7 @@ export function openChatSocket(deps: ConnectionDeps): void {
 				break;
 			}
 			case "snapshot":
+				syncActiveId = msg.state.conversationId;
 				lastDeltaSeqRef.current = new Map();
 				pendingCwdRef.current = settleIntent(pendingCwdRef.current, {
 					kind: "snapshot",
@@ -228,7 +241,7 @@ export function openChatSocket(deps: ConnectionDeps): void {
 				else if (cur.conversationId !== msg.conversationId || cur.rev !== msg.baseRev) {
 					scheduleResync();
 				}
-				const activeId = chatApi.current.chat.activeConversationId || cur?.conversationId;
+				const activeId = currentActiveId();
 				if (activeId && msg.conversationId !== activeId) {
 					break;
 				}
@@ -319,6 +332,7 @@ export function openChatSocket(deps: ConnectionDeps): void {
 				break;
 			}
 			case "conversations":
+				if (msg.activeId) syncActiveId = msg.activeId;
 				dispatch({
 					type: "conversations",
 					conversations: msg.conversations,
@@ -341,6 +355,9 @@ export function openChatSocket(deps: ConnectionDeps): void {
 				break;
 			case "file_upload_result":
 				window.dispatchEvent(new CustomEvent("pi:file-upload-result", { detail: msg }));
+				break;
+			case "file_write_result":
+				window.dispatchEvent(new CustomEvent("pi:file-write-result", { detail: msg }));
 				break;
 			case "file_changed":
 				dispatch({ type: "file_changed", path: msg.path });

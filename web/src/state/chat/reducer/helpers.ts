@@ -32,14 +32,14 @@ export function pruneLiveOutputs(
 		if (m.role === "toolResult" && m.toolCallId) completed.add(m.toolCallId);
 		if (m.role === "bashExecution") completed.add(`bash-${m.id}`);
 	}
-	let changed = false;
+	let next: Map<string, { toolName: string; text: string }> | null = null;
 	for (const id of live.keys()) {
 		if (completed.has(id)) {
-			live.delete(id);
-			changed = true;
+			if (!next) next = new Map(live);
+			next.delete(id);
 		}
 	}
-	return changed ? new Map(live) : live;
+	return next ?? live;
 }
 
 export function pruneToolStatuses(statuses: Map<string, ToolStatus>, state: UiState): Map<string, ToolStatus> {
@@ -48,14 +48,14 @@ export function pruneToolStatuses(statuses: Map<string, ToolStatus>, state: UiSt
 	for (const m of state.messages) {
 		if (m.role === "toolResult" && m.toolCallId) landed.add(m.toolCallId);
 	}
-	let changed = false;
+	let next: Map<string, ToolStatus> | null = null;
 	for (const id of statuses.keys()) {
 		if (landed.has(id)) {
-			statuses.delete(id);
-			changed = true;
+			if (!next) next = new Map(statuses);
+			next.delete(id);
 		}
 	}
-	return changed ? new Map(statuses) : statuses;
+	return next ?? statuses;
 }
 
 export function updateGlobalPending<T extends { id: string; owner?: string }>(

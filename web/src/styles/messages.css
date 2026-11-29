@@ -11,6 +11,9 @@
 .msg {
 	margin: 0;
 	padding: 6px 0px 14px;
+	contain: layout style;
+	content-visibility: auto;
+	contain-intrinsic-size: auto 120px;
 
 	scroll-margin-top: 84px;
 }
@@ -1067,6 +1070,8 @@ span.msg-editor-hint svg {
 .codeblock {
 	position: relative;
 	margin: 10px 0;
+	content-visibility: auto;
+	contain-intrinsic-size: auto 180px;
 }
 .codeblock pre {
 	background: var(--chip-bg, var(--code-bg));
@@ -1105,6 +1110,11 @@ span.msg-editor-hint svg {
 	min-width: 0;
 	white-space: pre;
 	word-break: normal;
+}
+.codeblock code.code-line-body.code-block-raw {
+	display: block;
+	padding: 0 14px;
+	overflow-x: auto;
 }
 
 /* 悬浮在代码上的工具条：实底圆角方框，代码从底下滚过去也不会把图标糊掉 */

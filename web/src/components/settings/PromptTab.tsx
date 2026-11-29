@@ -149,7 +149,7 @@ export function PromptTab({
 			setDshCustomPromptDraft(settings.customSystemPrompt ?? "");
 			dshCustomPromptDraftRef.current = settings.customSystemPrompt ?? "";
 		}
-	}, [settings, scmMsgMode, planModeMode]);
+	}, [settings]);
 
 	// 服务端回执到达：解除本地占用（用服务端快照比对，不能用叠加了本次补丁的 settings，否则永远算“已确认”）
 	useEffect(() => {

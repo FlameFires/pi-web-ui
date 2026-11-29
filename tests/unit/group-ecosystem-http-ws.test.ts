@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import express from "express";
 import { createServer, type Server } from "node:http";
-import { mkdtemp, mkdir, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WebSocket, WebSocketServer } from "ws";
@@ -26,7 +26,7 @@ async function listen(server: Server) {
 	return `http://127.0.0.1:${(server.address() as { port: number }).port}`;
 }
 async function fixture() {
-	const root = await mkdtemp(join(tmpdir(), "group-ecosystem-"));
+	const root = await realpath(await mkdtemp(join(tmpdir(), "group-ecosystem-")));
 	cleanup.push(() => rm(root, { recursive: true, force: true }));
 	const cwd = join(root, "project"),
 		dataDir = join(root, "data");

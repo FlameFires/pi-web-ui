@@ -66,52 +66,95 @@ export function useQuestionNav({
 
 	const [activeIdx, setActiveIdx] = useState(-1);
 	const activeIdxRef = useRef(-1);
-	const activeRafRef = useRef(0);
 	const questionsRef = useRef(questions);
 	useEffect(() => {
 		questionsRef.current = questions;
 	}, [questions]);
 
-	const updateActiveFromScroll = useCallback(() => {
+	useEffect(() => {
 		const el = scrollRef.current;
-		const qs = questionsRef.current;
-		if (!el || qs.length === 0) return;
+		if (!el || questions.length === 0) {
+			if (activeIdxRef.current !== -1) {
+				activeIdxRef.current = -1;
+				setActiveIdx(-1);
+			}
+			return;
+		}
 		if (stickRef.current && !escapedRef.current) {
-			const lastIdx = qs.length - 1;
+			const lastIdx = questions.length - 1;
 			if (lastIdx !== activeIdxRef.current) {
 				activeIdxRef.current = lastIdx;
 				setActiveIdx(lastIdx);
 			}
-			return;
 		}
-		const containerTop = el.getBoundingClientRect().top;
-		const margin = 140;
-		let best = -1;
-		for (let i = 0; i < qs.length; i++) {
-			const node = elsRef.current.get(qs[i].id) ?? el.querySelector<HTMLElement>(`[data-msg-id="${qs[i].id}"]`);
+		if (typeof IntersectionObserver === "undefined") return;
+
+		const indexByNode = new WeakMap<Element, number>();
+		const visibleSet = new Set<number>();
+		const lastTopByIdx = new Map<number, number>();
+		let lastRootTop = 0;
+
+		const pickActive = () => {
+			if (stickRef.current && !escapedRef.current) {
+				const lastIdx = questionsRef.current.length - 1;
+				if (lastIdx !== activeIdxRef.current) {
+					activeIdxRef.current = lastIdx;
+					setActiveIdx(lastIdx);
+				}
+				return;
+			}
+			const threshold = lastRootTop + 140;
+			let best = -1;
+			for (const idx of visibleSet) {
+				const top = lastTopByIdx.get(idx);
+				if (top !== undefined && top <= threshold && idx > best) {
+					best = idx;
+				}
+			}
+			if (best === -1) {
+				let minVisible = Infinity;
+				for (const idx of visibleSet) {
+					if (idx < minVisible) minVisible = idx;
+				}
+				if (minVisible !== Infinity) {
+					best = minVisible - 1;
+				} else {
+					for (const [idx, top] of lastTopByIdx) {
+						if (top <= threshold && idx > best) best = idx;
+					}
+				}
+			}
+			if (best !== activeIdxRef.current) {
+				activeIdxRef.current = best;
+				setActiveIdx(best);
+			}
+		};
+
+		const obs = new IntersectionObserver(
+			(entries) => {
+				for (const entry of entries) {
+					const idx = indexByNode.get(entry.target);
+					if (idx === undefined) continue;
+					if (entry.rootBounds) lastRootTop = entry.rootBounds.top;
+					lastTopByIdx.set(idx, entry.boundingClientRect.top);
+					if (entry.isIntersecting) visibleSet.add(idx);
+					else visibleSet.delete(idx);
+				}
+				pickActive();
+			},
+			{ root: el, rootMargin: "0px", threshold: 0 },
+		);
+
+		for (let i = 0; i < questions.length; i++) {
+			const node =
+				elsRef.current.get(questions[i].id) ?? el.querySelector<HTMLElement>(`[data-msg-id="${questions[i].id}"]`);
 			if (!node) continue;
-			if (node.getBoundingClientRect().top <= containerTop + margin) best = i;
-			else break;
+			indexByNode.set(node, i);
+			obs.observe(node);
 		}
-		if (best !== activeIdxRef.current) {
-			activeIdxRef.current = best;
-			setActiveIdx(best);
-		}
-	}, [elsRef, escapedRef, scrollRef, stickRef]);
 
-	const scheduleActiveFromScroll = useCallback(() => {
-		if (activeRafRef.current) return;
-		activeRafRef.current = requestAnimationFrame(() => {
-			activeRafRef.current = 0;
-			updateActiveFromScroll();
-		});
-	}, [updateActiveFromScroll]);
-
-	useEffect(() => () => cancelAnimationFrame(activeRafRef.current), []);
-
-	useEffect(() => {
-		updateActiveFromScroll();
-	}, [questions, updateActiveFromScroll]);
+		return () => obs.disconnect();
+	}, [elsRef, escapedRef, questions, scrollRef, stickRef]);
 
 	const jumpTo = useCallback(
 		(id: string) => {
@@ -138,18 +181,20 @@ export function useQuestionNav({
 					el.classList.remove("msg-flash");
 					void el.offsetWidth;
 					el.classList.add("msg-flash");
-					if (el !== scrollRef.current?.lastElementChild) escapedRef.current = true;
+					if (el !== scrollRef.current?.lastElementChild) {
+						escapedRef.current = true;
+						stickRef.current = false;
+					}
 				}
 			});
 		},
-		[expand, escapedRef, isPagingActive, messages, scrollRef, setPinned, setVisibleCount, visibleCount],
+		[expand, escapedRef, isPagingActive, messages, scrollRef, setPinned, setVisibleCount, stickRef, visibleCount],
 	);
 
 	return {
 		questions,
 		qnIndex,
 		activeIdx,
-		scheduleActiveFromScroll,
 		jumpTo,
 	};
 }

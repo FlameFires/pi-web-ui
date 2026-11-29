@@ -208,6 +208,7 @@ export class ClientRuntime {
 	/** `conversations` 帧出口。 */ readonly pushConversations = () => {
 		this.surface().conversations().push();
 		this.options.onConversationChanged?.();
+		this.options.uiBridge?.()?.refresh?.();
 	};
 	/** `question_queue` 帧出口。 */ readonly pushQuestionQueue = () => {
 		if (this.disposed || !this.options.getQueuedQuestions) return;

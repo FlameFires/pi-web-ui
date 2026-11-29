@@ -23,7 +23,7 @@ export function readCachedSessions(cwd?: string | null, engine?: string): Sessio
 		const raw = localStorage.getItem(primaryKey);
 		if (raw) {
 			const parsed = JSON.parse(raw);
-			if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+			if (Array.isArray(parsed)) return parsed;
 		}
 
 		if (targetCwd) {

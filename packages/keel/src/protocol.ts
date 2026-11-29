@@ -3568,6 +3568,7 @@ export type ServerMessage =
 	  }
 	| { type: "file_changed"; path: string }
 	| { type: "file_upload_result"; uploadId: string; ok: boolean; error?: string }
+	| { type: "file_write_result"; path: string; ok: boolean; error?: string }
 	| {
 			type: "file_content";
 			path: string;
@@ -4098,7 +4099,6 @@ export interface DeviceBlockedTaskSnapshot {
 	botId: string;
 	reason: DeviceBlockedTaskReason;
 }
-
 export interface DeviceTaskSchedulerSnapshot {
 	settings: DeviceExecutionSettings;
 	activeCount: number;
@@ -4108,7 +4108,6 @@ export interface DeviceTaskSchedulerSnapshot {
 	waiting: DeviceWaitingTaskSnapshot[];
 	blocked: DeviceBlockedTaskSnapshot[];
 }
-
 export interface DeviceFileTransferProgress {
 	transferId: string;
 	roomId: string;
@@ -4124,7 +4123,6 @@ export interface DeviceFileTransferProgress {
 	percent: number;
 	error?: string;
 }
-
 export interface DeviceFileTransferPreviewItem {
 	path: string;
 	size: number;

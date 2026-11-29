@@ -154,6 +154,14 @@ export function createPromptEntry(deps: PromptEntryDeps): PromptEntry {
 		if (deps.dispatchDelegate && (await deps.dispatchDelegate(text))) return;
 		// 附件先落进会话（老实现同序：asides → `sendCustomMessage(nextTurn)` → 喂轮）。
 		await deliverAttachments(attachments);
+		if (active && deps.registry.activeConv()?.id !== active.id) {
+			notice(
+				"warning",
+				"处理附件期间已切换对话，已取消本次发送",
+				"Conversation changed while preparing attachments; message send cancelled",
+			);
+			return;
+		}
 		// 老 `promptedSinceActive = true`：在这一条对话里真的喂过轮 = 用户用过它，
 		// 换对话时据此保留（否则��过的对话一切走就被退役）。
 		if (active) deps.markPrompted?.(active.id);

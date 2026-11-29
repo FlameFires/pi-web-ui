@@ -22,7 +22,9 @@ import type {
 	PluginRunEvent,
 	PluginToolEvent,
 } from "../contracts/plugin.js";
-import type { AskUserWaiter } from "../domains/interactions/index.js";
+import type { AskUserWaiter, createApprovalWaiter } from "../domains/interactions/index.js";
+
+type ApprovalWaiter = ReturnType<typeof createApprovalWaiter>;
 import { DEFAULT_PI_CAPABILITIES } from "../engine-capabilities.js";
 import type { AgentEngineCapabilities } from "../protocol.js";
 import type { MobileNotificationEvent } from "../mobile-notification-events.js";
@@ -104,6 +106,7 @@ export class CoreEngine implements EngineService {
 	private readonly offlineTimers = new Map<string, ReturnType<typeof setTimeout>>();
 	private readonly takeoverFlights = new Map<string, Promise<void>>();
 	private readonly askWaiters = new Map<string, AskUserWaiter>();
+	private readonly approvalWaiters = new Map<string, ApprovalWaiter>();
 	private readonly subagentsRegistry = new SubagentRegistry({ now: () => Date.now() });
 	/** 语言是「每客户端」的（`client-state` 里按 clientId 存 locale），不是进程级。 */
 	private readonly langs = new Map<string, ServerLang>();
@@ -178,6 +181,11 @@ export class CoreEngine implements EngineService {
 				this.askWaiters.delete(orphan.oldId);
 				this.askWaiters.set(clientId, orphanWaiter);
 			}
+			const orphanApprovalWaiter = this.approvalWaiters.get(orphan.oldId);
+			if (orphanApprovalWaiter) {
+				this.approvalWaiters.delete(orphan.oldId);
+				this.approvalWaiters.set(clientId, orphanApprovalWaiter);
+			}
 			this.runtimes.set(clientId, orphan.runtime);
 			orphan.runtime.updateClientId(clientId);
 			this.bindSender(clientId, send);
@@ -219,6 +227,7 @@ export class CoreEngine implements EngineService {
 			runtimes: this.runtimes,
 			sockets: this.sockets,
 			askWaiters: this.askWaiters,
+			approvalWaiters: this.approvalWaiters,
 			modelAdminPort: () => this.modelAdminPort(),
 			langOf: (cid) => this.langOf(cid),
 			setLang: (cid, next) => this.langs.set(cid, next),
@@ -314,6 +323,7 @@ export class CoreEngine implements EngineService {
 			// 新 socket 只能收到一帧快照，`settings_state` / `dsh_presets` / `default_model` 全缺。
 			this.connectFrames.delete(clientId);
 			this.askWaiters.delete(clientId);
+			this.approvalWaiters.delete(clientId);
 			this.clearOffline(clientId);
 			runtime.dispose();
 		}
@@ -332,6 +342,7 @@ export class CoreEngine implements EngineService {
 		this.offlineTimers.clear();
 		this.offlineSince.clear();
 		this.askWaiters.clear();
+		this.approvalWaiters.clear();
 		for (const runtime of this.runtimes.values()) runtime.dispose();
 		this.runtimes.clear();
 		this.senders.clear();
@@ -481,6 +492,7 @@ export class CoreEngine implements EngineService {
 			notifyExternalRunning: (changed?: string) => this.notifyExternalRunning(changed),
 			sendNotice: (id: string, notice: ServerMessage) => this.runtimes.get(id)?.options.transport.send(notice),
 			askWaiters: this.askWaiters,
+			approvalWaiters: this.approvalWaiters,
 			subagentsRegistry: this.subagentsRegistry,
 		};
 	}
@@ -502,10 +514,7 @@ export class CoreEngine implements EngineService {
 	async takeOverConversation(targetId: string, ownerId: string, convId: string): Promise<void> {
 		await executeTakeOverConversation(this.takeoverDeps, targetId, ownerId, convId);
 	}
-	async dismissConversation(
-		clientId: string,
-		msg: { id: string; withFinishedSubagents?: boolean; force?: boolean; owner?: string },
-	): Promise<boolean> {
+	async dismissConversation(clientId: string, msg: Parameters<typeof executeDismissConversation>[2]): Promise<boolean> {
 		return executeDismissConversation(
 			{
 				runtimes: this.runtimes,
@@ -515,6 +524,7 @@ export class CoreEngine implements EngineService {
 					this.runtimes.delete(ownerId);
 					this.connectFrames.delete(ownerId);
 					this.askWaiters.delete(ownerId);
+					this.approvalWaiters.delete(ownerId);
 					this.clearOffline(ownerId);
 					ownerRuntime.dispose();
 				},
@@ -534,7 +544,7 @@ export class CoreEngine implements EngineService {
 		targetId: string,
 		ownerId: string,
 		id: string,
-		answers: { id: string; selected: string[]; custom?: string }[],
+		answers: Parameters<typeof answerElsewhereQuestion>[4],
 		cancelled?: boolean,
 		cancelReason?: string,
 	): Promise<void> {
@@ -542,7 +552,7 @@ export class CoreEngine implements EngineService {
 	}
 	resolveGlobalQuestion(
 		id: string,
-		answers: { id: string; selected: string[]; custom?: string }[],
+		answers: Parameters<typeof resolveGlobalQuestion>[2],
 		cancelled?: boolean,
 		cancelReason?: string,
 	): boolean {
@@ -551,11 +561,9 @@ export class CoreEngine implements EngineService {
 	getCapabilities(): AgentEngineCapabilities {
 		return DEFAULT_PI_CAPABILITIES;
 	}
-
 	findSessionOwner(sessionFile: string, excludeClientId?: string) {
 		return findSessionOwner(this.runtimes, this.sockets, sessionFile, excludeClientId);
 	}
-
 	private checkParallelWork(clientId: string, conv: Conversation | undefined): void {
 		checkParallelWork(
 			{
@@ -567,15 +575,7 @@ export class CoreEngine implements EngineService {
 			conv,
 		);
 	}
-
-	chatFromScheduler(task: {
-		id: string;
-		name?: string;
-		cwd: string;
-		prompt: string;
-		model?: string;
-		thinkingLevel?: string;
-	}) {
+	chatFromScheduler(task: Parameters<typeof chatFromScheduler>[1]) {
 		return chatFromScheduler(
 			{
 				isQuiesced: () => this.isQuiesced(),
@@ -585,7 +585,6 @@ export class CoreEngine implements EngineService {
 			task,
 		);
 	}
-
 	releaseSchedulerClient(taskId: string): void {
 		releaseSchedulerClient(
 			{

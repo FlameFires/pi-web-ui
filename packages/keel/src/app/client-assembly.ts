@@ -58,6 +58,7 @@ export interface ClientAssemblyContext {
 	runtimes: Map<string, ClientRuntime>;
 	sockets: ReadonlyMap<string, Set<FrameSender>>;
 	askWaiters: Map<string, AskUserWaiter>;
+	approvalWaiters?: Map<string, ReturnType<typeof createApprovalWaiter>>;
 	modelAdminPort: () => ModelAdminPort | undefined;
 	langOf: (clientId: string) => ServerLang;
 	setLang: (clientId: string, lang: ServerLang) => void;
@@ -140,6 +141,7 @@ export function assembleClient(ctx: ClientAssemblyContext): {
 		},
 	});
 	ctx.askWaiters.set(clientId, askWaiter);
+	ctx.approvalWaiters?.set(clientId, approvalWaiter);
 
 	const sessions = createEngineSessionRegistry({
 		agentDir: options.agentDir ?? cwd,
@@ -152,6 +154,7 @@ export function assembleClient(ctx: ClientAssemblyContext): {
 		subagents: () => subagents,
 		askWaiter,
 		findAskWaiter: (cid) => ctx.askWaiters.get(cid),
+		findApprovalWaiter: (cid) => ctx.approvalWaiters?.get(cid),
 		findRuntime: (cid) => ctx.runtimes.get(cid),
 		approvalWaiter,
 		transport,
@@ -200,13 +203,13 @@ export function assembleClient(ctx: ClientAssemblyContext): {
 							sessions,
 							resolveModel: (provider, id) => faces.resolveModel(provider, id),
 							emit: deliver,
-							isDisposed: () => ctx.runtimes.get(clientId) !== runtime,
-							getLang: () => ctx.langOf(clientId),
+							isDisposed: () => ctx.runtimes.get(runtime.clientId) !== runtime,
+							getLang: () => ctx.langOf(runtime.clientId),
 							...(hooks?.setPlan ? { setPlan: hooks.setPlan } : {}),
 						}),
 					))
 			: undefined,
-		getLang: () => ctx.langOf(clientId),
+		getLang: () => ctx.langOf(runtime.clientId),
 		resolveToolApproval: (id, decision, editedParams, reason) =>
 			approvalWaiter.resolve(id, decision, editedParams, reason),
 		resolveQuestion: (id, answers, cancelled, cancelReason) => askWaiter.answer(id, answers, cancelled, cancelReason),

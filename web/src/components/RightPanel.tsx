@@ -415,7 +415,6 @@ export const RightPanel = memo(function RightPanel({
 			} else {
 				setCurrentPath("");
 			}
-			return;
 		}
 		const timer = setInterval(() => {
 			if (document.visibilityState === "hidden") return;

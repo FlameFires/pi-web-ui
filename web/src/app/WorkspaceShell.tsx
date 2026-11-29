@@ -828,6 +828,9 @@ export function WorkspaceShell({
 														keepRecent={chat.settings?.keepRecentMessages}
 														reversePagination={chat.settings?.reversePagination ?? false}
 														minimalNewChat={chat.settings?.minimalNewChat ?? false}
+														reasking={
+															!!chat.reaskConversationId && chat.reaskConversationId === chat.state?.conversationId
+														}
 														jumpTarget={searchJump}
 														onJumpDone={() => setSearchJump(null)}
 														urlJumpMessageId={
@@ -1093,7 +1096,10 @@ export function WorkspaceShell({
 															: (chat.settings?.quickPhrasesEnabled ?? true) &&
 																(!chat.settings?.minimalNewChat ||
 																	(chat.state?.messages?.length ?? 0) > 0 ||
-																	!!chat.state?.streamingMessage)
+																	!!chat.state?.streamingMessage ||
+																	!!chat.state?.isStreaming ||
+																	(!!chat.reaskConversationId &&
+																		chat.reaskConversationId === chat.state?.conversationId))
 													}
 													recallDrafts={recallDrafts}
 													dshPermCurrent={chat.state?.permission ?? null}

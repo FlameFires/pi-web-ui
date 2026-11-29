@@ -104,6 +104,7 @@ export class MultiEngineBroker {
 	private readonly requestedProjectPaths = new Set<string>();
 	private readonly pendingSearches = new Map<number, PendingSearch>();
 	private readonly pendingHandoffs = new Map<EngineId, string>();
+	private routeTail: Promise<void> = Promise.resolve();
 
 	constructor(private readonly options: MultiEngineBrokerOptions) {
 		this.activeEngine = options.initialEngine;
@@ -213,7 +214,8 @@ export class MultiEngineBroker {
 				activeId: msg.activeId,
 				...(msg.elsewhere ? { elsewhere: msg.elsewhere } : {}),
 			});
-			this.options.sessionIndex?.syncEngineConversations(engine, tagged, msg.activeId);
+			const isForeground = (this.cliOverlayActive ? "pi" : this.activeEngine) === engine;
+			this.options.sessionIndex?.syncEngineConversations(engine, tagged, msg.activeId, isForeground);
 			for (const [id, owner] of this.convEngineMap.entries()) {
 				if (owner === engine) this.convEngineMap.delete(id);
 			}
@@ -270,9 +272,6 @@ export class MultiEngineBroker {
 						if (s.sessionId) this.nativeCliSessionKeys.delete(s.sessionId);
 					}
 				}
-			}
-			if (engine !== this.activeEngine && !this.sessionsByKey.has(`${this.activeEngine}:${cwdKey}`)) {
-				return;
 			}
 			this.emitMergedSessions(cwdKey, rawCwd);
 			return;
@@ -384,6 +383,12 @@ export class MultiEngineBroker {
 			}
 		}
 		const merged = Array.from(deduped.values()).sort((a, b) => (b.modified ?? 0) - (a.modified ?? 0));
+		for (const item of merged) {
+			if (!item.engine) continue;
+			const pathKey = normalizePathKey(item.path);
+			if (pathKey) this.sessionEngineMap.set(pathKey, item.engine);
+			if (item.sessionId) this.sessionEngineMap.set(item.sessionId, item.engine);
+		}
 		this.options.send({
 			type: "session_search_results",
 			reqId,
@@ -421,8 +426,8 @@ export class MultiEngineBroker {
 	): Promise<DispatchSession | null> {
 		if (this.disposed) return null;
 		const wasCliOverlay = this.cliOverlayActive;
-		this.cliOverlayActive = false;
 		if (targetEngine === this.activeEngine) {
+			this.cliOverlayActive = false;
 			const cs = await this.ensureAttached(targetEngine);
 			if (wasCliOverlay) {
 				this.needsFullSnapshot.add(targetEngine);
@@ -448,6 +453,7 @@ export class MultiEngineBroker {
 				return null;
 			}
 		}
+		this.cliOverlayActive = false;
 		const seq = ++this.switchSeq;
 		const prevEngine = this.activeEngine;
 		const handoffSource = opts?.handoff ? extractHandoffSource(this.attached.get(prevEngine)?.cs) : null;
@@ -464,6 +470,7 @@ export class MultiEngineBroker {
 				await cs.setCwd(handoffSource.cwd);
 			}
 			await cs.newChat();
+			if (this.disposed || seq !== this.switchSeq) return null;
 			this.pendingHandoffs.set(targetEngine, handoffPrompt);
 			this.options.send({
 				type: "notice",
@@ -477,6 +484,7 @@ export class MultiEngineBroker {
 			this.options.onAfterActiveAttach?.(targetEngine, cs);
 		} else {
 			cs.pushSettings?.();
+			cs.pushDefaultModel?.();
 			void cs.listModels?.();
 		}
 		this.emitMergedConversations();
@@ -499,12 +507,33 @@ export class MultiEngineBroker {
 		return this.convEngineMap.get(id);
 	}
 
+	private enqueueRoute<T>(run: () => Promise<T>): Promise<T> {
+		const next = this.routeTail.then(run, run);
+		this.routeTail = next.then(
+			() => undefined,
+			() => undefined,
+		);
+		return next;
+	}
+
 	/**
 	 * 拦截并路由与跨引擎相关联的客户端消息：
 	 * - 返回 `handled: true` 表示已在此完成全部处理；
 	 * - 返回 `handled: false, targetCs` 表示需要继续走标准的 `dispatchClientMessage(msg, targetCs)`。
 	 */
 	async routeMessage(msg: ClientMessage): Promise<{
+		handled: boolean;
+		targetCs?: DispatchSession;
+		targetService?: EngineService;
+		rewrittenMsg?: ClientMessage;
+	}> {
+		if (msg.type === "list_sessions" || msg.type === "search_sessions") {
+			return this.routeMessageInner(msg);
+		}
+		return this.enqueueRoute(() => this.routeMessageInner(msg));
+	}
+
+	private async routeMessageInner(msg: ClientMessage): Promise<{
 		handled: boolean;
 		targetCs?: DispatchSession;
 		targetService?: EngineService;
@@ -517,17 +546,18 @@ export class MultiEngineBroker {
 			targetService: this.attached.get(engine)?.service,
 			...(rewrittenMsg ? { rewrittenMsg } : {}),
 		});
+		const effectiveEngine: EngineId = this.cliOverlayActive ? "pi" : this.activeEngine;
 		if (msg.type === "prompt") {
-			const cs = await this.ensureAttached(this.activeEngine);
+			const cs = await this.ensureAttached(effectiveEngine);
 			const handoff = !this.cliOverlayActive ? this.pendingHandoffs.get(this.activeEngine) : undefined;
 			if (handoff) {
 				this.pendingHandoffs.delete(this.activeEngine);
-				return withService(this.activeEngine, cs, {
+				return withService(effectiveEngine, cs, {
 					...msg,
 					text: `${handoff}\n\n${msg.text}`,
 				});
 			}
-			return withService(this.activeEngine, cs);
+			return withService(effectiveEngine, cs);
 		}
 		if (
 			msg.type === "new_chat" ||
@@ -538,7 +568,6 @@ export class MultiEngineBroker {
 			this.pendingHandoffs.delete(this.activeEngine);
 		}
 		if (msg.type === "new_chat") {
-			this.cliOverlayActive = false;
 			const targetEngine = isNativeCliEngineId(msg.engine) ? msg.engine : this.activeEngine;
 			const cs = await this.switchActiveEngine(targetEngine, { skipSnapshot: true });
 			return cs ? withService(targetEngine, cs) : { handled: true };
@@ -556,13 +585,13 @@ export class MultiEngineBroker {
 				this.emitMergedConversations();
 				return withService("pi", cs);
 			}
-			const wasCliOverlay = this.cliOverlayActive;
-			this.cliOverlayActive = false;
 			const targetEngine = this.resolveConversationEngine(msg.id, msg.engine);
 			if (targetEngine && targetEngine !== this.activeEngine) {
 				const cs = await this.switchActiveEngine(targetEngine, { skipSnapshot: true });
 				return cs ? withService(targetEngine, cs) : { handled: true };
 			}
+			const wasCliOverlay = this.cliOverlayActive;
+			this.cliOverlayActive = false;
 			const cs = await this.ensureAttached(this.activeEngine);
 			if (wasCliOverlay) this.emitMergedConversations();
 			return withService(this.activeEngine, cs);
@@ -578,13 +607,13 @@ export class MultiEngineBroker {
 				this.emitMergedConversations();
 				return withService("pi", cs);
 			}
-			const wasCliOverlay = this.cliOverlayActive;
-			this.cliOverlayActive = false;
 			const targetEngine = this.resolveSessionEngine(msg.path, msg.sessionId, msg.engine);
 			if (targetEngine && targetEngine !== this.activeEngine) {
 				const cs = await this.switchActiveEngine(targetEngine, { skipSnapshot: true });
 				return cs ? withService(targetEngine, cs) : { handled: true };
 			}
+			const wasCliOverlay = this.cliOverlayActive;
+			this.cliOverlayActive = false;
 			const cs = await this.ensureAttached(this.activeEngine);
 			if (wasCliOverlay) this.emitMergedConversations();
 			return withService(this.activeEngine, cs);
@@ -600,6 +629,17 @@ export class MultiEngineBroker {
 			const explicitEngine = msg.type === "delete_session" ? msg.engine : undefined;
 			const owner = this.resolveSessionEngine(msg.path, undefined, explicitEngine);
 			if (msg.type === "delete_session") {
+				const pruneSessionsCache = () => {
+					const pathKey = normalizePathKey(msg.path);
+					if (!pathKey) return;
+					for (const [k, entry] of this.sessionsByKey) {
+						if (owner && entry.engine !== owner) continue;
+						const filtered = entry.sessions.filter((s) => normalizePathKey(s.path) !== pathKey);
+						if (filtered.length !== entry.sessions.length) {
+							this.sessionsByKey.set(k, { ...entry, sessions: filtered });
+						}
+					}
+				};
 				if (msg.force) {
 					const targetEngine = owner ?? this.activeEngine;
 					const cs = await this.ensureAttached(targetEngine);
@@ -610,9 +650,14 @@ export class MultiEngineBroker {
 						cs,
 						sessionIndex: this.options.sessionIndex,
 					});
+					pruneSessionsCache();
 					return { handled: true };
 				}
-				this.options.sessionIndex?.removeSession(msg.path, owner);
+				const running = this.options.sessionIndex?.findRunningConversation(msg.path, owner);
+				if (!running?.conv.isStreaming) {
+					this.options.sessionIndex?.removeSession(msg.path, owner);
+					pruneSessionsCache();
+				}
 			} else if (msg.type === "rename_session") {
 				this.options.sessionIndex?.renameSession(msg.path, msg.name, owner);
 			} else if (msg.type === "pin_session") {
@@ -705,10 +750,18 @@ export class MultiEngineBroker {
 			return { handled: true };
 		}
 		if (msg.type === "set_cwd") {
-			const activeCs = await this.ensureAttached(this.activeEngine);
-			return { handled: false, targetCs: activeCs };
+			const activeCs = await this.ensureAttached(effectiveEngine);
+			return withService(effectiveEngine, activeCs);
 		}
 		if (msg.type === "remove_project") {
+			if (this.bgMountPromise) await this.bgMountPromise.catch(() => {});
+			const targetKey = normalizePathKey(msg.path);
+			for (const [eng, list] of this.projectsByEngine) {
+				this.projectsByEngine.set(
+					eng,
+					list.filter((p) => normalizePathKey(p.path) !== targetKey),
+				);
+			}
 			const activeCs = await this.ensureAttached(this.activeEngine);
 			for (const entry of this.attached.values()) {
 				if (entry.engine !== this.activeEngine && entry.cs) {
@@ -744,10 +797,29 @@ export class MultiEngineBroker {
 			return { handled: false, targetCs: activeCs };
 		}
 		if (msg.type === "rename_project") {
-			const activeCs = await this.ensureAttached(this.activeEngine);
-			return { handled: false, targetCs: activeCs };
+			if (this.bgMountPromise) await this.bgMountPromise.catch(() => {});
+			const targetKey = normalizePathKey(msg.path);
+			const trimmedName = msg.name.trim();
+			for (const [eng, list] of this.projectsByEngine) {
+				this.projectsByEngine.set(
+					eng,
+					list.map((p) => {
+						if (normalizePathKey(p.path) !== targetKey) return p;
+						if (trimmedName) return { ...p, name: trimmedName };
+						const { name: _removed, ...rest } = p;
+						return rest;
+					}),
+				);
+			}
+			const activeCs = await this.ensureAttached(effectiveEngine);
+			for (const entry of this.attached.values()) {
+				if (entry.engine !== effectiveEngine && entry.cs?.renameProject) {
+					void entry.cs.renameProject(msg.path, msg.name).catch(() => {});
+				}
+			}
+			return withService(effectiveEngine, activeCs);
 		}
-		return { handled: false, targetCs: await this.ensureAttached(this.activeEngine) };
+		return withService(effectiveEngine, await this.ensureAttached(effectiveEngine));
 	}
 
 	dispose(): void {

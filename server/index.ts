@@ -1803,10 +1803,17 @@ const coreUiBridges = new CoreUiBridges({ agentDir: getAgentDir() });
  * 扩展开出来的 dialog 因此与内核 handler 打在同一份表上。断开时连同 UI 桥一起丢引用（重连是新的帧出口）。
  */
 const coreWebUis = new Map<string, WebUIContext>();
-function coreWebUiOf(clientId: string, send?: (msg: ServerMessage) => void): WebUIContext {
+function coreWebUiOf(
+	clientId: string,
+	send?: (msg: ServerMessage) => void,
+	context?: { activeConversationId: () => string | null; isConversationAlive: (convId: string) => boolean },
+): WebUIContext {
 	const existing = coreWebUis.get(clientId);
 	if (existing) return existing;
-	const created = new WebUIContext((msg) => send?.(msg));
+	const created = new WebUIContext((msg) => send?.(msg), {
+		activeConversationId: context?.activeConversationId ?? (() => null),
+		isConversationAlive: context?.isConversationAlive ?? (() => true),
+	});
 	coreWebUis.set(clientId, created);
 	return created;
 }
@@ -1999,7 +2006,10 @@ function ensureEngine(engine: EngineId): EngineService {
 			// 随手问：转录摘取与磁盘历史读都在宿主叶子里，内核只解析会话。
 			quickAsk: () => createCoreQuickAskAdapter(),
 			// UI 桥：装 pi CLI 的进程归宿主，探针真值读宿主环境（`env.piConfigured` / `piAgentInstalled`）。
-			uiBridge: (clientId, send) => coreUiBridges.portOf(clientId, coreWebUiOf(clientId, send)),
+			uiBridge: (clientId, send, context) =>
+				coreUiBridges.portOf(clientId, coreWebUiOf(clientId, send, context), () => {
+					coreWebUis.delete(clientId);
+				}),
 			// 引擎专属面（DSH 补丁 6 + claude 权限模式）：都不是 pi 引擎的语义，内核只转发；
 			// 这里包的是老派发路径本来就用的**同一个会话对象**（`EngineService.get(clientId)`，即 legacy 里的 `cs`），
 			// 不替它起引擎；引擎不对 / 没这会话时就地回可读错（不静默假成功）。
@@ -2052,9 +2062,8 @@ const service: EngineService = {
 		} else {
 			for (const s of activeEngines()) s.detach(clientId, send);
 		}
-		// core 模式的 UI 上下文 / UI 桥按客户端缓存：连接断了就丢引用（挂起表由 `ClientRuntime.dispose()` 收口）。
-		coreWebUis.delete(clientId);
-		coreUiBridges.forget(clientId);
+		// coreWebUis 与 coreUiBridges 由 ClientRuntime.dispose() -> uiBridge.dispose() 在宽限期结束后收口，
+		// 避免页面刷新重连时把宽限期内保留的扩展 status/widget 丢掉。
 	},
 	get(clientId) {
 		if (!clientId) return undefined;
@@ -3867,6 +3876,7 @@ wss.on("connection", (ws) => {
 					onAfterActiveAttach: (_engine, nextCs) => {
 						nextCs.flushSnapshot(true);
 						nextCs.pushSettings();
+						nextCs.pushDefaultModel?.();
 						void nextCs.listModels();
 						void nextCs.pushProjects();
 					},

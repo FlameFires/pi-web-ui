@@ -12,7 +12,7 @@ import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { BG_CLEANUP_FALLBACK_MIN, BgServerTracker } from "../bg-servers.js";
 import type { BackgroundTaskService } from "../background-task-service.js";
-import { mergeSettingsPatch } from "../settings-patch.js";
+import { commitSettingsPatch, type SettingsCommitInput } from "../settings-commit.js";
 import {
 	ClientStateStore,
 	DEFAULT_RETRY_MAX_ATTEMPTS,
@@ -2154,7 +2154,7 @@ export class DshClientSession {
 	}
 
 	private emitSnapshotNow(forceFull = false): void {
-		if (this.disposed) return;
+		if (this.disposed || !this.snapshots) return;
 		// 全量 / 增量的判定与拼帧都在闸里（每 sink 一份基线）；这里只报「这一帧是什么内容」。
 		this.snapshots.push(this.snapshotProduct(), { force: forceFull });
 	}
@@ -3511,13 +3511,16 @@ export class DshClientSession {
 			return;
 		}
 		if (conv.isStreaming) {
-			this.emit({
-				type: "notice",
-				level: "warning",
-				text: `对话「${conv.title}」仍在运行中，请先等待结束或停止后再移出`,
-				textEn: `Conversation "${conv.title}" is still running — wait for it to finish or press Stop before removing`,
-			});
-			return;
+			if (!force) {
+				this.emit({
+					type: "notice",
+					level: "warning",
+					text: `对话「${conv.title}」仍在运行中，请先等待结束或停止后再移出`,
+					textEn: `Conversation "${conv.title}" is still running — wait for it to finish or press Stop before removing`,
+				});
+				return;
+			}
+			await this.abort(id, false);
 		}
 		if (conv.terminals.countUserBlockingLive() > 0 && !force) {
 			this.emit({
@@ -4406,6 +4409,44 @@ export class DshClientSession {
 		} catch {}
 
 		this.emit({ type: "models", models });
+
+		const conv = this.convs?.get(this.activeId);
+		const activeModel = conv ? conv.model : this.model;
+		const activeProvider = conv ? conv.modelProvider : this.modelProvider;
+		const activeFullId = `${activeProvider}/${activeModel}`;
+		if (models.length > 0 && !this.customModelsMap.has(activeFullId) && !this.customModelsMap.has(activeModel)) {
+			const engineDef =
+				typeof this.stateStore?.getDefaultModel === "function"
+					? this.stateStore.getDefaultModel("dsh")?.trim()
+					: undefined;
+			const fallbackId =
+				engineDef && this.customModelsMap.has(engineDef)
+					? engineDef
+					: this.customModelsMap.has("deepseek/deepseek-v4-flash")
+						? "deepseek/deepseek-v4-flash"
+						: models[0].id;
+			const fallbackMeta = this.customModelsMap.get(fallbackId);
+			if (fallbackMeta) {
+				if (conv) {
+					conv.model = fallbackMeta.bareId;
+					conv.modelProvider = fallbackMeta.provider;
+					conv.modelDisplayName = fallbackMeta.name;
+					conv.modelVision = fallbackMeta.vision;
+				} else {
+					this.model = fallbackMeta.bareId;
+					this.modelProvider = fallbackMeta.provider;
+					this.modelDisplayName = fallbackMeta.name;
+					this.modelVision = fallbackMeta.vision;
+				}
+				this.emit({
+					type: "notice",
+					level: "info",
+					text: `检测到模型「${activeFullId}」与 DSH 引擎不兼容，已自动切换为默认模型「${fallbackMeta.name}」`,
+					textEn: `Model "${activeFullId}" is incompatible with DSH engine; switched to default model "${fallbackMeta.name}"`,
+				});
+				this.flushSnapshot();
+			}
+		}
 	}
 
 	resolveModelMeta(modelId: string): {
@@ -4815,173 +4856,48 @@ export class DshClientSession {
 		this.emit({ type: "settings_state", settings });
 	}
 
-	async setSettings(partial: {
-		nativeCliInheritModel?: UiSettingsState["nativeCliInheritModel"];
-		quickAskEnabled?: QuickAskSettings["quickAskEnabled"];
-		quickAskModel?: QuickAskSettings["quickAskModel"];
-		quickAskThinking?: QuickAskSettings["quickAskThinking"];
-		quickAskSystemPrompt?: QuickAskSettings["quickAskSystemPrompt"];
-		quickAskExplainPrompt?: QuickAskSettings["quickAskExplainPrompt"];
-		quickAskTranslateModel?: QuickAskSettings["quickAskTranslateModel"];
-		quickAskTranslateEnabled?: QuickAskSettings["quickAskTranslateEnabled"];
-		quickAskTranslateTarget?: QuickAskSettings["quickAskTranslateTarget"];
-		quickAskTranslateStyle?: QuickAskSettings["quickAskTranslateStyle"];
-		quickAskTranslatePrompt?: QuickAskSettings["quickAskTranslatePrompt"];
-		quickAskReferenceMenus?: QuickAskSettings["quickAskReferenceMenus"];
-		quickAskConversationScope?: QuickAskSettings["quickAskConversationScope"];
-		quickAskFolderScope?: QuickAskSettings["quickAskFolderScope"];
-		promptMode?: "append" | "replace";
-		customSystemPrompt?: string;
-		promptTemplate?: string;
-		promptOverrides?: Record<string, string>;
-		promptDisabled?: string[];
-		disabledSkills?: string[];
-		disabledExtensions?: string[];
-		disabledPlugins?: string[];
-		uiLayout?: UiLayoutPrefs;
-		terminalToolsEnabled?: boolean;
-		terminalBash?: boolean;
-		terminalBashIdleMs?: number;
-		terminalBashMaxForegroundMs?: number;
-		toolWatchdogTimeoutMs?: number;
-		internalMcpEnabled?: boolean;
-		disabledAgentTools?: string[];
-		disabledPluginTools?: string[];
-		bgAutoCleanupMin?: number;
-		questionnaireEnabled?: boolean;
-		toolApprovalEnabled?: boolean;
-		goalModeEnabled?: boolean;
-		parallelReminderEnabled?: boolean;
-		thinkingWrap?: boolean;
-		toolsWrap?: boolean;
-		toolImagesEnabled?: boolean;
-		keepRecentMessages?: number;
-		showForkedParentSessions?: boolean;
-		retainFinishedConversations?: boolean;
-		openRecentSessionOnProjectSwitch?: boolean;
-		chatUploadMaxMb?: number;
-		workspaceUploadMaxMb?: number;
-		folderUploadMaxMb?: number;
-		visionBridgeEnabled?: boolean;
-		visionBridgeModel?: string | null;
-		visionBridgePromptMode?: "append" | "replace";
-		visionBridgePrompt?: string;
-		reviewPrompt?: string;
-		scmCommitMsgPromptMode?: "append" | "replace";
-		scmCommitMsgPrompt?: string;
-		reviewDisabledSkills?: string[];
-		disabledMarkers?: string[];
-		quickPhrases?: string[];
-		quickPhrasesEnabled?: boolean;
-		minimalNewChat?: boolean;
-		preserveDraftAcrossConversations?: boolean;
-		quickPhrasesSeeded?: boolean;
-	}): Promise<void> {
-		if (partial.quickPhrasesSeeded) this.stateStore.markQuickPhrasesSeeded();
-		const settingsPatch = mergeSettingsPatch(this.stateStore.getSettingsSnapshot(this.clientId), partial);
-		if (partial.promptMode !== undefined) this.settings.promptMode = partial.promptMode;
-		if (partial.customSystemPrompt !== undefined) this.settings.customSystemPrompt = partial.customSystemPrompt;
-		if (partial.promptTemplate !== undefined) this.settings.promptTemplate = partial.promptTemplate;
-		if (partial.promptOverrides !== undefined)
-			this.settings.promptOverrides = (settingsPatch.promptOverrides as Record<string, string> | undefined) ?? {};
-		if (partial.promptDisabled !== undefined) this.settings.promptDisabled = [...partial.promptDisabled];
-		if (partial.disabledSkills !== undefined) this.settings.disabledSkills = partial.disabledSkills;
-		if (partial.disabledExtensions !== undefined) this.settings.disabledExtensions = partial.disabledExtensions;
-		if (partial.terminalToolsEnabled !== undefined) this.settings.terminalToolsEnabled = partial.terminalToolsEnabled;
-		if (partial.terminalBash !== undefined) this.settings.terminalBash = partial.terminalBash;
-		if (partial.terminalBashIdleMs !== undefined) this.settings.terminalBashIdleMs = partial.terminalBashIdleMs;
-		if (partial.terminalBashMaxForegroundMs !== undefined)
-			this.settings.terminalBashMaxForegroundMs = partial.terminalBashMaxForegroundMs;
-		if (partial.toolWatchdogTimeoutMs !== undefined)
-			this.settings.toolWatchdogTimeoutMs = normalizeToolWatchdogTimeoutMs(partial.toolWatchdogTimeoutMs);
-		if (partial.bgAutoCleanupMin !== undefined)
-			this.settings.bgAutoCleanupMin = normalizeBgCleanupMinutes(partial.bgAutoCleanupMin);
-		if (partial.questionnaireEnabled !== undefined) this.settings.questionnaireEnabled = partial.questionnaireEnabled;
-		if (partial.toolApprovalEnabled !== undefined) this.settings.toolApprovalEnabled = partial.toolApprovalEnabled;
-		if (partial.goalModeEnabled !== undefined) this.settings.goalModeEnabled = partial.goalModeEnabled;
-		if (partial.parallelReminderEnabled !== undefined)
-			this.settings.parallelReminderEnabled = partial.parallelReminderEnabled;
-		if (partial.thinkingWrap !== undefined) this.settings.thinkingWrap = partial.thinkingWrap;
-		if (partial.toolsWrap !== undefined) this.settings.toolsWrap = partial.toolsWrap;
-		if (partial.toolImagesEnabled !== undefined) this.settings.toolImagesEnabled = partial.toolImagesEnabled;
-		if (partial.keepRecentMessages !== undefined)
-			this.settings.keepRecentMessages = normalizeKeepRecentMessages(partial.keepRecentMessages);
-		if (partial.showForkedParentSessions !== undefined)
-			this.settings.showForkedParentSessions = Boolean(partial.showForkedParentSessions);
-		if (partial.retainFinishedConversations !== undefined)
-			this.settings.retainFinishedConversations = Boolean(partial.retainFinishedConversations);
-		if (partial.openRecentSessionOnProjectSwitch !== undefined)
-			this.settings.openRecentSessionOnProjectSwitch = Boolean(partial.openRecentSessionOnProjectSwitch);
-		if (partial.disabledPlugins !== undefined) this.settings.disabledPlugins = partial.disabledPlugins;
-		if (partial.uiLayout !== undefined) this.settings.uiLayout = normalizeUiLayout(partial.uiLayout);
-		if (partial.reviewPrompt !== undefined) this.settings.reviewPrompt = partial.reviewPrompt;
-		if (partial.quickPhrases !== undefined) {
-			const seen = new Set<string>();
-			this.settings.quickPhrases = (Array.isArray(partial.quickPhrases) ? partial.quickPhrases : [])
-				.map((p) => String(p).trim().slice(0, 200))
-				.filter((p) => p && !seen.has(p) && (seen.add(p), true))
-				.slice(0, 30);
-		}
-		if (partial.quickPhrasesEnabled !== undefined) this.settings.quickPhrasesEnabled = partial.quickPhrasesEnabled;
-		if (partial.minimalNewChat !== undefined) this.settings.minimalNewChat = partial.minimalNewChat;
-		if (partial.preserveDraftAcrossConversations !== undefined)
-			this.settings.preserveDraftAcrossConversations = partial.preserveDraftAcrossConversations;
+	async setSettings(partial: SettingsCommitInput & { disabledMarkers?: string[] }): Promise<void> {
 		const prevMarkerGuidance = this.markerSvc.buildGuidance();
 		if (partial.disabledMarkers !== undefined) this.markerSvc.setDisabledMarkers(partial.disabledMarkers);
 		const markerGuidanceChanged = this.markerSvc.buildGuidance() !== prevMarkerGuidance;
-		this.stateStore.saveSettings(this.clientId, {
-			nativeCliInheritModel: partial.nativeCliInheritModel,
-			...mergeQuickAskSettings(this.stateStore.getSettingsSnapshot(this.clientId), partial),
-			chatUploadMaxMb: partial.chatUploadMaxMb,
-			workspaceUploadMaxMb: partial.workspaceUploadMaxMb,
-			folderUploadMaxMb: partial.folderUploadMaxMb,
-			promptMode: this.settings.promptMode,
-			customSystemPrompt: this.settings.customSystemPrompt,
-			disabledSkills: this.settings.disabledSkills,
-			disabledExtensions: this.settings.disabledExtensions,
-			terminalToolsEnabled: this.settings.terminalToolsEnabled,
-			terminalBash: this.settings.terminalBash,
-			terminalBashIdleMs: this.settings.terminalBashIdleMs,
-			terminalBashMaxForegroundMs: this.settings.terminalBashMaxForegroundMs,
-			retryMaxAttempts: DEFAULT_RETRY_MAX_ATTEMPTS,
-			softCapTokens: 0,
-			softCapByModel: {},
-			autoCompactionInstructions: "",
-			questionnaireEnabled: this.settings.questionnaireEnabled,
-			toolApprovalEnabled: this.settings.toolApprovalEnabled !== false,
-			goalModeEnabled: this.settings.goalModeEnabled,
-			parallelReminderEnabled: this.settings.parallelReminderEnabled,
-			thinkingWrap: this.settings.thinkingWrap,
-			toolsWrap: this.settings.toolsWrap,
-			toolImagesEnabled: this.settings.toolImagesEnabled,
-			keepRecentMessages: normalizeKeepRecentMessages(this.settings.keepRecentMessages),
-			showForkedParentSessions: this.settings.showForkedParentSessions ?? true,
-			retainFinishedConversations: this.settings.retainFinishedConversations ?? false,
-			openRecentSessionOnProjectSwitch: this.settings.openRecentSessionOnProjectSwitch ?? true,
-			...(partial.internalMcpEnabled !== undefined ? { internalMcpEnabled: partial.internalMcpEnabled } : {}),
-			...(partial.disabledAgentTools !== undefined
-				? { disabledAgentTools: normalizeDisabledAgentTools(partial.disabledAgentTools) }
-				: {}),
-			...(partial.disabledPluginTools !== undefined
-				? { disabledPluginTools: normalizeDisabledPluginTools(partial.disabledPluginTools) }
-				: {}),
-			disabledPlugins: this.settings.disabledPlugins,
-			uiLayout: normalizeUiLayout(this.settings.uiLayout),
-			reviewPrompt: this.settings.reviewPrompt,
-			scmCommitMsgPromptMode: partial.scmCommitMsgPromptMode,
-			scmCommitMsgPrompt: partial.scmCommitMsgPrompt,
-			...(settingsPatch.toolPromptOverrides !== undefined
-				? { toolPromptOverrides: settingsPatch.toolPromptOverrides as Record<string, UiToolPromptOverride> }
-				: {}),
-			quickPhrases: this.settings.quickPhrases,
-			quickPhrasesEnabled: this.settings.quickPhrasesEnabled,
-			minimalNewChat: this.settings.minimalNewChat,
-			preserveDraftAcrossConversations: this.settings.preserveDraftAcrossConversations,
-			defaultAgentPreset: this.settings.defaultAgentPreset,
-			promptTemplate: this.settings.promptTemplate ?? "",
-			promptOverrides: this.settings.promptOverrides ?? {},
-			promptDisabled: [...(this.settings.promptDisabled ?? [])],
-		});
+
+		const { after } = commitSettingsPatch(this.stateStore, this.clientId, partial);
+		this.settings = {
+			...this.settings,
+			promptMode: after.promptMode,
+			customSystemPrompt: after.customSystemPrompt,
+			promptTemplate: after.promptTemplate ?? "",
+			promptOverrides: after.promptOverrides ?? {},
+			promptDisabled: [...(after.promptDisabled ?? [])],
+			disabledSkills: after.disabledSkills,
+			disabledExtensions: after.disabledExtensions,
+			disabledPlugins: after.disabledPlugins ?? [],
+			uiLayout: after.uiLayout ?? this.settings.uiLayout,
+			terminalToolsEnabled: after.terminalToolsEnabled,
+			terminalBash: after.terminalBash,
+			terminalBashIdleMs: after.terminalBashIdleMs,
+			terminalBashMaxForegroundMs: after.terminalBashMaxForegroundMs,
+			toolWatchdogTimeoutMs: after.toolWatchdogTimeoutMs,
+			bgAutoCleanupMin: after.bgAutoCleanupMin,
+			questionnaireEnabled: after.questionnaireEnabled,
+			toolApprovalEnabled: after.toolApprovalEnabled !== false,
+			goalModeEnabled: after.goalModeEnabled,
+			parallelReminderEnabled: after.parallelReminderEnabled,
+			thinkingWrap: after.thinkingWrap,
+			toolsWrap: after.toolsWrap,
+			toolImagesEnabled: after.toolImagesEnabled,
+			keepRecentMessages: after.keepRecentMessages,
+			showForkedParentSessions: after.showForkedParentSessions ?? true,
+			retainFinishedConversations: after.retainFinishedConversations ?? false,
+			openRecentSessionOnProjectSwitch: after.openRecentSessionOnProjectSwitch ?? true,
+			reviewPrompt: after.reviewPrompt,
+			quickPhrases: after.quickPhrases,
+			quickPhrasesEnabled: after.quickPhrasesEnabled,
+			minimalNewChat: after.minimalNewChat,
+			preserveDraftAcrossConversations: after.preserveDraftAcrossConversations,
+			defaultAgentPreset: after.defaultAgentPreset ?? this.settings.defaultAgentPreset,
+		};
+
 		const personaChanged =
 			partial.promptMode !== undefined || partial.customSystemPrompt !== undefined || markerGuidanceChanged;
 		if (personaChanged) {
@@ -6300,7 +6216,7 @@ export class DshClientSession {
 			conv.messageIds = new Set(conv.messages.map((m) => m.id));
 			conv.queue.steering.length = 0;
 			conv.queue.followUp.length = 0;
-			this.flushSnapshot(true);
+			if (conv.messages.length > 0) this.flushSnapshot(true);
 			await runtime.start();
 			if (!current()) return;
 			await (runtime as unknown as { releaseSession?: (sessionId: string) => Promise<unknown> })

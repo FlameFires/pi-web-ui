@@ -1638,9 +1638,7 @@
 		padding: 6px 14px;
 		border: 1px solid var(--border);
 		border-radius: 999px;
-		background: color-mix(in srgb, var(--card-bg, var(--bg-elev)) 60%, transparent);
-		backdrop-filter: blur(12px) saturate(130%);
-		-webkit-backdrop-filter: blur(12px) saturate(130%);
+		background: var(--card-bg, var(--bg-elev));
 		color: var(--text);
 		font-size: 13px;
 		font-weight: 500;
@@ -2945,9 +2943,6 @@
 		overflow-y: auto;
 
 		overscroll-behavior-y: contain;
-
-		transform: translateZ(0);
-		will-change: scroll-position;
 
 		padding-block: 20px calc(26px + var(--quick-row-h, 0px));
 		padding-inline: max(0px, calc(var(--chat-inset) - var(--msgs-gutter, 0px)));

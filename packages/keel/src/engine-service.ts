@@ -271,6 +271,7 @@ export interface DispatchSession {
 		signal: AbortSignal,
 	): Promise<import("./contracts/plugin.js").QuickAskConversationSnapshot | undefined>;
 	pushSettings(): void;
+	pushDefaultModel?(): void;
 	refreshSettings(): void;
 	setSettings(partial: {
 		promptMode?: "append" | "replace";

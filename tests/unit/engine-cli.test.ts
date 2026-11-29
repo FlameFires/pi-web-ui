@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -11,7 +11,7 @@ vi.mock("../../server/global-loader.js", () => ({ probeGlobalPackage: vi.fn() })
 vi.mock("../../server/native-cli-discovery.js", () => ({ findNativeCliExecutable: vi.fn() }));
 let root: string;
 beforeEach(() => {
-	root = mkdtempSync(join(tmpdir(), "pi-engine-cli-"));
+	root = realpathSync(mkdtempSync(join(tmpdir(), "pi-engine-cli-")));
 	vi.mocked(findNativeCliExecutable).mockReset().mockReturnValue(undefined);
 	vi.mocked(probeGlobalPackage).mockReset().mockReturnValue({ installed: false });
 });

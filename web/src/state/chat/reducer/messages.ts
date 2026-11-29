@@ -94,17 +94,28 @@ export function reduceMessages(state: ChatState, action: Action): ChatState | un
 				...state,
 				toolStatuses: new Map(state.toolStatuses).set(action.status.toolCallId, action.status),
 			};
+		case "reask_start":
+			return { ...state, reaskConversationId: action.conversationId };
 		case "notice": {
 			const nextNotices = enqueueNotice(state.notices, action.notice);
+			const isErrorOrWarning = action.notice.level === "error" || action.notice.level === "warning";
 			const shouldRollback =
-				(action.notice.level === "error" || action.notice.level === "warning") && state.optimisticQueue.adds.length > 0;
+				isErrorOrWarning && (state.optimisticQueue.adds.length > 0 || state.optimisticQueue.echoes.length > 0);
 			const rolled = shouldRollback
 				? rollbackUnconfirmedOptimisticAdds(state.optimisticQueue, state.state)
 				: { tracker: state.optimisticQueue, state: state.state };
-			if (nextNotices === state.notices && rolled.tracker === state.optimisticQueue) return state;
+			const nextReaskConvId = isErrorOrWarning ? null : state.reaskConversationId;
+			if (
+				nextNotices === state.notices &&
+				rolled.tracker === state.optimisticQueue &&
+				nextReaskConvId === state.reaskConversationId
+			) {
+				return state;
+			}
 			return {
 				...state,
 				notices: nextNotices,
+				reaskConversationId: nextReaskConvId,
 				optimisticQueue: rolled.tracker,
 				state: rolled.state,
 			};

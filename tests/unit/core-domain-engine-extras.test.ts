@@ -193,6 +193,6 @@ describe("domains/engine-extras · 7 个引擎专属成员的转发", () => {
 			(member) => !optionalSet.has(member) && handlers[member] === undefined,
 		);
 		expect(missingRequired).toEqual([]);
-		expect(DISPATCH_SURFACE.length).toBe(188);
+		expect(DISPATCH_SURFACE.length).toBe(189);
 	});
 });

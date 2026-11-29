@@ -189,6 +189,8 @@ function pushConnectFrames(input: ConnectFrameInput, dispatch: DispatchSession):
 	void runtime.optionalFrames()?.refreshSessions();
 	// 14 待答问卷队列（question_queue）：连接期推一次，恢复待处理问卷。
 	runtime.pushQuestionQueue();
+	// 15 扩展状态栏 / widget（重连或会话已挂载条目时同步给新连接）。
+	faces.uiBridge?.syncCurrent?.();
 }
 
 export interface ConnectionInitInput extends ConnectFrameInput {

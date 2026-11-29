@@ -301,7 +301,12 @@ export class UnifiedSessionIndex {
 	 * - 当非活动对话从流式运行结束（`isStreaming: true -> false`）时自动写入持久化 `unread`，
 	 *   当对话被激活（`id === activeId`）时自动清除 `unread`，不再依赖常驻内存对象维持未读状态。
 	 */
-	syncEngineConversations(engine: EngineId, conversations: ConversationSummary[], activeId?: string): void {
+	syncEngineConversations(
+		engine: EngineId,
+		conversations: ConversationSummary[],
+		activeId?: string,
+		isForegroundEngine = true,
+	): void {
 		const prevMap = this.runningByEngine.get(engine) ?? new Map<string, ConversationSummary>();
 		const nextMap = new Map<string, ConversationSummary>();
 		let changed = false;
@@ -309,7 +314,7 @@ export class UnifiedSessionIndex {
 		for (const c of conversations) {
 			nextMap.set(c.id, c);
 			const prev = prevMap.get(c.id);
-			const isActive = Boolean(activeId && c.id === activeId);
+			const isActive = isForegroundEngine && Boolean(activeId && c.id === activeId);
 			const keyHints = [c.sessionFile, c.sessionId, c.id].filter((x): x is string => Boolean(x));
 
 			if (isActive) {

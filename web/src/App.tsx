@@ -354,11 +354,14 @@ export function App() {
 	const permOverlayZIndex = useOverlayZIndex(!!(pendingPermRequest || pendingPathRequest || pluginPathConfirm));
 	const wide = useWideChat();
 	const hideModelRow = useHideModelRow();
+	const reasking = !!chat.reaskConversationId && chat.reaskConversationId === chat.state?.conversationId;
 	const isMinimalEmpty =
 		!isNativeCliConversation &&
 		!!chat.settings?.minimalNewChat &&
 		(chat.state?.messages?.length ?? 0) === 0 &&
-		!chat.state?.streamingMessage;
+		!chat.state?.streamingMessage &&
+		!chat.state?.isStreaming &&
+		!reasking;
 	const [bgTasksOpen, setBgTasksOpen] = useState(false);
 	// Global search panel (sessions / projects / workspace files).
 	const [globalSearchOpen, setGlobalSearchOpen] = useState(false);

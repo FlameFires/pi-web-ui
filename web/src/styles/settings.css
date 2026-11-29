@@ -1,4 +1,4 @@
-.settings-modal {
+.modal.settings-modal {
 	max-width: 960px;
 
 	height: min(85vh, 820px);
@@ -461,7 +461,8 @@
 }
 
 @media (max-width: 640px) {
-	.settings-modal {
+	.modal.settings-modal {
+		max-width: 100%;
 		height: 92vh;
 		max-height: 94vh;
 	}

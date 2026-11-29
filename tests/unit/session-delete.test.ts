@@ -223,4 +223,91 @@ describe("session-delete", () => {
 		expect(refreshSessions).toHaveBeenCalledWith(projCwd);
 		expect(sent.some((m) => m.type === "notice" && m.level === "warning")).toBe(false);
 	});
+
+	it("deleteProjectSessions 保护正在运行的当前活动对话不被强制关闭和删盘", async () => {
+		const root = mkdtempSync(join(tmpdir(), "pi-proj-del-active-running-"));
+		const projCwd = join(root, "target-proj");
+		const fActiveRunning = seedTranscript(root, projCwd, "s-active-running");
+		const fIdle = seedTranscript(root, projCwd, "s-idle");
+		const registry = new ConversationRegistry<Conversation>();
+		const cActive = new Conversation({
+			id: "c-active",
+			kind: "user",
+			clientId: "test",
+			cwd: projCwd,
+			createdAt: 1,
+			sessionFile: fActiveRunning,
+		});
+		cActive.beginTurn(1);
+		registry.add(cActive);
+		registry.activate("c-active");
+
+		const sent: ServerMessage[] = [];
+		const refreshSessions = vi.fn();
+		let blankCreated = false;
+
+		await deleteProjectSessions(
+			{
+				registry,
+				transport: () => ({ send: (m) => sent.push(m), isClosed: () => false }),
+				historyRootFor: () => join(root, "sessions", "proj"),
+				historyState: () => new Map(),
+				createBlankConversation: () => {
+					blankCreated = true;
+				},
+				isAllowedPath: () => true,
+				now: () => 2000,
+				refreshSessions,
+			},
+			projCwd,
+		);
+
+		expect(blankCreated).toBe(false);
+		expect(registry.has("c-active")).toBe(true);
+		expect(existsSync(fActiveRunning)).toBe(true);
+		expect(existsSync(fIdle)).toBe(false);
+		expect(refreshSessions).toHaveBeenCalledWith(projCwd);
+		expect(sent.some((m) => m.type === "notice" && m.level === "warning" && m.text.includes("1 条"))).toBe(true);
+	});
+
+	it("deleteSession 保护正在运行的当前活动对话不被普通删除掐断", async () => {
+		const root = mkdtempSync(join(tmpdir(), "pi-session-del-active-running-"));
+		const projCwd = join(root, "proj");
+		const file = seedTranscript(root, projCwd, "active-running-1");
+		const registry = new ConversationRegistry<Conversation>();
+		const cActive = new Conversation({
+			id: "c-active",
+			kind: "user",
+			clientId: "test",
+			cwd: projCwd,
+			createdAt: 1,
+			sessionFile: file,
+		});
+		cActive.beginTurn(1);
+		registry.add(cActive);
+		registry.activate("c-active");
+
+		const sent: ServerMessage[] = [];
+		const refreshSessions = vi.fn();
+
+		await deleteSession(
+			{
+				registry,
+				transport: () => ({ send: (m) => sent.push(m), isClosed: () => false }),
+				historyRoot: () => undefined,
+				historyState: () => new Map(),
+				switchSessionTo: async () => {},
+				createBlankConversation: () => {},
+				isAllowedPath: () => true,
+				now: () => 1000,
+				refreshSessions,
+			},
+			file,
+		);
+
+		expect(existsSync(file)).toBe(true);
+		expect(registry.has("c-active")).toBe(true);
+		expect(refreshSessions).toHaveBeenCalledWith(projCwd);
+		expect(sent.some((m) => m.type === "notice" && m.level === "warning" && m.text.includes("正在运行"))).toBe(true);
+	});
 });

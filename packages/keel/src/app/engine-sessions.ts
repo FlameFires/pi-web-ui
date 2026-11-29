@@ -52,6 +52,9 @@ export interface EngineSessionDeps {
 	) => ReturnType<typeof import("../domains/interactions/index.js").createAskUserWaiter> | undefined;
 	findRuntime?: (clientId: string) => ClientRuntime | undefined;
 	approvalWaiter: ReturnType<typeof import("../domains/interactions/index.js").createApprovalWaiter>;
+	findApprovalWaiter?: (
+		clientId: string,
+	) => ReturnType<typeof import("../domains/interactions/index.js").createApprovalWaiter> | undefined;
 	transport: TransportPort;
 	pluginTools: PluginToolsBinder;
 	pluginToolFilter(clientId: string, conv: Conversation): PluginAgentToolFilter;
@@ -67,6 +70,16 @@ export interface EngineSessionDeps {
 	onToolEvent?(ev: PluginToolEvent): void;
 	onRunEvent?(ev: PluginRunEvent): void;
 }
+
+interface RegistryResourceMaps {
+	clientId: string;
+	mcpReleases: Map<string, () => void>;
+	unsubscribers: Map<string, () => void>;
+	jitUnsubscribers: Map<string, () => void>;
+	forgetPluginTools(conversationId: string): void;
+}
+
+const registryResources = new WeakMap<SessionRegistry, RegistryResourceMaps>();
 
 export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionRegistry {
 	const mcpReleases = new Map<string, () => void>();
@@ -103,7 +116,12 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 			if (approvalSuppressionReason(conv.approvalPolicy, true, category?.id, toolName, params) !== null) {
 				return { decision: "approve" };
 			}
-			return deps.approvalWaiter.request({
+			const currentClientId = conv.meta.clientId;
+			const targetWaiter =
+				(typeof currentClientId === "string" && currentClientId.length > 0
+					? deps.findApprovalWaiter?.(currentClientId)
+					: undefined) ?? deps.approvalWaiter;
+			return targetWaiter.request({
 				conversationId: conv.id,
 				toolName,
 				params,
@@ -252,7 +270,7 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 			}
 			deps.getRuntime().publisher.request();
 		});
-		return (registry = new SessionRegistry({
+		const created = (registry = new SessionRegistry({
 			agentDir: deps.agentDir,
 			// 扩展的 UI 上下文：子代理用 headless（dialog 立刻 null、不等浏览器），真对话用浏览器那份。
 			uiContextOf: (conv) =>
@@ -495,6 +513,31 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 				unsubscribers.delete(conversationId);
 				deps.pluginTools.forget(deps.clientId, conversationId);
 			},
+			onTransferred: (other, sourceId, targetId) => {
+				const src = registryResources.get(other);
+				if (!src) return;
+				const moveEntry = (from: Map<string, () => void>, to: Map<string, () => void>) => {
+					const fn = from.get(sourceId);
+					if (!fn) return;
+					from.delete(sourceId);
+					to.set(targetId, fn);
+				};
+				moveEntry(src.mcpReleases, mcpReleases);
+				moveEntry(src.jitUnsubscribers, jitUnsubscribers);
+				moveEntry(src.unsubscribers, unsubscribers);
+				src.forgetPluginTools(sourceId);
+			},
+			onSessionFile: (conv, sessionFile) => {
+				deps.getRuntime().registry.bindSessionFile(conv.id, sessionFile);
+			},
 		}));
+		registryResources.set(created, {
+			clientId: deps.clientId,
+			mcpReleases,
+			unsubscribers,
+			jitUnsubscribers,
+			forgetPluginTools: (conversationId) => deps.pluginTools.forget(deps.clientId, conversationId),
+		});
+		return created;
 	}
 }

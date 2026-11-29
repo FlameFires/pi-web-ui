@@ -25,16 +25,7 @@ import { useFlowStreamMode } from "../flow-mode";
 import { foldQuietItems, summarizeQuietActions, summarizeQuietFold } from "../quiet-fold";
 import { useQuietMode } from "../quiet-mode";
 import { LazyMount } from "./LazyMount";
-import {
-	applyPlan,
-	contentFingerprint,
-	estimateMessageHeight,
-	getPlaceholderHeight,
-	pickAlways,
-	planWindow,
-	type HeightEntry,
-	type WinRect,
-} from "../lazy-window";
+import { estimateMessageHeight, getPlaceholderHeight } from "../lazy-window";
 import { SearchBar } from "./SearchBar";
 import { useChatScroll } from "./use-chat-scroll";
 import { EmptyTemplateCards } from "./PromptTemplates";
@@ -56,20 +47,16 @@ import {
 	type MessageClusterItem,
 	type StreamKeyTracker,
 } from "../features/messages/list/message-clustering";
+import { useLazyWindow } from "../features/messages/list/use-lazy-window";
 import { useReversePagination } from "../features/messages/list/use-reverse-pagination";
 import { useQuestionNav } from "../features/messages/list/use-question-nav";
 
 const EMPTY_LIVE = new Map<string, { toolName: string; text: string }>();
-const EMPTY_ID_SET: ReadonlySet<string> = new Set();
-const EMPTY_FP: ReadonlyMap<string, number> = new Map();
+const EMPTY_STATUSES: ReadonlyMap<string, ToolStatus> = new Map();
 
 const KEEP_RECENT_DEFAULT = 15;
 const KEEP_RECENT_MIN = 5;
 const KEEP_RECENT_MAX = 100;
-const VIRTUAL_MIN = 30;
-const LAZY_MOUNT_MARGIN = 1200;
-const LAZY_UNMOUNT_MARGIN = 2400;
-const ALWAYS_BUDGET = 1600;
 
 export {
 	clusterMessages,
@@ -81,8 +68,12 @@ export {
 	type StreamKeyTracker,
 };
 
-function hasToolCall(m: UiMessage): boolean {
-	return m.content.some((b) => b.type === "toolCall");
+function messageHasIdIn(m: UiMessage, map: ReadonlyMap<string, unknown>): boolean {
+	if (map.size === 0) return false;
+	for (const b of m.content) {
+		if (b.type === "toolCall" && typeof b.id === "string" && map.has(b.id)) return true;
+	}
+	return false;
 }
 
 interface LazyToolClusterProps {
@@ -171,6 +162,7 @@ interface MessageListProps {
 	reversePagination?: boolean;
 	keepRecent?: number;
 	minimalNewChat?: boolean;
+	reasking?: boolean;
 	jumpTarget?: { path: string; role: string; timestamp: number } | null;
 	onJumpDone?: () => void;
 	urlJumpMessageId?: string | null;
@@ -195,6 +187,7 @@ export function MessageList({
 	keepRecent,
 	reversePagination = false,
 	minimalNewChat = false,
+	reasking = false,
 	jumpTarget,
 	onJumpDone,
 	urlJumpMessageId,
@@ -278,28 +271,7 @@ export function MessageList({
 		});
 	}, []);
 	const clusterOptions = useMemo<ClusterOptions>(() => ({ mergeTurns: true }), []);
-	const [hidden, setHidden] = useState<Set<string>>(() => {
-		if (reversePagination || state.messages.length <= VIRTUAL_MIN) return new Set();
-		const always = pickAlways(state.messages, new Map(), Math.max(ALWAYS_BUDGET, keepRecentCount * 120));
-		const init = new Set<string>();
-		for (const m of state.messages) {
-			if (!always.has(m.id)) init.add(m.id);
-		}
-		for (const it of clusterMessages(state.messages, clusterOptions)) {
-			if (it.type === "tool_cluster" && it.messages.every((m) => !always.has(m.id))) {
-				init.add(it.id);
-			}
-		}
-		return init;
-	});
 	const [pinned, setPinned] = useState<Set<string>>(() => new Set());
-	const heightsRef = useRef(new Map<string, number>());
-	const heightMetaRef = useRef(new Map<string, HeightEntry>());
-	const elsRef = useRef(new Map<string, HTMLDivElement>());
-	const sweepRafRef = useRef(0);
-	const lastSweepStRef = useRef(0);
-	const lastSweepCountRef = useRef(0);
-	const sweepIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
 	const {
 		convKey,
@@ -332,86 +304,30 @@ export function MessageList({
 		return foldQuietItems(items, { toolResults });
 	}, [visibleMessages, clusterOptions, quietActive, toolResults]);
 
-	// 安静视图本身极小（用户消息 + 每轮一条最终回复 + 几条折叠行），关掉窗口化：
-	// 让 hidden / pinned / 测量 / 锚定那一整套机制整体绕过，而不是去和它协调。
-	const virtualOn = !reversePagination && state.messages.length > VIRTUAL_MIN && !searchOpen && !quietActive;
-	const virtualOnRef = useRef(virtualOn);
-	virtualOnRef.current = virtualOn;
-
-	const baseAlways = useMemo(
-		() =>
-			virtualOn
-				? pickAlways(messages, heightsRef.current, Math.max(ALWAYS_BUDGET, keepRecentCount * 120))
-				: EMPTY_ID_SET,
-		[virtualOn, messages, keepRecentCount],
-	);
-	const alwaysSet = useMemo(() => {
-		const set = new Set(baseAlways);
-		for (const it of clusteredItems) {
-			if (it.type === "tool_cluster" && it.messages.some((m) => baseAlways.has(m.id))) {
-				set.add(it.id);
-			}
-		}
-		return set;
-	}, [baseAlways, clusteredItems]);
-	const alwaysRef = useRef(alwaysSet);
-	alwaysRef.current = alwaysSet;
-
-	const fingerprints = useMemo(() => {
-		if (!virtualOn) return EMPTY_FP;
-		const m = new Map<string, number>();
-		for (const msg of state.messages) m.set(msg.id, contentFingerprint(msg));
-		for (const it of clusteredItems) {
-			if (it.type === "tool_cluster") {
-				let sum = 0;
-				for (const msg of it.messages) sum += m.get(msg.id) ?? 0;
-				m.set(it.id, sum);
-			}
-		}
-		return m;
-	}, [virtualOn, state.messages, clusteredItems]);
-	const hiddenRef = useRef(hidden);
-	let effectiveHidden = hidden;
-	const prevLazyConvKeyRef = useRef(convKey);
-	if (prevLazyConvKeyRef.current !== convKey || previewHandoff) {
-		prevLazyConvKeyRef.current = convKey;
-		{
-			const keep = new Set(state.messages.map((m) => m.id));
-			for (const it of clusterMessages(state.messages, clusterOptions)) {
-				if (it.type === "tool_cluster") keep.add(it.id);
-			}
-			for (const id of elsRef.current.keys()) if (!keep.has(id)) elsRef.current.delete(id);
-		}
-		if (!reversePagination && state.messages.length > VIRTUAL_MIN) {
-			const newAlways = pickAlways(state.messages, heightsRef.current, Math.max(ALWAYS_BUDGET, keepRecentCount * 120));
-			const mountedNow = previewHandoff ? new Set(elsRef.current.keys()) : null;
-			const nextHidden = new Set<string>();
-			for (const m of state.messages) {
-				if (!newAlways.has(m.id) && !mountedNow?.has(m.id)) nextHidden.add(m.id);
-			}
-			for (const it of clusterMessages(state.messages, clusterOptions)) {
-				if (
-					it.type === "tool_cluster" &&
-					!mountedNow?.has(it.id) &&
-					it.messages.every((m) => !newAlways.has(m.id) && !mountedNow?.has(m.id))
-				) {
-					nextHidden.add(it.id);
-				}
-			}
-			effectiveHidden = nextHidden;
-			setHidden(nextHidden);
-			hiddenRef.current = nextHidden;
-		} else if (hidden.size > 0) {
-			const empty = new Set<string>();
-			effectiveHidden = empty;
-			setHidden(empty);
-			hiddenRef.current = empty;
-		}
-	}
-	hiddenRef.current = effectiveHidden;
-
-	const fpRef = useRef(fingerprints);
-	fpRef.current = fingerprints;
+	const {
+		virtualOn,
+		effectiveHidden,
+		alwaysSet,
+		fingerprints,
+		heightsRef,
+		heightMetaRef,
+		elsRef,
+		attachEl,
+		storeHeight,
+	} = useLazyWindow({
+		scrollRef,
+		convKey,
+		previewHandoff,
+		messages,
+		stateMessages: state.messages,
+		clusteredItems,
+		clusterOptions,
+		keepRecentCount,
+		reversePagination,
+		searchOpen,
+		quietActive,
+		expanded,
+	});
 
 	const streamKeyTrackerRef = useRef<StreamKeyTracker>({
 		convKey,
@@ -431,118 +347,9 @@ export function MessageList({
 		},
 	);
 
-	const recordMeasured = useCallback((id: string, h: number, fp?: number) => {
-		if (fp === undefined) return;
-		heightMetaRef.current.set(id, { h, len: fp });
-		heightsRef.current.set(id, h);
-	}, []);
-
-	const storeHeight = useCallback(
-		(id: string, h: number) => {
-			recordMeasured(id, h, fpRef.current.get(id));
-		},
-		[recordMeasured],
-	);
-
-	const sweep = useCallback(
-		(force = false) => {
-			const root = scrollRef.current;
-			if (!root) return;
-			if (!virtualOnRef.current) {
-				setHidden((prev) => (prev.size ? new Set<string>() : prev));
-				return;
-			}
-
-			if (!force) {
-				const dSt = Math.abs(root.scrollTop - lastSweepStRef.current);
-				if (dSt < 200 && state.messages.length === lastSweepCountRef.current) {
-					return;
-				}
-			}
-			lastSweepStRef.current = root.scrollTop;
-			lastSweepCountRef.current = state.messages.length;
-
-			const rootRect = root.getBoundingClientRect();
-			const mountViewport = {
-				top: rootRect.top - LAZY_MOUNT_MARGIN,
-				bottom: rootRect.bottom + LAZY_MOUNT_MARGIN,
-			};
-			const unmountViewport = {
-				top: rootRect.top - LAZY_UNMOUNT_MARGIN,
-				bottom: rootRect.bottom + LAZY_UNMOUNT_MARGIN,
-			};
-			const items: WinRect[] = [];
-			for (const [id, el] of elsRef.current) {
-				const b = el.getBoundingClientRect();
-				items.push({ id, top: b.top, bottom: b.bottom });
-				if (!hiddenRef.current.has(id)) recordMeasured(id, b.bottom - b.top, fpRef.current.get(id));
-			}
-			const plan = planWindow(items, mountViewport, alwaysRef.current, hiddenRef.current, unmountViewport);
-			for (const id of plan.hide) {
-				const el = elsRef.current.get(id);
-				if (el) recordMeasured(id, el.offsetHeight, fpRef.current.get(id));
-			}
-			setHidden((prev) => applyPlan(prev, plan));
-		},
-		[recordMeasured, state.messages.length],
-	);
-
-	const scheduleSweep = useCallback(() => {
-		if (sweepIdleTimerRef.current) {
-			clearTimeout(sweepIdleTimerRef.current);
-		}
-		sweepIdleTimerRef.current = setTimeout(() => {
-			sweepIdleTimerRef.current = null;
-			sweep(true);
-		}, 120);
-
-		if (sweepRafRef.current) return;
-		sweepRafRef.current = requestAnimationFrame(() => {
-			sweepRafRef.current = 0;
-			sweep(false);
-		});
-	}, [sweep]);
-
-	useEffect(() => {
-		scheduleSweep();
-	}, [scheduleSweep, state.conversationId, state.sessionFile, state.messages.length]);
-
-	const prevSearchRef = useRef(searchOpen);
-	useLayoutEffect(() => {
-		if (prevSearchRef.current && !searchOpen) sweep(true);
-		prevSearchRef.current = searchOpen;
-	}, [searchOpen, sweep]);
-
-	const attachEl = useCallback((el: HTMLDivElement | null) => {
-		if (el) elsRef.current.set(el.dataset.lazyId ?? "", el);
-	}, []);
-
-	useEffect(() => {
-		const ids = new Set(state.messages.map((m) => m.id));
-		for (const it of clusteredItems) {
-			if (it.type === "tool_cluster") ids.add(it.id);
-		}
-		for (const id of elsRef.current.keys()) {
-			if (ids.has(id)) continue;
-			elsRef.current.delete(id);
-			heightsRef.current.delete(id);
-			heightMetaRef.current.delete(id);
-		}
-		setHidden((prev) => {
-			let changed = false;
-			const next = new Set<string>();
-			for (const id of prev)
-				if (ids.has(id)) next.add(id);
-				else changed = true;
-			return changed ? next : prev;
-		});
-	}, [state.messages, clusteredItems, expanded]);
-
 	useEffect(
 		() => () => {
-			cancelAnimationFrame(sweepRafRef.current);
 			cancelSettle();
-			if (sweepIdleTimerRef.current) clearTimeout(sweepIdleTimerRef.current);
 		},
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 		[],
@@ -552,7 +359,7 @@ export function MessageList({
 		setExpanded((prev) => (prev.has(id) ? prev : new Set(prev).add(id)));
 	}, []);
 
-	const { questions, qnIndex, activeIdx, scheduleActiveFromScroll, jumpTo } = useQuestionNav({
+	const { questions, qnIndex, activeIdx, jumpTo } = useQuestionNav({
 		messages: state.messages,
 		visibleCount,
 		setVisibleCount,
@@ -701,8 +508,6 @@ export function MessageList({
 		urlJumpMessageId,
 		hasEarlier,
 		loadEarlier,
-		scheduleActiveFromScroll,
-		scheduleSweep,
 		userPromptNonce,
 	});
 
@@ -718,10 +523,6 @@ export function MessageList({
 		observer.observe(rail);
 		return () => observer.disconnect();
 	}, [hasQuestions, railRef]);
-	useEffect(() => {
-		window.addEventListener("resize", scheduleSweep);
-		return () => window.removeEventListener("resize", scheduleSweep);
-	}, [scheduleSweep]);
 	const {
 		indices: railIndices,
 		gap: railGap,
@@ -744,8 +545,8 @@ export function MessageList({
 				key={renderKey}
 				message={m}
 				toolResults={toolResults}
-				liveOutputs={hasToolCall(m) ? liveOutputs : EMPTY_LIVE}
-				toolStatuses={toolStatuses}
+				liveOutputs={messageHasIdIn(m, liveOutputs) ? liveOutputs : EMPTY_LIVE}
+				toolStatuses={messageHasIdIn(m, toolStatuses) ? toolStatuses : EMPTY_STATUSES}
 				streaming={isStreamingThis}
 				onKillBash={readOnly ? undefined : onKillBash}
 				onRetry={!readOnly && m.id === lastId ? onRetry : undefined}
@@ -787,14 +588,18 @@ export function MessageList({
 				onTouchMove={handleTouchMove}
 				onPointerDown={handlePointerDown}
 			>
-				{state.messages.length === 0 && !state.streamingMessage && !minimalNewChat && (
-					<div className="empty-state">
-						<EmptyTemplateCards />
-						{!readOnly && uiChatEmpty && uiChatEmpty.length > 0 && (
-							<div className="chat-empty-slots">{renderSlotToolbar(uiChatEmpty, onUiAction)}</div>
-						)}
-					</div>
-				)}
+				{state.messages.length === 0 &&
+					!state.streamingMessage &&
+					!state.isStreaming &&
+					!minimalNewChat &&
+					!reasking && (
+						<div className="empty-state">
+							<EmptyTemplateCards />
+							{!readOnly && uiChatEmpty && uiChatEmpty.length > 0 && (
+								<div className="chat-empty-slots">{renderSlotToolbar(uiChatEmpty, onUiAction)}</div>
+							)}
+						</div>
+					)}
 
 				{clusteredItems.map((item) => {
 					// 安静模式折叠项（issue #956）：同一份判定，两种呈现 —— fold 折叠行 / zero 零痕迹。
@@ -938,8 +743,8 @@ export function MessageList({
 								qnActive={qIdx !== undefined ? qIdx === activeIdx : undefined}
 								onJump={jumpTo}
 								toolResults={toolResults}
-								liveOutputs={hasToolCall(m) ? liveOutputs : EMPTY_LIVE}
-								toolStatuses={toolStatuses}
+								liveOutputs={messageHasIdIn(m, liveOutputs) ? liveOutputs : EMPTY_LIVE}
+								toolStatuses={messageHasIdIn(m, toolStatuses) ? toolStatuses : EMPTY_STATUSES}
 								streaming={isStreamingThis}
 								onKillBash={readOnly ? undefined : onKillBash}
 								onRetry={!readOnly && m.id === lastId ? onRetry : undefined}
@@ -980,7 +785,9 @@ export function MessageList({
 					</div>
 				)}
 				{state.compaction && <CompactionBanner compaction={state.compaction} />}
-				{state.isStreaming && messages.length === 0 && <div className="streaming-wait">{t("waitingResponse")}</div>}
+				{(state.isStreaming || reasking) && messages.length === 0 && (
+					<div className="streaming-wait">{t("waitingResponse")}</div>
+				)}
 				{(state.queue.entries?.steering ?? state.queue.steering).map((item, i) => {
 					const isObj = typeof item !== "string";
 					const text = isObj ? item.text : item;

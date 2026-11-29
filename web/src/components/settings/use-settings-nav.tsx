@@ -252,7 +252,7 @@ export function useSettingsNav({
 			sound: split(t("settingsSearchKeywordsSound")),
 			quick: split(t("settingsSearchKeywordsQuick")),
 			skills: split(t("settingsSearchKeywordsSkills")),
-			extensions: split(t("settingsSearchKeywordsExtensions")),
+			"dsh-extensions": split(t("settingsSearchKeywordsExtensions")),
 			plugins: split(t("settingsSearchKeywordsPlugins")),
 			mcp: split(t("settingsSearchKeywordsMcp")),
 			layout: split(t("settingsSearchKeywordsLayout")),

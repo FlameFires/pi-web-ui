@@ -516,7 +516,10 @@ export class DurableAgentDriver extends BaseAgentDriver {
 			const causeMsg = err?.cause?.message ? ` (${err.cause.message})` : "";
 			sink.onTextDelta(`[Pi Durable 运行时执行错误]: ${err?.message || String(err)}${causeMsg}`);
 			if (err?.name === "SessionFailed" || String(err?.message).includes("Session failed")) {
-				this.harness = null;
+				if (this.sharedEntry && sharedHarnesses.get(this.sharedEntry.key) === this.sharedEntry) {
+					sharedHarnesses.delete(this.sharedEntry.key);
+				}
+				this.releaseSharedEntry();
 				this.initPromise = null;
 			}
 			sink.onTurnComplete({

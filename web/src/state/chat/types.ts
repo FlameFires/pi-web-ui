@@ -395,6 +395,7 @@ export interface ChatState {
 		error?: string;
 	} | null;
 	transition: WorkspaceTransitionState | null;
+	reaskConversationId: string | null;
 	sandboxDiff: SandboxDiffView | null;
 	optimisticQueue: OptimisticQueueTracker;
 }
@@ -617,6 +618,7 @@ export type Action =
 	| { type: "mcp_oauth_result"; result: Extract<ServerMessage, { type: "mcp_oauth_result" }> }
 	| { type: "transition_tick" }
 	| { type: "transition_clear" }
+	| { type: "reask_start"; conversationId: string }
 	| { type: "goal_status"; status: GoalStatus }
 	| { type: "plan_updated"; conversationId?: string; plan: PlanState | null }
 	| { type: "settings"; settings: UiSettingsState }

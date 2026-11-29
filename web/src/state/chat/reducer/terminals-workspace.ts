@@ -109,9 +109,10 @@ export function reduceTerminalsWorkspace(state: ChatState, action: Action): Chat
 		case "terminal_active":
 			return { ...state, terminalActiveId: action.id };
 		case "transition_start": {
-			const cachedTargetSessions = action.kind === "cwd" ? readCachedSessions(action.target, state.engine) : null;
+			const cachedTargetSessions = action.kind === "cwd" ? readCachedSessions(action.target, "all") : null;
 			return {
 				...state,
+				reaskConversationId: null,
 				...(cachedTargetSessions && cachedTargetSessions.length > 0 ? { sessions: cachedTargetSessions } : {}),
 				transition: {
 					kind: action.kind,

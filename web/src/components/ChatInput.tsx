@@ -357,11 +357,10 @@ export const ChatInput = memo(function ChatInput({
 		if (pending.length === 0) return;
 		lastRecallSeqRef.current = pending[pending.length - 1].seq;
 		setMenu(null);
-		setText((prev) => {
-			const next = pending.reduce((acc, d) => mergeRecalledDraft(acc, d.text), prev);
-			menuTextRef.current = next;
-			return next;
-		});
+		const next = pending.reduce((acc, d) => mergeRecalledDraft(acc, d.text), lastTextRef.current);
+		menuTextRef.current = next;
+		setText(next);
+		noteComposerEdit(next);
 		historyIndexRef.current = -1;
 		draftRef.current = "";
 		requestAnimationFrame(() => {
@@ -376,11 +375,10 @@ export const ChatInput = memo(function ChatInput({
 		if (groupDevices) return;
 		registerDraftSink((incoming) => {
 			setMenu(null);
-			setText((prev) => {
-				const next = mergeRecalledDraft(prev, incoming);
-				menuTextRef.current = next;
-				return next;
-			});
+			const next = mergeRecalledDraft(lastTextRef.current, incoming);
+			menuTextRef.current = next;
+			setText(next);
+			noteComposerEdit(next);
 			historyIndexRef.current = -1;
 			draftRef.current = "";
 			requestAnimationFrame(() => {
@@ -650,6 +648,7 @@ export const ChatInput = memo(function ChatInput({
 			setMenu(null);
 			menuTextRef.current = detail;
 			setText(detail);
+			noteComposerEdit(detail);
 			taRef.current?.focus();
 		};
 		window.addEventListener("pi-web:fill", onFill);
