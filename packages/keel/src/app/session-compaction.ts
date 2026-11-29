@@ -8,7 +8,7 @@ import type { Conversation, ConversationCompaction } from "../kernel/conversatio
  * `compaction-state.ts` 成了孤儿。这里把「事件怎么翻译成门态」收成纯函数，出帧与 sidecar 都只读它的结果。
  */
 
-/** SDK 会发的压缩事件（`@earendil-works/pi-coding-agent` 的 `AgentSession.subscribe`）。 */
+/** SDK 会发的压缩事件（AgentSession 的 `subscribe`，见 SDK 的会话事件类型）。 */
 type CompactionEvent =
 	{ type: "compaction_start"; reason?: string } | { type: "compaction_end"; reason?: string; aborted?: boolean };
 
