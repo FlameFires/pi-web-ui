@@ -569,6 +569,10 @@ export class ClientRuntime {
 		if (this.disposed) return;
 		const conv = this.registry.get(conversationId);
 		if (!conv) throw new Error(`core: conversation ${conversationId} is no longer available`);
+		// 不可接输入的对话要显式说出来（#1043）：以前靠 TurnRejectedError 报错，调用方 .catch(() => {}) 一吞，
+		// 用户就只会看到“子代理完成了但主对话没收到任何通知”。
+		if (!conv.acceptsTurns)
+			throw new Error(`core: conversation ${conversationId} cannot accept a note in phase ${conv.phase}`);
 		const sessions = this.options.sessions;
 		if (!sessions) throw new Error("core: session registry is not wired");
 		const opened = await sessions.ensure(conv);

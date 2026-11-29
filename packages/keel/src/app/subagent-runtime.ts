@@ -9,6 +9,7 @@ import {
 import { createSubagentTool } from "../adapters/tools/subagent.js";
 import { modelKeyOf, parseModelId } from "../domains/models/project-memory.js";
 import { getSubagentLedger } from "../subagent-ledger.js";
+import { createSubagentNotices, type SubagentNoticeItem } from "./subagent-notices.js";
 import type { Conversation } from "../kernel/conversation/index.js";
 import type { TurnCapableSession } from "../contracts/session.js";
 import type { ClientRuntime } from "./client-runtime.js";
@@ -79,73 +80,47 @@ export function createSubagentRuntime(options: SubagentRuntimeOptions): Subagent
 		return dataDir ? getSubagentLedger(dataDir) : undefined;
 	};
 
-	type CompletedNotice = {
-		id: string;
-		type: string;
-		title: string;
-		state: "done" | "failed";
-		output: string;
-		error?: string;
+	/** 通知归属：父对话 → 它的 runtime 与已在它名下收口的 run（过户 / 跨客户端时是别人的）。 */
+	const noticeOwners = new Map<string, { owner: ClientRuntime; runIds: Set<string> }>();
+	const ownerForParent = (parentId: string): ClientRuntime => noticeOwners.get(parentId)?.owner ?? runtime;
+	const ownerForRun = (runId: string): ClientRuntime | undefined => {
+		for (const entry of noticeOwners.values()) if (entry.runIds.has(runId)) return entry.owner;
+		return undefined;
 	};
-	const pendingNotices = new Map<
-		string,
-		{ owner: ClientRuntime; timer?: ReturnType<typeof setTimeout>; items: CompletedNotice[] }
-	>();
-	const wakeBursts = new Map<string, { count: number; lastAt: number }>();
 
-	const flushParentNotice = (parentId: string): void => {
-		const entry = pendingNotices.get(parentId);
-		if (!entry) return;
-		pendingNotices.delete(parentId);
-		if (entry.owner.isDisposed() || entry.items.length === 0) return;
-
-		const now = options.now();
-		const burst = wakeBursts.get(parentId);
-		const count = burst && now - burst.lastAt < 60_000 ? burst.count + 1 : 1;
-		wakeBursts.set(parentId, { count, lastAt: now });
-		if (count > 2) return;
-
-		const lines: string[] = [`[子代理执行完成通知] 共有 ${entry.items.length} 个子代理已完成：`, ""];
-		for (const item of entry.items) {
-			const badge = item.state === "done" ? "✅ 正常完成" : `❌ 执行失败${item.error ? `（${item.error}）` : ""}`;
-			lines.push(`- **${item.id}**（${item.type} · ${item.title}）— ${badge}`);
-			const summary = item.output.trim().slice(-500);
-			if (summary) {
-				lines.push(`  - 产出摘要:`);
-				lines.push(`  > ${summary.replace(/\r?\n/g, "\n  > ")}`);
-			}
-		}
-		const ledger = ledgerFor(entry.owner);
-		for (const item of entry.items) {
-			ledger?.upsert({
+	// 批量投递 / 熔断顺延 / 提交点都在 `subagent-notices.ts`（单源），这里只接账本与投递口。
+	const notices = createSubagentNotices({
+		now: () => options.now(),
+		deliver: (parentId, text) => ownerForParent(parentId).noteConversation(parentId, text),
+		markNotified: (runId) => ledgerFor(ownerForRun(runId) ?? runtime)?.markNotified(runId),
+		markNotifyFailed: (runId, reason) => ledgerFor(ownerForRun(runId) ?? runtime)?.markNotifyFailed(runId, reason),
+		record: (item, parentId, cwd, now) => {
+			ledgerFor(ownerForParent(parentId))?.upsert({
 				runId: item.id,
 				parentRunId: parentId,
-				cwd: entry.owner.cwd,
+				cwd,
 				type: item.type,
 				title: item.title,
 				prompt: item.title,
 				state: item.state,
-				notifiedAt: now,
 				createdAt: now,
 				updatedAt: now,
 				bootId: "",
 				persisted: false,
 			});
-		}
-		void entry.owner.noteConversation(parentId, lines.join("\n")).catch(() => {});
-	};
+		},
+		warn: (text, textEn) => {
+			if (runtime.options.transport.isClosed()) return;
+			runtime.options.transport.send({ type: "notice", level: "warning", text, textEn });
+		},
+	});
 
-	const enqueueParentNotice = (owner: ClientRuntime, parentId: string, item: CompletedNotice): void => {
-		let entry = pendingNotices.get(parentId);
-		if (!entry) {
-			entry = { owner, items: [] };
-			pendingNotices.set(parentId, entry);
-		}
+	const enqueueParentNotice = (owner: ClientRuntime, parentId: string, item: SubagentNoticeItem): void => {
+		const entry = noticeOwners.get(parentId) ?? { owner, runIds: new Set<string>() };
 		entry.owner = owner;
-		entry.items.push(item);
-		if (entry.timer) clearTimeout(entry.timer);
-		entry.timer = setTimeout(() => flushParentNotice(parentId), 400);
-		entry.timer.unref?.();
+		entry.runIds.add(item.id);
+		noticeOwners.set(parentId, entry);
+		notices.enqueue({ parentId, cwd: owner.cwd, isDisposed: () => owner.isDisposed(), item });
 	};
 
 	/**
