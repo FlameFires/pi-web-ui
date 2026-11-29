@@ -184,8 +184,8 @@ export function createSubagentRuntime(options: SubagentRuntimeOptions): Subagent
 				}
 			} else {
 				sendWarning(
-					`子代理模型不可用（将尝试跟随主对话）：${wantedId}`,
-					`Subagent model unavailable, falling back to parent: ${wantedId}`,
+					`子代理模型不可用或供应商未注册（将尝试跟随主对话）：${wantedId}`,
+					`Subagent model unavailable or provider not registered, falling back to parent: ${wantedId}`,
 				);
 			}
 		}

@@ -23,7 +23,11 @@ export interface ModelPusher {
 	push(): Promise<ModelInfo[]>;
 	/** 丢掉缓存的运行时，下次 `push()` 重建（登录态/模型配置变了之后调用）。 */
 	invalidate(): void;
-	/** 按 `provider/id` 取模型对象（换模型时传给会话）；运行时建不出或目录不支持则 `undefined`。 */
+	/**
+	 * 按 `provider/id` 取模型对象（换模型时传给会话）；运行时建不出或目录不支持则 `undefined`。
+	 * **与 `push()` 同源**：先问会话级运行时（扩展 `registerProvider()` 的 provider 只有那份认，#1039），
+	 * 问不到才回退进程级（只认 `auth.json` / `models.json`）。
+	 */
 	getModel(provider: string, id: string): Promise<unknown | undefined>;
 }
 
@@ -82,6 +86,17 @@ export function createModelPusher(options: ModelPusherOptions): ModelPusher {
 			runtime = undefined;
 		},
 		async getModel(provider: string, id: string): Promise<unknown | undefined> {
+			// 与 push() 同源（#1039）：进程级 runtime 不加载扩展，扩展注册的 provider 在它那里永远取不到；
+			// 会话级取不到（普通模型 / 没开会话）再回退进程级，语义只是「多问一处」，不改变老结果。
+			const session = options.sessionRuntime?.();
+			if (session?.getModel) {
+				try {
+					const found = session.getModel(provider, id);
+					if (found) return found;
+				} catch {
+					// 会话级解析抛错不改变结论：继续按进程级判定。
+				}
+			}
 			try {
 				return (await runtimeOf()).getModel?.(provider, id);
 			} catch {
