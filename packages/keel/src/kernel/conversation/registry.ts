@@ -1,5 +1,6 @@
 import type { ConversationId, SessionFile } from "../../contracts/ids.js";
-import type { ConversationMeta } from "./types.js";
+import { acceptsTurns } from "./phase.js";
+import type { ConversationMeta, ConversationPhase } from "./types.js";
 
 export class ConversationRegistryError extends Error {
 	constructor(message: string) {
@@ -11,10 +12,15 @@ export class ConversationRegistryError extends Error {
 export interface ConversationRegistryOptions<T> {
 	/**
 	 * 「还活着」判定：同一份转录已由一条活着的对话持有时，`add()` fail-closed（#1040）。
-	 * 缺省一律算活的：宁可挡住重复打开（让上层先 `bySessionFile()` 复用），
-	 * 也不能静默摘掉旧对话的 `sessionFile`、留一行没转录的空壳。
+	 * 缺省见 `defaultIsLive`：带 `phase` 的聚合按相位，其余一律算活的（宁可挡住重复打开，
+	 * 也不能静默摘掉旧对话的 `sessionFile`、留一行没转录的空壳）。
 	 */
 	isLive?(conv: T): boolean;
+}
+
+/** 缺省活养判定：相位语言只住 kernel（`acceptsTurns`），不认识 `phase` 的形状按「活」处理。 */
+function defaultIsLive(conv: { phase?: unknown }): boolean {
+	return typeof conv.phase === "string" ? acceptsTurns(conv.phase as ConversationPhase) : true;
 }
 
 /**
@@ -29,7 +35,7 @@ export class ConversationRegistry<T extends { meta: ConversationMeta }> {
 	private seq = 0;
 
 	constructor(options: ConversationRegistryOptions<T> = {}) {
-		this.isLive = options.isLive ?? (() => true);
+		this.isLive = options.isLive ?? (defaultIsLive as (conv: T) => boolean);
 	}
 
 	add(conv: T): T {

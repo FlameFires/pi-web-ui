@@ -149,7 +149,7 @@ describe("kernel/conversation · 注册表", () => {
 	});
 
 	it("同一份转录不许两个活着的持有者：add 直接 fail-closed，不动旧对话（#1040）", () => {
-		const reg = new ConversationRegistry<Conversation>({ isLive: (conv) => acceptsTurns(conv.phase) });
+		const reg = new ConversationRegistry<Conversation>();
 		reg.add(makeConv("c1", { sessionFile: "/s/a.jsonl" }));
 		expect(() => reg.add(makeConv("c2", { sessionFile: "/s/a.jsonl" }))).toThrow(/already held by conversation c1/);
 		expect(reg.size()).toBe(1);
@@ -157,7 +157,7 @@ describe("kernel/conversation · 注册表", () => {
 	});
 
 	it("退役的旧对话不挡新持有者（重绑回滚残留可以接手）", () => {
-		const reg = new ConversationRegistry<Conversation>({ isLive: (conv) => acceptsTurns(conv.phase) });
+		const reg = new ConversationRegistry<Conversation>();
 		const retired = makeConv("c1", { sessionFile: "/s/a.jsonl" });
 		retired.retire();
 		retired.finishRetire();

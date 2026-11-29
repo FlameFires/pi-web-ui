@@ -22,7 +22,7 @@ interface Harness {
 }
 
 function makeHarness(): Harness {
-	const registry = new ConversationRegistry<Conversation>({ isLive: (conv) => acceptsTurns(conv.phase) });
+	const registry = new ConversationRegistry<Conversation>();
 	const notices: ServerMessage[] = [];
 	const rebindRequests: RebindRequest[] = [];
 	let seed = 0;
