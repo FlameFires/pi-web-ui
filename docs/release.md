@@ -55,6 +55,7 @@ node scripts/release-notes.mjs X.Y.Z --base v<上个版本>   # 预览（输出�
 #    账号开了 2FA：用「绕过 2FA 的 granular token」直接 npm publish 会被 registry 降级成
 #    staged 发布（版本几分钟后才落库，期间重试只会 409 Cannot publish over previously
 #    staged version；unpublish / 改 dist-tag 更是直接 403）。走带 OTP 的封装：
+#    没 OTP 也能发（`~/.npmrc` 里那把 granular token 就够），代价是 staged：见下面「staged 发布」。
 NPM_OTP=123456 npm run release:npm     # 预检脏工作区/账号/tag + 构建 + 打包 + 带 OTP 发布 + staged 自愈
 #    只想看会打出什么（构建 + 打包 + 复查，不上传）：npm run release:npm -- --dry-run
 #    发布重试（复用现有 dist/，不再重复构建）：npm run release:npm -- --skip-build
@@ -115,6 +116,7 @@ npm run release:local -- vX.Y.Z --portable     # 额外出便携版（内置 Git
 #    它依赖 MOBILE_KEYSTORE_BASE64 等 secrets；没有这些 secrets 时退回 debug 签名（装不上旧包）。
 
 # 9) 验证
+npm run release:sums -- vX.Y.Z    # tag 驱动的 CI 不产校验和：从 Release 下载已有资产、算 sha256、上传 SHA256SUMS.txt
 npm run release:check -- vX.Y.Z  # npm 版本是否已发 + Release 资产是否齐全（桌面 3 平台 + 扩展 + 手机 APK + SHA256SUMS）
 npm run release:check:npm       # 只核 npm：registry 上有没有 package.json 当前版本、latest 是否指着它
 npm view pi-web-ui version        # 应显示新版本（registry 有缓存延迟属正常）
@@ -155,10 +157,16 @@ git ls-remote --tags origin       # 应能看到 vX.Y.Z
   自检两条：`openssl pkcs12 -in pi-mobile.p12 -nokeys -passin pass:<口令> | openssl x509 -noout -fingerprint -sha256`（对得上上面的指纹），
   以及 `apksigner verify --print-certs <刚发的 apk>`（发出的包确实是这把钥签的）。
 
+- **staged 发布：registry 404 是正常的（0.127.1 实测）**：账号开了 2FA 时，用 `~/.npmrc` 里的 granular token（`npm_` 前缀）直接 `npm run release:npm -- --skip-build` **能成功**——npm 输出 `+ keel-agent@X.Y.Z`、退出码 0，但包先进 registry 的 staged 队列：
+  - 这段时间 `GET https://registry.npmjs.org/keel-agent/X.Y.Z` 一直 **404**、`npm view keel-agent version` 还是上一个版本，`npm run release:check:npm` 也会红（0.127.1：17:41 发布 → 18:04 可见，约 **23 分钟**）。**别以为发失败了**。
+  - **别重试**：staged 记录还在时再 publish 只会 `409 Cannot publish over previously staged version`。要确认就去 <https://www.npmjs.com/package/keel-agent> 看账号的 staged/Publishing 列表。
+  - 想立刻可见：网页上用 2FA 批准那次 staged（人或 OTP 二选一，token 本身没有「绕过 2FA 写入」的能力——那是 classic **Automation** token 才有的，granular 没有这一档）。
+  - 落库后 `npm run release:check` 会自己变绿（它先核 npm，缺版本时其余检查都不跑）。
+- **Release 的 `SHA256SUMS.txt` 不在 CI 里产出**：`scripts/release-local.mjs`（本地兜底出包）会顺手写一个，但 tag 驱动的 `desktop-release` / `mobile-release` / `extension-release` 三条工作流只挂二进制。所以走 CI 出包时补一步 `npm run release:sums -- vX.Y.Z`（`scripts/release-sums.mjs`：`gh release download` 全部资产 → 算 sha256 → `gh release upload --clobber`，可反复跑），否则 `release:check` 会报「✗ 还缺：校验和」。
 - **发完 npm 必须看得见（issue #949）**：第 8 步是整条流程里唯一必须本地带 OTP 手动跑的步骤（tag 推送会自动出 Release / 桌面包 / 扩展 / 手机 APK，全部有 `release:check` 盯着） —— 唯独 npm 落后时全绿，用户 `npm i -g` 拿到几周前的旧包（#949 报的就是这个：registry 停在 0.120.0，仓库已经 0.121.3）。所以：
   - `npm run release:check` 现在**先核 npm**（`scripts/check-npm-version.mjs`，纯读 registry，不需要登录态），缺版本 / `latest` 指向旧版 / registry 比本地新都直接 exit 1；只差 npm 时先跑 `npm run release:check:npm` 就能确认。
   - `.github/workflows/npm-drift.yml` 每天 03:17 UTC 跑一次同样的校验，漂移就红（红叉 + GitHub 通知），不需要任何人想起来手查。
-  - 漏发了补就是 `NPM_OTP=<验证码> npm run release:npm`（脚本自带「registry 已有该版本就跳过」的幂等预检），补完再跑一次 `release:check`。
+  - 漏发了补就是 `NPM_OTP=<验证码> npm run release:npm`（脚本自带「registry 已有该版本就跳过」的幂等预检），补完再跑一次 `release:check`；**刚发完的几分钟里 404 属于 staged 窗口，不是漏发**（见上面那条）。
 - 版本号格式：npm 不带 `v` 前缀（`0.70.0`），git tag / GitHub Release 带 `v` 前缀（`v0.70.0`）。
 - 提交信息不要带 `Co-authored-by`（P1 规则，仓库 hook 会拦）。
 - `.pi/commands.json` 是**每个项目各自**的个人命令（当前 cwd 的 `.pi/ 下），已被 gitignore，永远不会进公开仓库；切换 cwd 时命令列表自动刷新为该项目的命令。
