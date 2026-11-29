@@ -100,6 +100,30 @@ export function createSessionEntityHandlers(options: SessionEntityOptions): Sess
 		progress?.("session", target, "done", "会话加载完成", "Session loaded");
 	};
 
+	/**
+	 * 同一份转录的打开请求只允许一个在飞（#1040）。
+	 * 既有闸：`registry.bySessionFile()` 复用 + 派发层 `workspace-queue` 的 FIFO（只保同一会话实例）。
+	 * 但“查空 → 重绑”之间隔着 `ownerCwdOf()` 的读盘 await，非队列调用（过户 / 设备执行器 / 插件）
+	 * 会在这个窗口里各自建一条，于是同一份转录被两条对话顶掉。这里按文件记在飞请求：
+	 * 第二个请求等第一个落定，然后按结果复用，而不是再建一条。
+	 */
+	const opening = new Map<string, Promise<void>>();
+	const openOnce = (target: string, run: () => Promise<void>): Promise<void> => {
+		const pending = opening.get(target);
+		if (pending) {
+			// 等第一个打开完 → 它已经把对话建好/激活了，这里只补一次复用（失败时 bySessionFile 查不到，自然不动作）。
+			return pending.then(() => {
+				const opened = options.registry.bySessionFile(target);
+				if (opened) reuse(opened, target);
+			});
+		}
+		const flight = run().finally(() => {
+			if (opening.get(target) === flight) opening.delete(target);
+		});
+		opening.set(target, flight);
+		return flight;
+	};
+
 	/** 真正去打开（检查路径 → 复用已开的 → 重绑）：过户之后也走这里。 */
 	const openTarget = (target: string, rebind: (request: RebindRequest) => Promise<RebindResult>): Promise<void> => {
 		const isAllowedPath = options.isAllowedPath;
@@ -124,25 +148,27 @@ export function createSessionEntityHandlers(options: SessionEntityOptions): Sess
 			reuse(holder, target);
 			return Promise.resolve();
 		}
-		const fallback = options.cwd();
-		return ownerCwdOf(target, fallback).then(async (cwd) => {
-			try {
-				const result = await rebind({ cwd, sessionFile: target });
-				// 先从历史打开的对话也要先进运行列表（老 `switchSession` 的 `conv.listed = true`）：
-				// 它此刻是活动对话、标题还是默认值，`inRunningList` 不会自己收它。
-				options.markListed?.(result.conversation.id);
-				// 老 `switchSession` 同一处的 `conv.promptedSinceActive = true`：从历史里明确打开过 = 用户用过它，
-				// 换对话时要保留（否则切回来只能从盘上重开，已展开的历史窗口丢了）。
-				options.markPrompted?.(result.conversation.id);
-				options.noteSessionFile?.(target);
-				// 重绑末尾那一帧是「已列出」之前的，再推一次运行列表，客户端手上的那一行才不会凭空消失。
-				options.frames.pushConversations?.();
-				progress?.("session", target, "done", "会话加载完成", "Session loaded");
-			} catch (error) {
-				const message = (error as Error).message;
-				progress?.("session", target, "error", `会话加载失败：${message}`, `Failed to load session: ${message}`);
-				options.notice("error", `打开会话失败：${message}`, `Failed to open session: ${message}`);
-			}
+		return openOnce(target, () => {
+			const fallback = options.cwd();
+			return ownerCwdOf(target, fallback).then(async (cwd) => {
+				try {
+					const result = await rebind({ cwd, sessionFile: target });
+					// 先从历史打开的对话也要先进运行列表（老 `switchSession` 的 `conv.listed = true`）：
+					// 它此刻是活动对话、标题还是默认值，`inRunningList` 不会自己收它。
+					options.markListed?.(result.conversation.id);
+					// 老 `switchSession` 同一处的 `conv.promptedSinceActive = true`：从历史里明确打开过 = 用户用过它，
+					// 换对话时要保留（否则切回来只能从盘上重开，已展开的历史窗口丢了）。
+					options.markPrompted?.(result.conversation.id);
+					options.noteSessionFile?.(target);
+					// 重绑末尾那一帧是「已列出」之前的，再推一次运行列表，客户端手上的那一行才不会凭空消失。
+					options.frames.pushConversations?.();
+					progress?.("session", target, "done", "会话加载完成", "Session loaded");
+				} catch (error) {
+					const message = (error as Error).message;
+					progress?.("session", target, "error", `会话加载失败：${message}`, `Failed to load session: ${message}`);
+					options.notice("error", `打开会话失败：${message}`, `Failed to open session: ${message}`);
+				}
+			});
 		});
 	};
 	return {

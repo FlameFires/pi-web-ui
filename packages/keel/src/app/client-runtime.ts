@@ -25,7 +25,12 @@ import type { DispatchSession } from "../engine-service.js";
 import type { NativeCliConversation, SandboxInfo, WorktreeInfo } from "../protocol.js";
 import { NativeCliConversations, nativeCliConversationOf } from "../domains/native-cli/index.js";
 import { ComposerDraftsStore } from "../composer-drafts.js";
-import { Conversation, ConversationRegistry, type ConversationInit } from "../kernel/conversation/index.js";
+import {
+	acceptsTurns,
+	Conversation,
+	ConversationRegistry,
+	type ConversationInit,
+} from "../kernel/conversation/index.js";
 import { createSnapshotBuilders, SnapshotPublisher, type SnapshotBuilders } from "../domains/snapshots/index.js";
 import { statsOfSession } from "../adapters/sdk/session-stats.js";
 import { TurnRunner, type TurnRunnerDeps } from "../domains/turns/index.js";
@@ -183,7 +188,11 @@ export interface ClientRuntimeOptions extends GoalHostPorts {
  * 这里是「状态与生命周期」，两者分开才守得住「门面里不写业务」。跨域能力只在这里装配，域之间互不认识。
  */
 export class ClientRuntime {
-	readonly registry = new ConversationRegistry<Conversation>();
+	/**
+	 * 「还活着」= 还能接回合（`idle` / `running`）。退役中的旧对话不挡新持有者：
+	 * 它们要么已被移出注册表，要么就是重绑的回滚残留（#1040）。
+	 */
+	readonly registry = new ConversationRegistry<Conversation>({ isLive: (conv) => acceptsTurns(conv.phase) });
 	readonly publisher: SnapshotPublisher;
 	readonly turns: TurnRunner;
 	private disposed = false;

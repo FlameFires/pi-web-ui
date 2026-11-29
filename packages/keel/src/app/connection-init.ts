@@ -110,6 +110,14 @@ async function openLeadingConversation(runtime: ClientRuntime, sessions: Session
 	// 老 `ClientSession.create` 用 `SessionManager.continueRecent`：续工作区里最近那份转录，
 	// 而不是永远从空白开始（否则重连后历史全丢、左栏也没有「当前对话」）。
 	const recent = await runtime.leadingSessionFile();
+	// 这份转录可能已经在本页开着（钉住的会话 / 恢复的运行列表 / 重连后的第二条连接）：
+	// 直接复用并激活，不能再建一条顶着它的新对话（`registry.add` 也会 fail-closed，#1040）。
+	const opened = recent ? runtime.registry.bySessionFile(recent) : undefined;
+	if (opened) {
+		runtime.registry.activate(opened.id);
+		runtime.publisher.switchConversation(opened.id);
+		return;
+	}
 	const conv: Conversation = runtime.createConversation(recent ? { sessionFile: recent } : undefined);
 	try {
 		await sessions.ensure(conv);
@@ -233,7 +241,15 @@ async function openPinnedConversations(
 		if (runtime.isDisposed() || runtime.registry.list().length >= MAX_PINNED_PREOPEN) break;
 		if (!sessionPath || !existsSync(sessionPath)) continue;
 		if (alreadyOpen.has(normalizePathKey(sessionPath))) continue;
-		const conv = runtime.openBackgroundConversation({ sessionFile: sessionPath });
+		// 注册表的键就是原样路径：归一化键对不上时，这里再查一次原键（#1040：同一份转录只能一个持有者）。
+		if (runtime.registry.bySessionFile(sessionPath)) continue;
+		let conv: Conversation;
+		try {
+			conv = runtime.openBackgroundConversation({ sessionFile: sessionPath });
+		} catch {
+			// 已有持有者 / 其他 refuse：单个钉住会话失败不该拖垮整条连接初始化。
+			continue;
+		}
 		alreadyOpen.add(normalizePathKey(sessionPath));
 		try {
 			await sessions.ensure(conv);

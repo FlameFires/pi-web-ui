@@ -528,7 +528,18 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 				src.forgetPluginTools(sourceId);
 			},
 			onSessionFile: (conv, sessionFile) => {
-				deps.getRuntime().registry.bindSessionFile(conv.id, sessionFile);
+				// `bindSessionFile` 返回被顶掉的对话（#1040）：同一份转录换主人时，旧对话的
+				// `sessionFile` 会被摘掉——不复一声，用户看到的就是“一条对话裂成两条”。
+				const displaced = deps.getRuntime().registry.bindSessionFile(conv.id, sessionFile);
+				if (!displaced) return;
+				const previous = deps.getRuntime().registry.get(displaced);
+				if (!previous || deps.transport.isClosed()) return;
+				deps.transport.send({
+					type: "notice",
+					level: "warning",
+					text: `对话「${previous.meta.title}」的转录已交给「${conv.meta.title}」持有（同一份转录只允许一个持有者）`,
+					textEn: `The transcript of "${previous.meta.title}" is now held by "${conv.meta.title}" (one holder per transcript)`,
+				});
 			},
 		}));
 		registryResources.set(created, {
