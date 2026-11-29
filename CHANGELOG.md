@@ -18,6 +18,10 @@
 
 - **扩展注册的 provider 可选可用（#1039）**：`modelPusher.getModel()` 现在与模型列表同源——先问会话级 runtime（扩展 `registerProvider()` 注册的 provider 只活在那一份里），拿不到才回退进程级。之前是「面板里看得见、一选就报『模型不存在』」，子代理指定这类模型时也会静默跑在父会话模型上。解析失败文案改为「模型不存在或供应商未注册」，子代理降级 warning 同步这一口径。
 - **一条对话不再裂成多条（#1040）**：同一份转录只允许一个持有者。`ConversationRegistry.add()` 遇到「该文件已被一条活着的对话持有」直接 fail-closed，不再静默摘掉旧对话的 `sessionFile` 留一行空壳 + 一行顶着默认标题的副本；打开路径按转录记在飞表，查空到读 header 的窗口里第二个请求等第一个落定再复用；`onSessionFile` 换主人时发 warning；连接期恢复最近会话 / 预开钉住会话先查持有者。
+- **DSH 引擎的 MCP / 插件工具在界面上可见**：DSH 状态帧以前硬编码 `tools: []`，于是「MCP 工具已注入」永远看不到。现在注入清单只有一份（内置 bridged + 插件/MCP 合并），`tools/sync` 发出去的 defs 与状态帧同源，注入完成后立刻刷新一帧；`internalMcpEnabled` 关闭时同步清空。
+- **子代理完成通知不再静默丢（#1043）**：投递失败以前被 `.catch(() => {})` 吞掉，账本却先写了 `notifiedAt`。现在先补写账本、真送进去才记 `notifiedAt`，失败记 `notifyError`/`notifyAttempts` 并发 warning；60 秒熔断从「直接丢弃」改成「顺延到窗口末再投」，顺延期间的新完成合并成一批。
+- **「正在压缩上下文」横幅恢复（#1042）**：SDK 的 `compaction_start`/`compaction_end` 重新接上——手动 `/compact`、软上限自动压缩（threshold）与 overflow 压缩都会在状态帧带上 `compaction { reason, startedAt }`，前端那套横幅/秒数重新跑起来；压缩中断的 sidecar 也重新接线（进程中途被杀，重启打开会提示「上次压缩被中断」）。
+- **重连后左栏不再永久「暂无历史会话」（#1041）**：新增握手世代（`connectionEpoch`），每次成功握手 +1；重连后展开中的项目会自动重发 `list_sessions`（旧的在飞请求不再占位），不必再按 F5。
 
 ## [0.127.0] - 2026-11-29
 
