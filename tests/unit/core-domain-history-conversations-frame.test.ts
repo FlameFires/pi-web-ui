@@ -144,13 +144,13 @@ describe("buildConversationsFrame · 入选判定（老 shownInRunningList）", 
 		).toEqual(["b"]);
 	});
 
-	it("活动对话：即使仍是默认标题且没内容也进帧（新对话必须在列表中显示）", () => {
+	it("活动对话：默认标题且无内容时不进帧，有内容或改过标题后进帧", () => {
 		expect(summaries({ activeId: "a", conversations: [fact({ id: "a" })] }).map((s) => s.id)).toEqual(["a"]);
 		expect(
 			summaries({ activeId: "a", conversations: [fact({ id: "a", title: "新对话", messageCount: 0 })] }).map(
 				(s) => s.id,
 			),
-		).toEqual(["a"]);
+		).toEqual([]);
 		expect(
 			summaries({
 				activeId: "a",

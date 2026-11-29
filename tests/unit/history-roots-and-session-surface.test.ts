@@ -78,7 +78,7 @@ describe("SessionSurface · 行归属与重绑顺序", () => {
 
 		surface.conversations().push();
 		let frame = sent.at(-1) as Extract<ServerMessage, { type: "conversations" }>;
-		expect(frame.conversations[0]?.rowKind).toBe("open");
+		expect(frame.conversations).toEqual([]);
 
 		// 有了消息但 sessions 帧还没下发时，仍保持 open，避免对话在空窗期消失
 		msgCount = 2;
