@@ -176,6 +176,8 @@ export interface DshEngineState {
 export interface ChatState {
 	status: ConnStatus;
 	ready: boolean;
+	/** 每次成功握手 +1（重连 / 服务重启）：侧栏据此判断「该重新拉历史了」（#1041）。 */
+	connectionEpoch?: number;
 	state: UiState | null;
 	hostMetrics: UiHostMetrics | null;
 	latencyMs?: number | null;

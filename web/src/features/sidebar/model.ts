@@ -28,6 +28,8 @@ export interface LeftPanelProps {
 	projectSessions?: Record<string, SessionSummary[]>;
 	projectSessionsHasMore?: Record<string, boolean>;
 	engine?: string;
+	/** 每次成功握手 +1：重连后侧栏重新拉历史（#1041）。 */
+	connectionEpoch?: number;
 	unreadConvKeys?: ReadonlySet<string>;
 	panelSend: (
 		msg:

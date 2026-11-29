@@ -46,6 +46,7 @@ export const LeftPanel = memo(function LeftPanel({
 	projectSessions,
 	projectSessionsHasMore,
 	engine,
+	connectionEpoch,
 	unreadConvKeys,
 	panelSend,
 	active,
@@ -179,6 +180,7 @@ export const LeftPanel = memo(function LeftPanel({
 		ready,
 		status,
 		engine,
+		connectionEpoch,
 		sessions,
 		projectSessions,
 	});

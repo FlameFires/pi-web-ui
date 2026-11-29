@@ -33,6 +33,8 @@ export function reduceSnapshots(state: ChatState, action: Action): ChatState | u
 			const engineChanged = Boolean(state.engine && action.engine && state.engine !== action.engine);
 			return {
 				...state,
+				// 每次握手 +1：重连后侧栏要能认出「这次是新的连接」（#1041）。
+				connectionEpoch: (state.connectionEpoch ?? 0) + 1,
 				serverVersion: action.serverVersion,
 				engine: action.engine,
 				appVersion: action.appVersion,

@@ -25,6 +25,7 @@ export function useProjectTree({
 	ready,
 	status,
 	engine,
+	connectionEpoch,
 	sessions,
 	projectSessions,
 }: {
@@ -38,6 +39,8 @@ export function useProjectTree({
 	ready: boolean;
 	status: "connecting" | "open" | "closed";
 	engine?: string;
+	/** 每次成功握手 +1：变化 = 断线重连过，展开中的项目要重新拉一次历史（#1041）。 */
+	connectionEpoch?: number;
 	sessions: SessionSummary[];
 	projectSessions?: Record<string, SessionSummary[]>;
 }) {
@@ -179,6 +182,7 @@ export function useProjectTree({
 		ready,
 		status,
 		engine,
+		connectionEpoch,
 		cwd: currentCwd,
 		sessions,
 		projectSessions,
@@ -204,10 +208,17 @@ export function useProjectTree({
 
 	const initialRequestedRef = useRef<Set<string>>(new Set());
 	const requestedEngine = useRef(engine);
+	const requestedEpoch = useRef(connectionEpoch ?? 0);
 	useEffect(() => {
 		if (requestedEngine.current !== engine) initialRequestedRef.current.clear();
 		requestedEngine.current = engine;
-	}, [engine]);
+		// 重连（服务重启 / 掉线）后，展开中的项目必须重新拉一次：
+		// 只清请求记忆还不够——旧的在飞请求会占着位置，所以两者一起复位（#1041）。
+		if (requestedEpoch.current !== (connectionEpoch ?? 0)) {
+			requestedEpoch.current = connectionEpoch ?? 0;
+			initialRequestedRef.current.clear();
+		}
+	}, [engine, connectionEpoch]);
 
 	const toggleProjectExpand = useCallback(
 		(projectPath: string) => {
