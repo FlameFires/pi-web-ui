@@ -214,6 +214,7 @@ export class UniversalSession implements DispatchSession {
 	private skillsCache: DiscoveredSkill[] = [];
 
 	private disposed = false;
+	private engineActive = true;
 	private rev = 1;
 	private version = 1;
 	private activeConvId: string;
@@ -249,7 +250,17 @@ export class UniversalSession implements DispatchSession {
 	private currentModel = "default";
 	private thinkingLevel = "medium";
 	private lang = "zh";
-	private readonly modelsMap = new Map<string, { id: string; name: string; provider: string; vision: boolean }>();
+	private readonly modelsMap = new Map<
+		string,
+		{
+			id: string;
+			name: string;
+			provider: string;
+			vision: boolean;
+			contextWindow?: number;
+			contextWindowSource?: "discovered" | "override" | "unknown";
+		}
+	>();
 	private modelsListed = false;
 	private firstModelListId?: string;
 
@@ -651,7 +662,10 @@ export class UniversalSession implements DispatchSession {
 		};
 	}
 
-	private resolveCurrentModelContextWindow(): number {
+	private resolveCurrentModelContextMeta(): {
+		contextWindow: number;
+		source: "discovered" | "override" | "unknown";
+	} {
 		const { providers } = readModelsJson(this.agentDir);
 		for (const p of Object.values(providers)) {
 			if (Array.isArray(p.models)) {
@@ -662,13 +676,24 @@ export class UniversalSession implements DispatchSession {
 						(row.id === this.currentModel || this.currentModel.endsWith(`/${row.id}`))
 					) {
 						if (typeof row.contextWindow === "number" && row.contextWindow > 0) {
-							return row.contextWindow;
+							return { contextWindow: row.contextWindow, source: "override" };
 						}
 					}
 				}
 			}
 		}
-		return 200_000;
+		const mapped = this.modelsMap.get(this.currentModel);
+		if (mapped && typeof mapped.contextWindow === "number" && mapped.contextWindow > 0) {
+			return {
+				contextWindow: mapped.contextWindow,
+				source: mapped.contextWindowSource ?? "discovered",
+			};
+		}
+		return { contextWindow: 0, source: "unknown" };
+	}
+
+	private resolveCurrentModelContextWindow(): number {
+		return this.resolveCurrentModelContextMeta().contextWindow;
 	}
 
 	private get activeConv(): UniversalConversation {
@@ -786,15 +811,19 @@ export class UniversalSession implements DispatchSession {
 
 		const conv = this.activeConv;
 		const curModel = this.resolveCurrentModelInfo();
-		const win = this.resolveCurrentModelContextWindow();
+		const ctxMeta = this.resolveCurrentModelContextMeta();
+		const win = ctxMeta.contextWindow;
 		const convStats = conv.stats ?? {
 			tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 			cost: 0,
-			contextUsage: { tokens: null, contextWindow: win, percent: null },
+			contextUsage: { tokens: null, contextWindow: win, percent: null, contextWindowSource: ctxMeta.source },
 		};
 		const contextUsage = {
 			...convStats.contextUsage,
 			contextWindow: win,
+			contextWindowSource:
+				(convStats.contextUsage as { contextWindowSource?: "discovered" | "override" | "unknown" })
+					.contextWindowSource ?? ctxMeta.source,
 			percent:
 				convStats.contextUsage.tokens !== null && win > 0
 					? Math.min(100, Math.round((convStats.contextUsage.tokens / win) * 100))
@@ -848,6 +877,12 @@ export class UniversalSession implements DispatchSession {
 			subagentHandoffs: this.subagentHandoffs.length > 0 ? [...this.subagentHandoffs] : undefined,
 			piConfigured: true,
 			piAgentInstalled: true,
+			modelDiscovery: (
+				this.driver as {
+					getDiscoveryState?: () =>
+						{ status: "ok" | "stale" | "error" | "empty"; updatedAt?: number; error?: string } | undefined;
+				}
+			).getDiscoveryState?.(),
 			stats: {
 				totalMessages: conv.messages.length,
 				tokens: convStats.tokens,
@@ -878,6 +913,19 @@ export class UniversalSession implements DispatchSession {
 		return !t || t === "新对话" || t === "New chat" || t === "New Chat" || t === "对话" || t === "Chat";
 	}
 
+	private static hasHistoryRow(c: UniversalConversation): boolean {
+		return (
+			(!c.isSubagent || !c.isEphemeral) &&
+			(c.messages.length > 0 || Boolean(c.pinned) || !UniversalSession.isDefaultTitle(c.title))
+		);
+	}
+
+	setEngineActive(active: boolean): void {
+		if (this.engineActive === active) return;
+		this.engineActive = active;
+		if (!this.disposed) this.emitConversations();
+	}
+
 	activeConversationId(): string {
 		return this.activeConvId;
 	}
@@ -894,6 +942,7 @@ export class UniversalSession implements DispatchSession {
 			sessionId: conv.driverSessionId ?? conv.id,
 			title: conv.title,
 			model: this.currentModel,
+			engine: this.engine,
 			at: conv.updatedAt,
 			isStreaming: this.activeTurns.has(conv.id),
 			messages: this.getMessagesOfConversation(conv.id) ?? [],
@@ -2082,12 +2131,13 @@ export class UniversalSession implements DispatchSession {
 			const isStreaming = Boolean(this.activeTurns.has(c.id) || c.subagentStreaming);
 			if (isStreaming || c.pinned || c.isSubagent || c.isEphemeral) return true;
 			if (!UniversalSession.isDefaultTitle(c.title)) return true;
-			return c.messages.length > 0;
+			if (c.messages.length > 0) return true;
+			return this.engineActive && c.id === this.activeConvId;
 		});
 		// ConversationSummary 是单源协议；会话身份（sessionId=会话 id）必须带上，
 		// 否则客户端无法把「运行中对话」和「历史会话」认成同一条，左栏会重复一遍。
-		// rowKind：universal 底座的会话全部已落盘（sessions 里都有一条），所以只有需要自占一行的
-		// （流式 / 子代理 / 固定 / 临时 / 有子代理的父节点）标 open，其余交给历史行代表。
+		// rowKind：只有真的已进 `sendSessionList` 历史行的会话才标 `hasHistoryRow: true`，
+		// 新建空白对话还没有历史行，由 `conversationRowKind` 判为 `open` 在左栏自占一行。
 		const subagentParentIds = new Set(listed.map((c) => c.subagentParentId).filter((id): id is string => Boolean(id)));
 		const convs: ConversationSummary[] = listed.map((c) => ({
 			id: c.id,
@@ -2105,7 +2155,7 @@ export class UniversalSession implements DispatchSession {
 				parentId: c.subagentParentId,
 				pinned: c.pinned,
 				isEphemeral: c.isEphemeral,
-				hasHistoryRow: true,
+				hasHistoryRow: UniversalSession.hasHistoryRow(c),
 				forceOpen: subagentParentIds.has(c.id),
 			}),
 			...(c.isEphemeral ? { isEphemeral: true as const } : {}),
@@ -2152,11 +2202,7 @@ export class UniversalSession implements DispatchSession {
 			this.sessionCwdById.set(c.id, targetCwd);
 		}
 		const sessionSummaries: SessionSummary[] = allList
-			.filter(
-				(c) =>
-					(!c.isSubagent || !c.isEphemeral) &&
-					(c.messages.length > 0 || Boolean(c.pinned) || !UniversalSession.isDefaultTitle(c.title)),
-			)
+			.filter((c) => UniversalSession.hasHistoryRow(c))
 			.map((c) => {
 				const firstUser = c.messages.find((m) => m.role === "user");
 				const firstText = firstUser?.content.find((b) => b.type === "text");
@@ -2426,21 +2472,30 @@ export class UniversalSession implements DispatchSession {
 		}
 	}
 
-	async listModels(): Promise<void> {
+	async listModels(refresh = false): Promise<void> {
 		if (this.driver.listModels) {
-			const models = await this.driver.listModels();
+			const models = await this.driver.listModels(refresh);
 			this.modelsMap.clear();
 			const modelInfos: ModelInfo[] = models.map((m) => {
 				const hasSlash = m.id.includes("/");
 				const provider = m.provider ?? (hasSlash ? m.id.split("/")[0] : this.driver.id);
 				const bareId = hasSlash ? m.id.slice(m.id.indexOf("/") + 1) : m.id;
-				const wire = toWireModel({
+				const baseWire = toWireModel({
 					id: bareId,
 					name: m.name,
 					provider,
 					reasoning: m.reasoning ?? false,
 					input: m.input ?? (m.vision ? ["image"] : []),
 				});
+				const wire: ModelInfo = {
+					...baseWire,
+					...(m.input ? { input: [...m.input] } : {}),
+					...(m.supportedThinkingLevels ? { supportedThinkingLevels: [...m.supportedThinkingLevels] } : {}),
+					...(m.defaultThinkingLevel ? { defaultThinkingLevel: m.defaultThinkingLevel } : {}),
+					...(typeof m.contextWindow === "number" && m.contextWindow > 0 ? { contextWindow: m.contextWindow } : {}),
+					...(m.contextWindowSource ? { contextWindowSource: m.contextWindowSource } : {}),
+					...(m.discoverySource ? { discoverySource: m.discoverySource } : {}),
+				};
 				const entry = { ...wire, id: bareId };
 				this.modelsMap.set(wire.id, entry);
 				this.modelsMap.set(bareId, entry);
@@ -2479,6 +2534,15 @@ export class UniversalSession implements DispatchSession {
 			this.stateStore.saveProjectModel(this.clientId, this.cwd, modelId, this.engine);
 		}
 		await this.applyModelToDrivers(modelId);
+		const supportedLevels = this.driver.getSupportedThinkingLevels?.(modelId) ?? [];
+		if (supportedLevels.length > 0 && !supportedLevels.includes(this.thinkingLevel)) {
+			const fallbackLevel =
+				(this.driver as { getDefaultThinkingLevel?: (id?: string) => string }).getDefaultThinkingLevel?.(modelId) ??
+				(supportedLevels.includes("medium") ? "medium" : supportedLevels[0]);
+			if (fallbackLevel) {
+				this.setThinking(fallbackLevel);
+			}
+		}
 		const info = this.resolveCurrentModelInfo();
 		this.emitNotice("info", `已切换到模型：${info.name}`, `Switched to model: ${info.name}`);
 		this.flushSnapshot();

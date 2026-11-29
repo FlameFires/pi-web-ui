@@ -488,4 +488,49 @@ describe("app · 斜杠命令（D）：命中就不进模型", () => {
 		await runtime.handlers().prompt("/help");
 		expect(feedTurn).toHaveBeenCalledWith("/help", undefined);
 	});
+
+	it("feedTurn 刚受理消息时立即自动改名并推 conversations 帧（不等 ensure 完成）", async () => {
+		let releaseEnsure!: () => void;
+		const ensureGate = new Promise<void>((resolve) => {
+			releaseEnsure = resolve;
+		});
+		const clock = fakeClock();
+		const transport = fakeTransport();
+		const runtime = new ClientRuntime({
+			clientId: "client-1",
+			cwd: "/work",
+			env: () => ({ settingsVersion: 1, piConfigured: true, piAgentInstalled: true }),
+			clock,
+			transport: transport.port,
+			sessions: {
+				ensure: async () => {
+					await ensureGate;
+					return {
+						sessionId: "s1",
+						session: {
+							messages: [],
+							isStreaming: false,
+							prompt: async () => {},
+							steer: async () => {},
+							followUp: async () => {},
+							abort: async () => {},
+						},
+					};
+				},
+				get: () => undefined,
+				close: () => {},
+				closeAll: () => {},
+				// eslint-disable-next-line @typescript-eslint/no-explicit-any
+			} as any,
+		});
+		runtime.createConversation({ id: "c1", kind: "user", title: "新对话", createdAt: 1 });
+		const pending = runtime.feedTurn("你好，测试自动改名");
+		const convFrames = transport.sent.filter((m) => m.type === "conversations") as Array<{
+			conversations: Array<{ id: string; title: string }>;
+		}>;
+		expect(convFrames.length).toBeGreaterThanOrEqual(1);
+		expect(convFrames.at(-1)?.conversations[0]).toMatchObject({ id: "c1", title: "你好，测试自动改名" });
+		releaseEnsure();
+		await pending;
+	});
 });

@@ -459,7 +459,7 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 			onOpened: (conv, opened) => {
 				const runtime = deps.getRuntime();
 				const faces = deps.getFaces();
-				runtime.noteSessionFile(opened.sessionFile);
+				runtime.noteSessionFile(opened.sessionFile, conv.meta.cwd);
 				faces.settingsFrame?.applySessionOverrides?.(opened.session);
 				faces.chatMode?.restore?.(conv.id);
 				deps.presets.setPermission(conv.id, faces.presetTranscript?.readPermission?.(conv.id));

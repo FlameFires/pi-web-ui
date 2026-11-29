@@ -71,8 +71,10 @@ export function HistorySessionRow({
 	const normPath = normalizeSessionPathKey(s.path);
 	const runInfo = getHistoryRunningInfo(s);
 	const active = Boolean(
-		(normCur && normCur === normPath) ||
-		(!sharedConversationOwner && activeConversationId && runInfo?.conv?.id === activeConversationId),
+		(!sharedConversationOwner && activeConversationId && runInfo?.conv?.id === activeConversationId) ||
+		(normCur &&
+			normCur === normPath &&
+			(!runInfo?.conv?.id || !activeConversationId || runInfo.conv.id === activeConversationId)),
 	);
 	const switching = transition?.kind === "session" && normalizeSessionPathKey(transition.target) === normPath;
 	const isStreaming = Boolean(runInfo?.isStreaming);

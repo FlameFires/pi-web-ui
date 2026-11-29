@@ -219,12 +219,7 @@ export function openChatSocket(deps: ConnectionDeps): void {
 				});
 				dispatch({ type: "snapshot", state: msg.state });
 				const pendingNew = pendingNewChatPromoteRef.current;
-				if (
-					pendingNew &&
-					(!pendingNew.prevConvId ||
-						msg.state.conversationId !== pendingNew.prevConvId ||
-						msg.state.messages.length === 0)
-				) {
+				if (pendingNew && msg.state.messages.length === 0) {
 					pendingNewChatPromoteRef.current = null;
 					const current = chatApi.current.chat;
 					recordUserPrompt(

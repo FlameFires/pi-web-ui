@@ -371,8 +371,8 @@ describe("model-resolver", () => {
 			try {
 				const first = await driver.listModels();
 				expect(first).toEqual([
-					{ id: "default", name: "Codex config default" },
-					{ id: "gpt-5.4", name: "GPT-5.4" },
+					expect.objectContaining({ id: "default", name: "Codex config default" }),
+					expect.objectContaining({ id: "gpt-5.4", name: "GPT-5.4" }),
 				]);
 				expect(fsTracker.readFileSyncCalls).toBe(1);
 
@@ -392,8 +392,8 @@ describe("model-resolver", () => {
 
 				const third = await driver.listModels();
 				expect(third).toEqual([
-					{ id: "default", name: "Codex config default" },
-					{ id: "gpt-5.4-mini", name: "GPT-5.4 Mini" },
+					expect.objectContaining({ id: "default", name: "Codex config default" }),
+					expect.objectContaining({ id: "gpt-5.4-mini", name: "GPT-5.4 Mini" }),
 				]);
 				expect(fsTracker.readFileSyncCalls).toBe(2);
 			} finally {

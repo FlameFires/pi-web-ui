@@ -1,8 +1,9 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
 
 /** 历史会话提升为运行中对话时，执行 FLIP 位移动画以保持视觉连续性。 */
-export function useScrollFlip(projectScrollRef: RefObject<HTMLDivElement | null>) {
+export function useScrollFlip(projectScrollRef: RefObject<HTMLDivElement | null>, ready = true) {
 	const sessionPositionsRef = useRef<Map<string, { top: number; isRunning: boolean }>>(new Map());
+	const hydratedRef = useRef(false);
 
 	useLayoutEffect(() => {
 		const container = projectScrollRef.current;
@@ -19,6 +20,17 @@ export function useScrollFlip(projectScrollRef: RefObject<HTMLDivElement | null>
 			const rect = row.getBoundingClientRect();
 			currentPositions.set(key, { top: rect.top, isRunning, el: row });
 		});
+
+		// 首屏未就绪或刚从缓存水合到服务端首帧时跳过 FLIP，只记录基线位置
+		if (!ready || !hydratedRef.current) {
+			if (ready) hydratedRef.current = true;
+			const nextMap = new Map<string, { top: number; isRunning: boolean }>();
+			for (const [key, val] of currentPositions.entries()) {
+				nextMap.set(key, { top: val.top, isRunning: val.isRunning });
+			}
+			sessionPositionsRef.current = nextMap;
+			return;
+		}
 
 		let promotedKey: string | null = null;
 		let promotedDeltaY = 0;

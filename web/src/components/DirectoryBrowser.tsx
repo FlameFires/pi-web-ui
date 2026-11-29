@@ -15,6 +15,7 @@ import {
 	FiX,
 } from "react-icons/fi";
 import { useT } from "../i18n";
+import { requestJson } from "../api-client";
 import { appSend, useAppField, useEngineCapabilities } from "../app-globals";
 import { TipButton } from "./HintTip.js";
 import { isRemoteWorkspaceUri } from "../remote-ssh-client";
@@ -107,9 +108,12 @@ export function DirectoryBrowser({
 	const [showNew, setShowNew] = useState(false);
 	const [newName, setNewName] = useState("");
 	const [localError, setLocalError] = useState<string | null>(null);
+	const [creatingNew, setCreatingNew] = useState(false);
+	const [highlightedPath, setHighlightedPath] = useState<string | null>(null);
 	const [compIndex, setCompIndex] = useState(-1);
 	const inputRef = useRef<HTMLInputElement>(null);
 	const newInputRef = useRef<HTMLInputElement>(null);
+	const highlightedRef = useRef<HTMLDivElement | null>(null);
 
 	const ssh = useRemoteSshBrowser({
 		activeTab,
@@ -122,6 +126,13 @@ export function DirectoryBrowser({
 	});
 
 	const dirs = pathCompletions.filter((c) => c.type === "dir");
+	const normComparePath = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+
+	useEffect(() => {
+		if (highlightedPath && dirs.some((d) => normComparePath(d.path) === normComparePath(highlightedPath))) {
+			highlightedRef.current?.scrollIntoView({ block: "nearest" });
+		}
+	}, [dirs, highlightedPath]);
 
 	useEffect(() => {
 		if (!isRemoteWorkspaceUri(currentCwd)) {
@@ -184,35 +195,33 @@ export function DirectoryBrowser({
 		setLocalError(null);
 	};
 
-	const handleCreateLocal = () => {
+	const handleCreateLocal = async () => {
 		const trimmed = newName.trim();
-		if (!trimmed || browsePath === MACHINE_ROOT) return;
+		if (!trimmed || browsePath === MACHINE_ROOT || creatingNew) return;
 
-		if (mode === "project") {
-			if (!isValidProjectName(trimmed)) {
-				setLocalError(t("invalidProjectName"));
-				return;
-			}
-			const fullPath = joinProjectPath(browsePath, trimmed);
-			if (onCreateProject) {
-				if (customProjectName) onCreateProject(fullPath, customProjectName);
-				else onCreateProject(fullPath);
-			} else {
-				appSend({ type: "make_dir", path: fullPath });
-				if (customProjectName) onSelectDirectory(fullPath, customProjectName);
-				else onSelectDirectory(fullPath);
-			}
+		if (mode === "project" && !isValidProjectName(trimmed)) {
+			setLocalError(t("invalidProjectName"));
+			return;
+		}
+		const fullPath = mode === "project" ? joinProjectPath(browsePath, trimmed) : `${browseQuery(browsePath)}${trimmed}`;
+		setCreatingNew(true);
+		setLocalError(null);
+		try {
+			const lang = typeof document !== "undefined" ? document.documentElement.lang || "zh" : "zh";
+			const res = await requestJson<{ ok: true; path: string; name: string }>("/api/fs/mkdir", {
+				body: { path: fullPath, cwd: browsePath, lang },
+			});
+			const createdPath = (res.path || fullPath).replace(/\\/g, "/");
 			setShowNew(false);
 			setNewName("");
 			setLocalError(null);
-			onClose();
-		} else {
-			appSend({ type: "make_dir", path: `${browseQuery(browsePath)}${trimmed}` });
-			setTimeout(() => {
-				appSend({ type: "complete_path", path: browseQuery(browsePath) });
-			}, 80);
-			setNewName("");
-			setShowNew(false);
+			setHighlightedPath(createdPath);
+			setDraft(createdPath);
+			appSend({ type: "complete_path", path: browseQuery(browsePath) });
+		} catch (err) {
+			setLocalError(err instanceof Error ? err.message : String(err));
+		} finally {
+			setCreatingNew(false);
 		}
 	};
 
@@ -459,30 +468,38 @@ export function DirectoryBrowser({
 								</div>
 							)}
 							{dirs.length === 0 && !upPath && <div className="cwd-empty">{t("cwdEmpty")}</div>}
-							{dirs.map((d) => (
-								<div key={d.path} className="cwd-item">
-									<button
-										type="button"
-										className="cwd-enter"
-										title={`${t("cwdEnter")} ${d.path}`}
-										onClick={() => {
-											setBrowsePath(d.path);
-											setDraft(d.path);
-											setCompIndex(-1);
-										}}
+							{dirs.map((d) => {
+								const isHi = Boolean(highlightedPath) && normComparePath(d.path) === normComparePath(highlightedPath!);
+								return (
+									<div
+										key={d.path}
+										ref={isHi ? highlightedRef : undefined}
+										className={`cwd-item${isHi ? " highlighted" : ""}`}
 									>
-										<FiFolder />
-										<span className="cwd-name">{d.name}</span>
-									</button>
-									<TipButton
-										className="cwd-jump tool-choose"
-										tip={`${t("cwdChoose")} · ${d.path}`}
-										onClick={() => commitLocal(d.path)}
-									>
-										<FiCheck />
-									</TipButton>
-								</div>
-							))}
+										<button
+											type="button"
+											className="cwd-enter"
+											title={`${t("cwdEnter")} ${d.path}`}
+											onClick={() => {
+												setBrowsePath(d.path);
+												setDraft(d.path);
+												setHighlightedPath(null);
+												setCompIndex(-1);
+											}}
+										>
+											<FiFolder />
+											<span className="cwd-name">{d.name}</span>
+										</button>
+										<TipButton
+											className="cwd-jump tool-choose"
+											tip={`${t("cwdChoose")} · ${d.path}`}
+											onClick={() => commitLocal(d.path)}
+										>
+											<FiCheck />
+										</TipButton>
+									</div>
+								);
+							})}
 						</div>
 						{showNew && (
 							<div className="cwd-picker-foot">

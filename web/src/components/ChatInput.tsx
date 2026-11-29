@@ -1,15 +1,7 @@
 import { Fragment, memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { FiList, FiSquare, FiPaperclip, FiArrowUp, FiBookOpen, FiMic, FiCamera, FiTarget } from "react-icons/fi";
-import type {
-	FileSearchResult,
-	GoalStatus,
-	ModelInfo,
-	ProviderKeyInfo,
-	ProviderStatus,
-	SlashCommandInfo,
-	UiMessage,
-	UiState,
-} from "../types";
+import type { FileSearchResult, GoalStatus, ModelInfo, ProviderKeyInfo, ProviderStatus } from "../types";
+import type { SlashCommandInfo, UiMessage, UiState } from "../types";
 import { isZhLocale, useT, useI18n } from "../i18n";
 import { appSend, useAppField, useIsDsh, useEngineCapabilities } from "../app-globals";
 import {
@@ -24,6 +16,7 @@ import {
 	registerInsertSink,
 	registerRemoveMentionSink,
 } from "../composer-bridge";
+import { useQuestionComposerBridge } from "../question-composer-bridge";
 import { shouldSkipInsertion } from "../composer-insert";
 import { hasSendableContent, sendBlockedReason } from "../composer-gate";
 import { setGoalCompose, setGoalPanelOpen, useGoalCompose, useGoalPlan, useGoalRefine } from "../goal-compose";
@@ -709,6 +702,16 @@ export const ChatInput = memo(function ChatInput({
 		conversationId,
 		commandTemplates,
 		model: modelState?.model,
+	});
+
+	useQuestionComposerBridge(useEffect, {
+		groupDevices: Boolean(groupDevices),
+		text,
+		attachments,
+		attachmentLabel: t("attachment"),
+		setText,
+		clearDraftAfterConsume,
+		onSent,
 	});
 
 	const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {

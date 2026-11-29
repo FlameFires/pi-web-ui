@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { UniversalSession } from "../../server/universal/universal-session.js";
@@ -63,7 +63,8 @@ describe("通用 Agent 底座会话统计与底栏指标适配", () => {
 		expect(state.stats.cost).toBe(0);
 		expect(state.stats.contextUsage).toEqual({
 			tokens: null,
-			contextWindow: 200_000,
+			contextWindow: 0,
+			contextWindowSource: "unknown",
 			percent: null,
 		});
 
@@ -71,6 +72,20 @@ describe("通用 Agent 底座会话统计与底栏指标适配", () => {
 	});
 
 	it("底座在执行多轮对话后，累加 Token、累计成本，并动态更新上下文环占用", async () => {
+		writeFileSync(
+			join(testAgentDir, "models.json"),
+			JSON.stringify({
+				providers: {
+					anthropic: {
+						models: [
+							{ id: "default", contextWindow: 200_000 },
+							{ id: "claude-3-7-sonnet-20250219", contextWindow: 200_000 },
+						],
+					},
+				},
+			}),
+			"utf8",
+		);
 		const emitted: ServerMessage[] = [];
 		let capturedSink: any = null;
 		const mockDriver = {
@@ -157,6 +172,20 @@ describe("通用 Agent 底座会话统计与底栏指标适配", () => {
 	});
 
 	it("ClaudeCodeDriver 的真实 NDJSON result 事件正确解析出成本与 Token，并由底座吸收", async () => {
+		writeFileSync(
+			join(testAgentDir, "models.json"),
+			JSON.stringify({
+				providers: {
+					anthropic: {
+						models: [
+							{ id: "default", contextWindow: 200_000 },
+							{ id: "claude-sonnet-4-6", contextWindow: 200_000 },
+						],
+					},
+				},
+			}),
+			"utf8",
+		);
 		const emitted: ServerMessage[] = [];
 		const driver = new ClaudeCodeDriver(process.cwd(), { agentDir: testAgentDir });
 		let sink: any;

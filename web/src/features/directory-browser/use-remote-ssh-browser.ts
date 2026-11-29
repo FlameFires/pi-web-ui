@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useT } from "../../i18n";
+import { requestJson } from "../../api-client";
 import { appSend } from "../../app-globals";
 import {
 	formatRemoteWorkspaceUri,
@@ -243,10 +244,10 @@ export function useRemoteSshBrowser({
 		onClose();
 	};
 
-	const handleCreateRemote = () => {
+	const handleCreateRemote = async () => {
 		const trimmed = remoteNewName.trim();
 		if (!trimmed || !connectionId) return;
-		if (!isValidProjectName(trimmed)) {
+		if (mode === "project" && !isValidProjectName(trimmed)) {
 			setRemoteCreateError(t("invalidProjectName"));
 			return;
 		}
@@ -254,27 +255,21 @@ export function useRemoteSshBrowser({
 		const base = remoteCwd.replace(/\/+$/, "") || "/";
 		const abs = base === "/" ? `/${trimmed}` : `${base}/${trimmed}`;
 		const uri = formatRemoteWorkspaceUri(sshUser, sshHost, port, abs);
-		if (mode === "project") {
-			if (onCreateProject) {
-				onCreateProject(uri, customProjectName);
-			} else {
-				appSend({ type: "make_dir", path: uri });
-				onSelectDirectory(uri, customProjectName);
-			}
-			setShowRemoteNew(false);
-			setRemoteNewName("");
-			setRemoteCreateError(null);
-			onClose();
-		} else {
-			appSend({ type: "make_dir", path: uri });
+		setRemoteCreateError(null);
+		try {
+			await requestJson<{ ok: true; path: string }>("/api/fs/mkdir", {
+				body: {
+					path: uri,
+					cwd: uri,
+					lang: typeof document !== "undefined" ? document.documentElement.lang || "zh" : "zh",
+				},
+			});
 			setRemoteNewName("");
 			setShowRemoteNew(false);
 			setRemoteCreateError(null);
-			const conn = connectionId;
-			const dir = remoteCwd;
-			setTimeout(() => {
-				void loadRemoteDir(conn, dir);
-			}, 300);
+			await loadRemoteDir(connectionId, remoteCwd);
+		} catch (err) {
+			setRemoteCreateError(err instanceof Error ? err.message : String(err));
 		}
 	};
 

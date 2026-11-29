@@ -168,7 +168,7 @@ describe("LeftPanel 标题栏操作与项目管理", () => {
 		expect(document.querySelector("[role=dialog]")).toBeNull();
 	});
 
-	it("项目管理面板：非法项目名称（空或含分隔符）不能发送创建消息，合法名称发送 make_dir(setAsCwd: true)", () => {
+	it("项目管理面板：非法项目名称（空或含分隔符）不能发送创建消息，合法名称发送 make_dir(setAsCwd: true)", async () => {
 		setAppGlobals({ cwd: "/test", ready: true, status: "open", workspaceRoots: [] });
 		const { container, sent } = mountLeftPanel({ projects: [] });
 
@@ -190,26 +190,44 @@ describe("LeftPanel 标题栏操作与项目管理", () => {
 		);
 		expect(createBtn).toBeTruthy();
 
-		sent.length = 0;
-		act(() => createBtn!.click());
-		expect(sent.filter((m: any) => m.type === "make_dir")).toHaveLength(0);
-
-		act(() => {
-			Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "foo/bar");
-			input!.dispatchEvent(new Event("input", { bubbles: true }));
+		const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+			const body = JSON.parse(String(init?.body ?? "{}"));
+			return new Response(JSON.stringify({ ok: true, path: body.path, name: "my-new-project" }), {
+				status: 200,
+				headers: { "Content-Type": "application/json" },
+			});
 		});
-		act(() => createBtn!.click());
-		expect(sent.filter((m: any) => m.type === "make_dir")).toHaveLength(0);
+		vi.stubGlobal("fetch", fetchMock);
+		try {
+			sent.length = 0;
+			act(() => createBtn!.click());
+			expect(fetchMock).not.toHaveBeenCalled();
 
-		act(() => {
-			Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "my-new-project");
-			input!.dispatchEvent(new Event("input", { bubbles: true }));
-		});
-		act(() => createBtn!.click());
-		const makeDirMsg = sent.find((m: any) => m.type === "make_dir") as any;
-		expect(makeDirMsg).toBeTruthy();
-		expect(makeDirMsg.setAsCwd).toBe(true);
-		expect(makeDirMsg.path).toContain("my-new-project");
+			act(() => {
+				Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "foo/bar");
+				input!.dispatchEvent(new Event("input", { bubbles: true }));
+			});
+			act(() => createBtn!.click());
+			expect(fetchMock).not.toHaveBeenCalled();
+
+			act(() => {
+				Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "my-new-project");
+				input!.dispatchEvent(new Event("input", { bubbles: true }));
+			});
+			await act(async () => {
+				createBtn!.click();
+				await Promise.resolve();
+			});
+			expect(fetchMock).toHaveBeenCalledWith(
+				expect.stringContaining("/api/fs/mkdir"),
+				expect.objectContaining({
+					method: "POST",
+					body: expect.stringContaining("my-new-project"),
+				}),
+			);
+		} finally {
+			vi.unstubAllGlobals();
+		}
 	});
 
 	it("项目管理面板：选择现有目录发送 set_cwd", () => {

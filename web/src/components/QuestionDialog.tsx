@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useRef, useState, useCallback, useSyncExternalStore } from "react";
 import {
 	FiArrowLeft,
 	FiArrowRight,
@@ -12,24 +12,21 @@ import { useT } from "../i18n";
 import { sendQuestionAnswer } from "../question-answer-relay";
 import { useEscapeKey } from "../shortcut-stack";
 import { useImeCompositionGuard } from "../use-ime-composition-guard";
-import { hoverCapable } from "../tip-position";
-import { HoverDetail } from "./HoverDetail";
 import { Markdown } from "./Markdown";
 import { loadQuestionDraft, saveQuestionDraft, clearQuestionDraft } from "../question-draft";
 import { questionWaitTime } from "../question-queue";
+import {
+	consumeComposerForQuestion,
+	getComposerQuestionText,
+	registerActiveQuestionSubmit,
+	subscribeQuestionComposer,
+} from "../question-composer-bridge";
 
 interface QuestionItem {
 	id: string;
 	question: string;
-	detail?: string;
-	header?: string;
-	options?: { label: string; description?: string; preview?: string; recommended?: boolean }[];
+	options?: { label: string }[];
 	multiSelect?: boolean;
-	dependsOn?: {
-		questionId: string;
-		value?: string | string[];
-	};
-	optionsMap?: Record<string, { label: string; description?: string; preview?: string; recommended?: boolean }[]>;
 }
 
 interface QuestionDialogProps {
@@ -87,8 +84,12 @@ export function QuestionDialog({
 	);
 	const [now, setNow] = useState(Date.now);
 	const submittedRef = useRef(false);
-	const otherInputRef = useRef<HTMLInputElement>(null);
 	const [queuedNotice, setQueuedNotice] = useState(false);
+	const composerText = useSyncExternalStore(
+		subscribeQuestionComposer,
+		getComposerQuestionText,
+		getComposerQuestionText,
+	);
 
 	useEffect(() => {
 		submittedRef.current = false;
@@ -149,31 +150,9 @@ export function QuestionDialog({
 		else cancel();
 	}, !collapsed);
 
-	const isQuestionVisible = (qq: QuestionItem, sel: Record<string, string[]>): boolean => {
-		if (!qq.dependsOn) return true;
-		const depSelected = sel[qq.dependsOn.questionId] ?? [];
-		if (qq.dependsOn.value === undefined) return depSelected.length > 0;
-		const expected = Array.isArray(qq.dependsOn.value) ? qq.dependsOn.value : [qq.dependsOn.value];
-		return depSelected.some((ans) => expected.includes(ans));
-	};
-
-	const visibleQuestions = question.questions.filter((qq) => isQuestionVisible(qq, selections));
+	const visibleQuestions = question.questions;
 	const total = visibleQuestions.length;
 
-	useEffect(() => {
-		if (question.questions.length === 0 || total > 0) return;
-		const id = setTimeout(() => {
-			sendQuestionAnswer({
-				type: "question_answer",
-				id: question.id,
-				answers: [],
-				cancelled: true,
-				...(question.global ? { global: true } : {}),
-				...(owner ? { owner } : {}),
-			});
-		}, 1500);
-		return () => clearTimeout(id);
-	}, [question.id, question.questions.length, total, owner]);
 	const currentStep = Math.min(step, Math.max(0, total - 1));
 	const q = visibleQuestions[currentStep];
 	if (!q) {
@@ -203,28 +182,17 @@ export function QuestionDialog({
 		);
 	}
 
-	const effectiveOptions = (() => {
-		if (!q) return [];
-		if (q.optionsMap && q.dependsOn) {
-			const depAnswers = selections[q.dependsOn.questionId] ?? [];
-			for (const ans of depAnswers) {
-				if (q.optionsMap[ans]) return q.optionsMap[ans];
-			}
-		}
-		return q.options ?? [];
-	})();
+	const effectiveOptions = q.options ?? [];
 
 	const submitSelections = (sel: Record<string, string[]>, customOverride?: Record<string, string>) => {
 		const activeCustoms = customOverride ?? customs;
 		submittedRef.current = true;
 		clearQuestionDraft(draftId);
-		const answers = question.questions
-			.filter((qq) => isQuestionVisible(qq, sel))
-			.map((qq) => {
-				const selected = sel[qq.id] ?? [];
-				const custom = (activeCustoms[qq.id] ?? "").trim();
-				return { id: qq.id, selected, ...(custom ? { custom } : {}) };
-			});
+		const answers = question.questions.map((qq) => {
+			const selected = sel[qq.id] ?? [];
+			const custom = (activeCustoms[qq.id] ?? "").trim();
+			return { id: qq.id, selected, ...(custom ? { custom } : {}) };
+		});
 		const delivered = sendQuestionAnswer({
 			type: "question_answer",
 			id: question.id,
@@ -240,6 +208,7 @@ export function QuestionDialog({
 		const nextCustoms = { ...customs, [q.id]: "" };
 		setSelections(nextSel);
 		setCustoms(nextCustoms);
+		if (composerText) consumeComposerForQuestion();
 		if (currentStep < total - 1) setStep(currentStep + 1);
 		else submitSelections(nextSel, nextCustoms);
 	};
@@ -254,6 +223,12 @@ export function QuestionDialog({
 		});
 	};
 
+	const mergeCurrentComposer = (base: Record<string, string>) => {
+		const trimmed = composerText.trim();
+		if (!trimmed) return base;
+		return { ...base, [q.id]: trimmed };
+	};
+
 	const onOptionClick = (qid: string, label: string, multi: boolean) => {
 		if (multi) {
 			toggleOption(qid, label);
@@ -263,39 +238,63 @@ export function QuestionDialog({
 		const sel = { ...selections, [qid]: deselecting ? [] : [label] };
 		setSelections(sel);
 		if (deselecting) return;
-		const nextVisible = question.questions.filter((qq) => isQuestionVisible(qq, sel));
-		const nextIndex = nextVisible.findIndex((qq) => qq.id === qid) + 1;
-		if (nextIndex < nextVisible.length) {
+		const nextIndex = question.questions.findIndex((qq) => qq.id === qid) + 1;
+		if (nextIndex < question.questions.length) {
+			const nextCustoms = mergeCurrentComposer(customs);
+			if (composerText.trim()) {
+				setCustoms(nextCustoms);
+				consumeComposerForQuestion();
+			}
 			setStep(nextIndex);
 		} else if (autoSubmitLast) {
-			submitSelections(sel);
+			const nextCustoms = mergeCurrentComposer(customs);
+			if (composerText.trim()) consumeComposerForQuestion();
+			submitSelections(sel, nextCustoms);
 		}
 	};
 
 	const onNext = () => {
-		if (currentStep >= total - 1) submitSelections(selections);
+		const nextCustoms = mergeCurrentComposer(customs);
+		if (composerText.trim()) {
+			setCustoms(nextCustoms);
+			consumeComposerForQuestion();
+		}
+		if (currentStep >= total - 1) submitSelections(selections, nextCustoms);
 		else setStep(currentStep + 1);
 	};
 
 	const answered = (qid: string) => {
 		const qq = question.questions.find((x) => x.id === qid);
 		if (effectiveOptions.length === 0 && (qq?.options?.length ?? 0) === 0) return true;
-		return (selections[qid]?.length ?? 0) > 0 || (customs[qid] ?? "").trim() !== "";
+		const customVal = qid === q.id ? composerText.trim() || (customs[qid] ?? "").trim() : (customs[qid] ?? "").trim();
+		return (selections[qid]?.length ?? 0) > 0 || customVal !== "";
 	};
 
-	const previews = effectiveOptions
-		.filter((o) => (selections[q.id] ?? []).includes(o.label) && o.preview)
-		.map((o) => o.preview as string);
+	const questionPreview = q.question.replace(/\s+/g, " ").trim();
 
-	const questionPreview = (q.header || q.question).replace(/\s+/g, " ").trim();
-
-	const currentCustom = (customs[q.id] ?? "").trim();
+	const currentCustom = composerText.trim() || (customs[q.id] ?? "").trim();
 	const allCustoms = Object.values(customs)
 		.map((c) => c?.trim())
 		.filter(Boolean)
 		.join(";\n");
 	const hasRejectNote = currentCustom.length > 0 || allCustoms.length > 0;
 	const rejectReason = currentCustom || allCustoms;
+
+	const submitFromComposerRef = useRef<() => boolean>(() => false);
+	submitFromComposerRef.current = () => {
+		if (!answered(q.id)) return false;
+		onNext();
+		return true;
+	};
+
+	useEffect(() => {
+		if (collapsed) {
+			registerActiveQuestionSubmit(null);
+			return;
+		}
+		registerActiveQuestionSubmit(() => submitFromComposerRef.current());
+		return () => registerActiveQuestionSubmit(null);
+	}, [collapsed]);
 
 	useEffect(() => {
 		if (collapsed) return;
@@ -310,11 +309,6 @@ export function QuestionDialog({
 				if (idx < effectiveOptions.length) {
 					e.preventDefault();
 					onOptionClick(q.id, effectiveOptions[idx].label, !!q.multiSelect);
-					return;
-				}
-				if (idx === effectiveOptions.length) {
-					e.preventDefault();
-					otherInputRef.current?.focus();
 					return;
 				}
 			}
@@ -342,7 +336,6 @@ export function QuestionDialog({
 
 	const waitLabel = questionWaitTime(question.createdAt ?? 0, now);
 	const hasMeta = Boolean(project || convTitle || queuedNotice || remainSec >= 0 || waitLabel);
-	const otherKeyNum = effectiveOptions.length < 9 ? effectiveOptions.length + 1 : undefined;
 
 	return (
 		<div className={`dialog-inline${collapsed ? " collapsed" : ""}`} data-dialog-kind="select">
@@ -456,78 +449,32 @@ export function QuestionDialog({
 			{!collapsed && (
 				<>
 					<div className="set-section" key={q.id}>
-						{q.detail && (
-							<div className="set-hint">
-								<Markdown text={q.detail} rawHtml />
-							</div>
-						)}
 						<div className="set-list">
 							{effectiveOptions.map((o, optIdx) => {
 								const active = (selections[q.id] ?? []).includes(o.label);
-								const isRecommended = o.recommended ?? (optIdx === 0 && effectiveOptions.length > 1);
 								const keyNum = optIdx < 9 ? optIdx + 1 : undefined;
 								return (
 									<QuestionOption
 										key={o.label}
 										label={o.label}
-										description={o.description}
 										multiSelect={!!q.multiSelect}
 										active={active}
 										keyNumber={keyNum}
-										recommended={isRecommended}
 										onPick={() => onOptionClick(q.id, o.label, !!q.multiSelect)}
 									/>
 								);
 							})}
-							<div className={`question-other-row${currentCustom ? " active" : ""}`}>
-								<span
-									className="question-key-badge"
-									title={otherKeyNum ? t("keyShortcutTip", { key: otherKeyNum }) : undefined}
-								>
-									{otherKeyNum ?? "✎"}
-								</span>
-								<input
-									ref={otherInputRef}
-									className="question-custom question-other-input"
-									placeholder={effectiveOptions.length > 0 ? t("modelQuestionOther") : t("modelQuestionCustom")}
-									value={customs[q.id] ?? ""}
-									onChange={(e) => setCustoms((prev) => ({ ...prev, [q.id]: e.target.value }))}
-									onCompositionEnd={imeGuard.onCompositionEnd}
-									onKeyDown={(e) => {
-										if (imeGuard.isImeKey(e.nativeEvent)) return;
-										if (e.key === "Enter") {
-											e.preventDefault();
-											if (answered(q.id)) onNext();
-										}
-									}}
-								/>
-								<div className="question-other-actions">
-									<button type="button" className="question-skip" onClick={onSkip}>
-										{t("skip")}
-									</button>
-									<button type="button" className="dialog-submit" disabled={!answered(q.id)} onClick={onNext}>
-										<span>{currentStep === total - 1 ? t("modelQuestionSubmitShort") : t("next")}</span>
-										<FiCornerDownLeft className="question-submit-enter" aria-hidden="true" />
-									</button>
-								</div>
-							</div>
 						</div>
-						{previews.length > 0 && (
-							<div className="question-preview">
-								<div className="question-preview-label">{t("optionPreview")}</div>
-								{previews.map((p, i) => (
-									<div className="question-preview-body" key={i}>
-										<Markdown text={p} rawHtml />
-									</div>
-								))}
-							</div>
-						)}
 					</div>
 					<div className="dialog-nav question-sub-bar">
 						<button
 							type="button"
 							className={`dialog-dismiss-inline${hasRejectNote ? " reject-note" : ""}`}
-							onClick={() => cancel(hasRejectNote ? rejectReason : undefined)}
+							onClick={() => {
+								const reason = hasRejectNote ? rejectReason : undefined;
+								if (composerText.trim()) consumeComposerForQuestion();
+								cancel(reason);
+							}}
 							title={hasRejectNote ? t("modelQuestionRejectWithNoteTip") : t("cancel")}
 						>
 							{hasRejectNote ? t("modelQuestionRejectWithNote") : t("cancel")}
@@ -549,6 +496,15 @@ export function QuestionDialog({
 								<span className="question-auto-submit-hint">{t("questionPickSubmits")}</span>
 							)}
 						</label>
+						<div className="question-other-actions">
+							<button type="button" className="question-skip" onClick={onSkip}>
+								{t("skip")}
+							</button>
+							<button type="button" className="dialog-submit" disabled={!answered(q.id)} onClick={onNext}>
+								<span>{currentStep === total - 1 ? t("modelQuestionSubmitShort") : t("next")}</span>
+								<FiCornerDownLeft className="question-submit-enter" aria-hidden="true" />
+							</button>
+						</div>
 					</div>
 				</>
 			)}
@@ -558,25 +514,20 @@ export function QuestionDialog({
 
 function QuestionOption({
 	label,
-	description,
 	multiSelect,
 	active,
 	keyNumber,
-	recommended,
 	onPick,
 }: {
 	label: string;
-	description?: string;
 	multiSelect: boolean;
 	active: boolean;
 	keyNumber?: number;
-	recommended?: boolean;
 	onPick: () => void;
 }) {
-	const rowRef = useRef<HTMLButtonElement>(null);
 	const t = useT();
 	return (
-		<button type="button" ref={rowRef} className={`set-row question-option${active ? " active" : ""}`} onClick={onPick}>
+		<button type="button" className={`set-row question-option${active ? " active" : ""}`} onClick={onPick}>
 			{keyNumber !== undefined && (
 				<span className="question-key-badge" title={t("keyShortcutTip", { key: keyNumber })}>
 					{keyNumber}
@@ -585,18 +536,7 @@ function QuestionOption({
 			<div className="question-option-body">
 				<div className="set-row-name">
 					<Markdown text={label} rawHtml />
-					{recommended && <span className="question-recommended-badge">{t("recommended")}</span>}
 				</div>
-				{description && (
-					<>
-						<div className="set-row-desc">
-							<Markdown text={description} rawHtml />
-						</div>
-						<HoverDetail anchorRef={rowRef} enabled={hoverCapable()} className="question-desc-tip">
-							<Markdown text={description} rawHtml />
-						</HoverDetail>
-					</>
-				)}
 			</div>
 			{multiSelect && (
 				<span className={`question-select-mark${active ? " active" : ""}`} aria-hidden="true">

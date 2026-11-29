@@ -367,14 +367,10 @@ describe("工具 schema 脱水（只留字段名与类型，说明归唯一归�
 		}
 	});
 
-	it("ask_user_question 的导出 schema 不含弹窗专属字段", () => {
+	it("ask_user_question 的导出 schema 仅含最简做题字段", () => {
 		const schema = (tools.ask_user_question.parameters as any).properties.questions;
-		expect(Object.keys(schema.items.properties)).toEqual(["id", "question", "detail", "options", "multiSelect"]);
-		expect(Object.keys(schema.items.properties.options.items.properties)).toEqual([
-			"label",
-			"description",
-			"recommended",
-		]);
+		expect(Object.keys(schema.items.properties)).toEqual(["id", "question", "options", "multiSelect"]);
+		expect(Object.keys(schema.items.properties.options.items.properties)).toEqual(["label"]);
 	});
 
 	it("read 的 file_path 别名仍在 prepareArguments 里静默兼容", () => {

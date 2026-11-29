@@ -1286,6 +1286,29 @@ function effectivePort(opts) {
 	return String(opts.port ?? process.env.PI_WEB_PORT ?? "8787");
 }
 
+function readInstalledServiceEnv(opts) {
+	if (!isWin) return {};
+	try {
+		const ps1 = winPs1Path(serviceName(opts));
+		if (!existsSync(ps1)) return {};
+		const text = readFileSync(ps1, "utf8");
+		const portMatch = text.match(/^\$env:PI_WEB_PORT\s*=\s*['"](\d{1,5})['"]/m);
+		const hostMatch = text.match(/^\$env:PI_WEB_HOST\s*=\s*['"]([^'"]+)['"]/m);
+		return {
+			...(portMatch ? { port: portMatch[1] } : {}),
+			...(hostMatch ? { host: hostMatch[1] } : {}),
+		};
+	} catch {
+		return {};
+	}
+}
+
+function resolvedServicePort(opts) {
+	if (opts.port !== undefined) return String(opts.port);
+	if (process.env.PI_WEB_PORT) return String(process.env.PI_WEB_PORT);
+	return readInstalledServiceEnv(opts).port ?? "8787";
+}
+
 function serviceName(opts) {
 	const name = opts.name ?? "pi-web-ui";
 	if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(name))
@@ -1567,7 +1590,7 @@ function uninstallWindows(opts) {
 
 function controlPath(opts) {
 	const dir = resolveDefaultDataDir({ explicit: opts.dataDir });
-	return isWin ? `\\\\.\\pipe\\pi-web-ui-${effectivePort(opts)}` : join(dir, "pi-web-ui.sock");
+	return isWin ? `\\\\.\\pipe\\pi-web-ui-${resolvedServicePort(opts)}` : join(dir, "pi-web-ui.sock");
 }
 
 function controlCommand(opts, cmd) {
@@ -1676,7 +1699,10 @@ async function printRunningServiceAccess(opts, host, fallbackToken = "") {
 		await new Promise((r) => setTimeout(r, 200));
 	}
 	const token = (st && typeof st.authToken === "string" ? st.authToken : fallbackToken).trim();
-	printServiceUrls(effectivePort(opts), host, token);
+	const installedEnv = readInstalledServiceEnv(opts);
+	const effectiveHost = host ?? installedEnv.host;
+	const port = st && st.ok && st.port ? String(st.port) : resolvedServicePort(opts);
+	printServiceUrls(port, effectiveHost, token);
 }
 
 async function printLiveStatus(opts) {
@@ -1691,8 +1717,10 @@ async function printLiveStatus(opts) {
 	}
 	console.log(ZH ? "   --- 实时状态 (control socket) ---" : "   --- live status (control socket) ---");
 	if (st.authToken) {
-		const host = process.env.PI_WEB_HOST || "";
-		printServiceUrls(effectivePort(opts), host, st.authToken);
+		const installedEnv = readInstalledServiceEnv(opts);
+		const host = process.env.PI_WEB_HOST || installedEnv.host || "";
+		const port = st.port ? String(st.port) : resolvedServicePort(opts);
+		printServiceUrls(port, host, st.authToken);
 	}
 	console.log(ZH ? `   版本 : ${st.version} · PID ${st.pid}` : `   Version   : ${st.version} · PID ${st.pid}`);
 	console.log(ZH ? `   目录 : ${st.cwd}` : `   Directory : ${st.cwd}`);
@@ -1947,7 +1975,7 @@ function controlService(action, opts) {
 		}
 
 		if (action === "stop") {
-			const stopPort = Number(opts.port ?? process.env.PI_WEB_PORT ?? 8787);
+			const stopPort = Number(resolvedServicePort(opts));
 			if (legacy) {
 				run("schtasks", ["/End", "/TN", name], {
 					ignoreError: true,

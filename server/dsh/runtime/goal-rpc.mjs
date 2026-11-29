@@ -337,6 +337,7 @@ class DshGoalJsonRpcServer extends HarnessSdkJsonRpcServer {
 	}
 
 	pendingPresets = new Map();
+	pendingCwds = new Map();
 	minimalAgents = new Set();
 	inventorySessionId = process.env.PI_WEB_DSH_INVENTORY_SESSION_ID || "pi-webui-inventory";
 
@@ -595,6 +596,8 @@ class DshGoalJsonRpcServer extends HarnessSdkJsonRpcServer {
 	async createSession(sessionId, preset) {
 		const requested = preset ?? this.pendingPresets.get(sessionId);
 		this.pendingPresets.delete(sessionId);
+		const sessionCwd = this.pendingCwds.get(sessionId) || this.cwd;
+		this.pendingCwds.delete(sessionId);
 		const resolved = await this.resolvePresetId(requested);
 		const agentOptions = {
 			provider: this.provider,
@@ -607,7 +610,7 @@ class DshGoalJsonRpcServer extends HarnessSdkJsonRpcServer {
 		try {
 			handle = await this.ctx.agents.create({
 				sessionId,
-				meta: { cwd: this.cwd, ...(resolved ? { agentPreset: resolved } : {}) },
+				meta: { cwd: sessionCwd, ...(resolved ? { agentPreset: resolved } : {}) },
 				agentOptions,
 				setup,
 			});
@@ -703,6 +706,37 @@ class DshGoalJsonRpcServer extends HarnessSdkJsonRpcServer {
 		this.assertLiveAgent(rec, sessionId);
 		rec.handle.agent.cancel({ kind: "user" }, { keepInbox: params?.keepInbox !== false });
 		return { ok: true };
+	}
+
+	async setWorkingDirectory(params) {
+		const sessionId = params?.sessionId;
+		const path = params?.path;
+		const hasPendingCwd =
+			typeof sessionId === "string" && sessionId.length > 0 && typeof path === "string" && path.length > 0;
+		if (hasPendingCwd) this.pendingCwds.set(sessionId, path);
+		try {
+			return await super.setWorkingDirectory(params);
+		} finally {
+			if (hasPendingCwd) this.pendingCwds.delete(sessionId);
+		}
+	}
+
+	async resume(params) {
+		const sessionId = params?.sessionId;
+		if (typeof sessionId === "string" && sessionId.length > 0) {
+			const existing = this.sessions.get(sessionId);
+			if (existing) {
+				this.assertLiveAgent(existing, sessionId);
+				return {};
+			}
+			const pending = this.sessionCreations.get(sessionId);
+			if (pending) {
+				const rec = await pending;
+				this.assertLiveAgent(rec, sessionId);
+				return {};
+			}
+		}
+		return super.resume(params);
 	}
 
 	async sessionRelease(params) {

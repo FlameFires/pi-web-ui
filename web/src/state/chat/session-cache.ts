@@ -1,12 +1,10 @@
 import { withToken } from "../../auth-token";
 import { appWsUrl } from "../../base-url";
-import type { SessionSummary } from "../../types";
+import { normalizeSessionPathKey } from "../../path-key";
+import type { ConversationSummary, ElsewhereRunning, SessionSummary } from "../../types";
 import { readLastCwd } from "./client-id";
 
-export const normalizeSessionPathKey = (p?: string | null): string => {
-	if (!p) return "";
-	return p.trim().replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
-};
+export { normalizeSessionPathKey };
 
 const RECENT_SESSIONS_PREFIX = "pi-web-recent-sessions:";
 
@@ -19,15 +17,26 @@ export function sessionsStorageKey(cwd?: string | null, engine?: string): string
 export function readCachedSessions(cwd?: string | null, engine?: string): SessionSummary[] {
 	try {
 		const targetCwd = cwd ?? readLastCwd();
-		const primaryKey = sessionsStorageKey(targetCwd, engine);
-		const raw = localStorage.getItem(primaryKey);
-		if (raw) {
-			const parsed = JSON.parse(raw);
-			if (Array.isArray(parsed)) return parsed;
+		if (engine) {
+			const primaryKey = sessionsStorageKey(targetCwd, engine);
+			const raw = localStorage.getItem(primaryKey);
+			if (raw) {
+				const parsed = JSON.parse(raw);
+				if (Array.isArray(parsed)) return parsed;
+			}
+		} else {
+			// 未指定 engine 时优先读取服务端统一写入的 "all" 缓存，避免被旧 ":pi" 缓存遮蔽
+			for (const preferredEng of ["all", "pi"]) {
+				const raw = localStorage.getItem(sessionsStorageKey(targetCwd, preferredEng));
+				if (raw) {
+					const parsed = JSON.parse(raw);
+					if (Array.isArray(parsed) && (preferredEng !== "all" || parsed.length > 0)) return parsed;
+				}
+			}
 		}
 
 		if (targetCwd) {
-			for (const fallbackEng of ["pi", "default"]) {
+			for (const fallbackEng of ["all", "pi", "default"]) {
 				if (fallbackEng === (engine ?? "pi")) continue;
 				const fbKey = sessionsStorageKey(targetCwd, fallbackEng);
 				const fbRaw = localStorage.getItem(fbKey);
@@ -123,6 +132,11 @@ export function writeCachedSessions(cwd: string | undefined | null, sessions: Se
 		const valid = safeCwd ? sessions.filter((s) => isSessionMatchingProject(s, safeCwd)) : sessions;
 		const key = sessionsStorageKey(safeCwd, engine);
 		localStorage.setItem(key, JSON.stringify(valid.slice(0, 50)));
+		if (engine === "all") {
+			for (const legacyEng of ["pi", "default"]) {
+				localStorage.removeItem(sessionsStorageKey(safeCwd, legacyEng));
+			}
+		}
 	} catch {}
 }
 
@@ -166,6 +180,42 @@ export function clearCachedSessionsForProject(cwd: string): void {
 				localStorage.removeItem(k);
 			}
 		}
+	} catch {}
+}
+
+const RECENT_CONVERSATIONS_KEY = "pi-web-recent-conversations:v1";
+
+export interface CachedConversationsSnapshot {
+	conversations: ConversationSummary[];
+	elsewhere: ElsewhereRunning[];
+	activeConversationId: string;
+}
+
+export function readCachedConversations(): CachedConversationsSnapshot {
+	try {
+		const raw = localStorage.getItem(RECENT_CONVERSATIONS_KEY);
+		if (!raw) return { conversations: [], elsewhere: [], activeConversationId: "" };
+		const parsed = JSON.parse(raw) as Partial<CachedConversationsSnapshot>;
+		return {
+			conversations: Array.isArray(parsed.conversations) ? parsed.conversations : [],
+			elsewhere: Array.isArray(parsed.elsewhere) ? parsed.elsewhere : [],
+			activeConversationId: typeof parsed.activeConversationId === "string" ? parsed.activeConversationId : "",
+		};
+	} catch {
+		return { conversations: [], elsewhere: [], activeConversationId: "" };
+	}
+}
+
+export function writeCachedConversations(snapshot: CachedConversationsSnapshot): void {
+	try {
+		localStorage.setItem(
+			RECENT_CONVERSATIONS_KEY,
+			JSON.stringify({
+				conversations: snapshot.conversations.slice(0, 100),
+				elsewhere: snapshot.elsewhere.slice(0, 50),
+				activeConversationId: snapshot.activeConversationId,
+			}),
+		);
 	} catch {}
 }
 

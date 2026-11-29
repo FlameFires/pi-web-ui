@@ -33,7 +33,25 @@ export function buildClientFrames(opts: {
 		const pinned = { isPinned: (owner: string, file: string) => stateStore.isSessionPinned(owner, file) };
 		// 条数是前端 `list_sessions.limit` 按项目设的（`setSessionListLimit`）：帧出口只按它截断，`hasMore` 跟着算。
 		const limit = sessionListLimitOf(runtime.sessionLimits, targetCwd);
-		await refreshSessions({ root, cwd: targetCwd, transport, state: runtime.historyState(), limit, ...pinned });
+		const result = await refreshSessions({
+			root,
+			cwd: targetCwd,
+			transport,
+			state: runtime.historyState(),
+			limit,
+			...pinned,
+		});
+		const scanState = runtime.historyState();
+		for (const [file, state] of result.states) scanState.set(file, state);
+		if (
+			!transport.isClosed() &&
+			runtime.noteSentHistoryFiles(
+				targetCwd,
+				result.entries.map((entry) => entry.sessionFile),
+			)
+		) {
+			runtime.pushConversations();
+		}
 	};
 	const frames: ClientFrames = {
 		pushSettings: () => settingsFramePush?.(),

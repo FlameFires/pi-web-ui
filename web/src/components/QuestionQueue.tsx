@@ -43,7 +43,7 @@ export function QuestionQueue({ questions, activeConversationId, currentCwd, mod
 				<>
 					{projectOf(q) && <span className="question-conv-title">{projectOf(q)}</span>}
 					{q.conversationTitle && <strong>{q.conversationTitle} · </strong>}
-					{q.questions[0]?.header || q.questions[0]?.question || t("modelQuestion")}
+					{q.questions[0]?.question || t("modelQuestion")}
 				</>
 			)}
 			createdAt={(q) => q.createdAt}

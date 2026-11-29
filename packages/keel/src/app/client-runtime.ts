@@ -316,7 +316,8 @@ export class ClientRuntime {
 				this.publisher.switchConversation(id);
 				this.options.onConversationChanged?.();
 			},
-			noteSessionFile: (file) => this.noteSessionFile(file),
+			noteSessionFile: (file, cwd) => this.noteSessionFile(file, cwd),
+			hasSentHistoryRow: (file) => this.historyRoots.hasSentHistoryFile(file),
 			...(this.options.retainEvidence ? { retainEvidence: (conv) => this.options.retainEvidence?.(conv) ?? {} } : {}),
 			turnInFlight: (conversationId) => this.turnInFlight.has(conversationId),
 			...(this.options.nativeCliState
@@ -367,19 +368,17 @@ export class ClientRuntime {
 		};
 	}
 
-	/** 会话文件落在哪个目录，只有真正开过会话才知道（不猜 SDK 的目录布局）。 */
-	noteSessionFile(file: string | undefined): void {
-		this.historyRoots.noteSessionFile(file);
-	}
+	noteSessionFile = (file: string | undefined, cwd?: string): void => this.historyRoots.noteSessionFile(file, cwd);
+	noteSentHistoryFiles = (cwd: string, files: readonly string[]): boolean => {
+		const openFiles = this.registry.list().map((c) => c.meta.sessionFile);
+		return this.historyRoots.noteSentHistoryFiles(cwd, files, openFiles);
+	};
 	/** 历史列表重扫：CLI 转录这种「不是本运行时开出来的会话」也得进列表。 */
 	refreshSessions(): void {
 		if (!this.disposed) void this.frames?.refreshSessions();
 	}
 
-	/**
-	 * 一条对话的 CLI 投影（运行列表帧用）：登记在 CLI 账上且有宿主端口才给。
-	 * 两件事分别由域（归属 / 配置 / 标题）与端口（状态）回答，这里只把两边合起来。
-	 */
+	/** 一条对话的 CLI 投影（运行列表帧用）：登记在 CLI 账上且有宿主端口才给。 */
 	nativeCliOf(conversationId: ConversationId): NativeCliConversation | undefined {
 		const state = this.options.nativeCliState;
 		const port = this.options.nativeCli?.();
@@ -540,6 +539,7 @@ export class ClientRuntime {
 		// 从「受理」到「会话真的开起来」之间有一整段 await（ensure）：老 `conv.promptInFlight` 就是这一段。
 		this.turnInFlight.add(conv.id);
 		applyPromptAutoTitle(conv, text);
+		this.pushConversations();
 		try {
 			const sessions = this.options.sessions;
 			if (!sessions) throw new Error("core: session registry is not wired");

@@ -42,6 +42,64 @@ export function desktopDirWire(homeWire: string): string {
 	return "";
 }
 
+export class DirectoryCreateError extends Error {
+	constructor(
+		readonly status: number,
+		message: string,
+	) {
+		super(message);
+		this.name = "DirectoryCreateError";
+	}
+}
+
+export async function createDirectoryStrict(
+	input: string,
+	cwd: string,
+	lang: ServerLang = "zh",
+): Promise<{ path: string; name: string }> {
+	const trimmed = input.trim();
+	if (!trimmed) {
+		throw new DirectoryCreateError(400, pick(lang, "路径为空", "Empty path", "files.path.empty"));
+	}
+	if (isRemoteWorkspaceUri(cwd) || isRemoteWorkspaceUri(trimmed)) {
+		const sshSvc = getGlobalRemoteSshService();
+		if (!sshSvc) {
+			throw new DirectoryCreateError(503, pick(lang, "远程 SSH 服务未初始化", "Remote SSH service not initialized"));
+		}
+		const uri = isRemoteWorkspaceUri(trimmed) ? trimmed : cwd;
+		const parsed = parseRemoteWorkspaceUri(uri);
+		if (!parsed) {
+			throw new DirectoryCreateError(400, pick(lang, "无效的远程工作区 URI", "Invalid remote workspace URI"));
+		}
+		const targetAbs = isRemoteWorkspaceUri(trimmed)
+			? parsed.remotePath
+			: trimmed.startsWith("/")
+				? posix.normalize(trimmed)
+				: posix.resolve(parsed.remotePath, trimmed);
+		await sshSvc.sftpMkdirRecursive(uri, targetAbs);
+		const name = targetAbs.split("/").filter(Boolean).pop() ?? targetAbs;
+		return { path: isRemoteWorkspaceUri(trimmed) ? uri : targetAbs, name };
+	}
+
+	const fs = await import("node:fs/promises");
+	const home = homedir();
+	let expanded = trimmed;
+	if (expanded === "~" || expanded === "~\\") {
+		expanded = home;
+	} else if (expanded.startsWith("~/") || expanded.startsWith("~\\")) {
+		expanded = home + sep + expanded.slice(2);
+	} else if (!isAbsolute(expanded)) {
+		expanded = resolve(cwd || home, expanded);
+	}
+	const abs = resolve(expanded);
+	if (existsSync(abs)) {
+		throw new DirectoryCreateError(409, pick(lang, `文件夹已存在：${abs}`, `Folder already exists: ${abs}`));
+	}
+	await fs.mkdir(abs, { recursive: true });
+	const name = abs.split(/[\\/]/).filter(Boolean).pop() ?? abs;
+	return { path: abs, name };
+}
+
 export function isAbsoluteWirePath(p: string): boolean {
 	if (p === MACHINE_ROOT || p.startsWith("/") || p.startsWith("\\\\")) return true;
 	return IS_WIN32 && /^[A-Za-z]:/.test(p);

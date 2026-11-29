@@ -86,6 +86,11 @@ export interface DriverModelInfo {
 	reasoning?: boolean;
 	vision?: boolean;
 	input?: readonly string[];
+	supportedThinkingLevels?: readonly string[];
+	defaultThinkingLevel?: string;
+	contextWindow?: number;
+	contextWindowSource?: "discovered" | "override" | "unknown";
+	discoverySource?: "discovered" | "override" | "cache" | "builtin";
 }
 
 export abstract class BaseAgentDriver {
@@ -117,7 +122,7 @@ export abstract class BaseAgentDriver {
 		return "";
 	}
 
-	async listModels?(): Promise<DriverModelInfo[]> {
+	async listModels?(_forceRefresh?: boolean): Promise<DriverModelInfo[]> {
 		return [];
 	}
 

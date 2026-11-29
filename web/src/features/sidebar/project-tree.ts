@@ -3,7 +3,7 @@ import { conversationOrder, conversationOrderScope } from "../../conversation-or
 import { nativeCliRowState } from "../../native-cli";
 import { SessionIdentityIndex, sessionLookupKeys } from "../../session-identity";
 import type { ConversationSummary, ElsewhereRunning, ProjectSummary, SessionSummary } from "../../types";
-import { isSessionMatchingProject, normalizeSessionPathKey, readCachedSessions } from "../../use-chat";
+import { isSessionMatchingProject, normalizeSessionPathKey } from "../../use-chat";
 import { SESSION_ROWS_DEFAULT } from "./model";
 
 export type RowConv = ConversationSummary & {
@@ -236,7 +236,9 @@ export function buildProjectTreeModel({
 	const convsByProject = new Map<string, RowConv[]>();
 	const parentIds = new Set<string>();
 	for (const group of groupConversations(runningAll, currentCwd, activeConversationId)) {
-		convsByProject.set(normalizeSessionPathKey(group.cwd), group.convs);
+		const key = normalizeSessionPathKey(group.cwd);
+		const prev = convsByProject.get(key);
+		convsByProject.set(key, prev ? [...prev, ...group.convs] : group.convs);
 	}
 	for (const c of runningAll) if (c.parentId) parentIds.add(c.parentId);
 	const claimed = new SessionIdentityIndex<true>();
@@ -249,10 +251,7 @@ export function buildProjectTreeModel({
 
 		const pStateSessions = projectSessions?.[pNorm];
 		const propSessionsMatch = Boolean(sessions && sessions.length > 0 && isSessionMatchingProject(sessions[0], p.path));
-		const pCached = readCachedSessions(p.path, "all");
-		const pRawSessions = propSessionsMatch
-			? sessions
-			: (pStateSessions ?? (pCached && pCached.length > 0 ? pCached : undefined) ?? (active ? sessions : []));
+		const pRawSessions = propSessionsMatch ? sessions : (pStateSessions ?? (active ? sessions : []));
 		const isLoadingSessions =
 			!active && pStateSessions === undefined && loadingProjects.has(pNorm) && pRawSessions.length === 0;
 

@@ -10,6 +10,28 @@
 
 ## [Unreleased]
 
+## [0.127.0] - 2026-11-29
+
+### Added
+
+- **跨引擎会话生命周期统一与模型自动发现（`cli-model-discovery`）**：统一各引擎的会话列表、搜索、过户与项目级清理逻辑；新增 `CliModelDiscoveryStore` 持久化模型能力发现与手动覆盖（思考强度、上下文窗口等），并在 `quota-watch` 插件中新增 Antigravity（`agy`）配额来源。
+- **问卷与主输入框桥接（`question-composer-bridge`）**：提问卡片复用底部 `ChatInput` 的文本与附件输入能力。
+
+### Changed
+
+- **设置弹窗拆分与前端架构守卫**：拆分 `SettingsModal` 各标签页为独立模块并引入 `frontend-arch-guard` 体积棘轮守卫；优化 `DirectoryBrowser` 新建目录流程（调用 `/api/fs/mkdir` 创建并高亮定位）；`plugins/mermaid` 升级至 `1.0.4`，`plugins/run-trace` 升级至 `0.1.8`。
+- **模型上下文窗口真实性校验**：`UniversalSession` 不再为未知模型伪造默认 200k 上下文窗口，未发现时显式标记为 `unknown`。
+
+### Fixed
+
+- **文件管理、macOS 软链路径校验与多引擎修复（#1036）**：修复 `AgyDriver` 制表符分隔的模型列表解析、macOS 软链路径归属判定、文件归档/管理边界以及 DSH 沙盒会话切换的校验顺序。
+
+<!-- auto-i18n:start -->
+### i18n
+
+- 前端删除 key（4）：`modelQuestionCustom`、`modelQuestionOther`、`optionPreview`、`toolFlowAllOff`
+<!-- auto-i18n:end -->
+
 ## [0.126.0] - 2026-11-28
 
 ### Added

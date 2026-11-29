@@ -71,14 +71,27 @@ export function BarCtxItem({
 			: null;
 	const usedFormatted = context?.tokens !== null && context?.tokens !== undefined ? formatTokens(context.tokens) : null;
 	const maxFormatted = effectiveMax > 0 ? formatTokens(effectiveMax) : null;
+	const ctxSource = context?.contextWindowSource;
 	const ctxText =
-		usedFormatted !== null && maxFormatted !== null && ctxPercent !== null ? `${usedFormatted} / ${maxFormatted}` : "—";
+		usedFormatted !== null && maxFormatted !== null && ctxPercent !== null
+			? `${usedFormatted} / ${maxFormatted}`
+			: usedFormatted !== null && effectiveMax <= 0
+				? `${usedFormatted} / ${t("unknown")}`
+				: "—";
 	const ctxRingClass = ctxPercent === null ? "" : ctxPercent >= 80 ? "warn" : ctxPercent >= 50 ? "mid" : "ok";
+	const sourceLabel =
+		ctxSource === "discovered"
+			? "CLI"
+			: ctxSource === "override"
+				? t("settings")
+				: ctxSource === "unknown"
+					? t("unknown")
+					: "";
 	const ctxTitle = hasCap
 		? `${t("contextUsage")}: ${formatTokens(context?.tokens ?? 0)} / ${formatTokens(cap)} (${t("softCapMarker")}, max ${formatTokens(context?.contextWindow ?? 0)})`
 		: cap !== null && cap > 0
 			? `${t("contextUsage")}: ${ctxText} · ${t("softCapMarker")}: ${formatTokens(cap)}`
-			: `${t("contextUsage")}: ${ctxText}`;
+			: `${t("contextUsage")}: ${ctxText}${sourceLabel ? ` (${sourceLabel})` : ""}`;
 	const strokeDashoffset =
 		ctxPercent !== null && ctxPercent > 0 ? +(31.42 * (1 - Math.min(ctxPercent, 100) / 100)).toFixed(2) : 31.42;
 

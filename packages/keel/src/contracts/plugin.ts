@@ -37,6 +37,11 @@ export interface PluginConversationSnapshot {
 	sessionDir?: string;
 	title: string;
 	model?: string;
+	/**
+	 * 执行这一轮的引擎（`pi` / `dsh` / `claude` / `codex` / `agy` / `durable`）。
+	 * 额度类插件靠它分清「谁在花订阅」：同一个 `claude-sonnet-4-6` 在 Antigravity 上花的是 agy 的额度。
+	 */
+	engine?: string;
 	at: number;
 	isStreaming: boolean;
 	messages: UiMessage[];

@@ -3,7 +3,6 @@ import type { ConversationSummary, ElsewhereRunning, ServerMessage, SessionSumma
 import type { ConversationKind } from "../../kernel/conversation/index.js";
 import type { NativeCliConversation } from "../../protocol.js";
 import { conversationRowKind } from "../../conversation-rows.js";
-import { DEFAULT_CONV_TITLE } from "../../agent-formatters.js";
 import type { TransportPort } from "../../contracts/ports.js";
 import { scanHistory, type HistoryEntry } from "./list.js";
 
@@ -141,10 +140,7 @@ function inRunningList(fact: ConversationFrameFact, state: ConversationFrameStat
 	if (fact.isEphemeral) return true;
 	if (fact.isStreaming || fact.completionPending || fact.hasQuestion) return true;
 	if (fact.kind === "subagent" || Boolean(fact.parentId)) return true;
-	if (fact.id !== activeId) return false;
-	if (fact.botId) return true;
-	if (fact.title !== DEFAULT_CONV_TITLE) return true;
-	return fact.messageCount > 0;
+	return fact.id === activeId;
 }
 
 /** 一条对话 → `ConversationSummary`：控件字段缺了就不写（协议里都是可选的），不编造。 */

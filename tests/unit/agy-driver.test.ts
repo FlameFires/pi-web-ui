@@ -81,9 +81,23 @@ if (process.argv.includes("models")) {
 			const driver = new AgyDriver(dir, { executablePath: script });
 			const models = await driver.listModels();
 			expect(models).toEqual([
-				{ id: "default", name: "Antigravity config default" },
-				{ id: "gemini-4-neon-high", name: "Gemini 4 Neon (High)" },
-				{ id: "gemini-4-hydrogen-low", name: "Gemini 4 Hydrogen (Low)" },
+				expect.objectContaining({ id: "default", name: "Antigravity config default" }),
+				expect.objectContaining({
+					id: "gemini-4-neon",
+					name: "Gemini 4 Neon",
+					reasoning: true,
+					supportedThinkingLevels: ["high"],
+					defaultThinkingLevel: "high",
+					thinkingVariants: { high: "gemini-4-neon-high" },
+				}),
+				expect.objectContaining({
+					id: "gemini-4-hydrogen",
+					name: "Gemini 4 Hydrogen",
+					reasoning: true,
+					supportedThinkingLevels: ["low"],
+					defaultThinkingLevel: "low",
+					thinkingVariants: { low: "gemini-4-hydrogen-low" },
+				}),
 			]);
 		} finally {
 			rmSync(dir, { recursive: true, force: true });

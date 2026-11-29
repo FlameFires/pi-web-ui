@@ -2,7 +2,6 @@ import { mergeEarlierPage } from "../../../history-window";
 import { reconcileOptimisticPromptEchoes, reconcileOptimisticQueue } from "../../../optimistic-queue";
 import { PROTOCOL_VERSION } from "../../../protocol-version";
 import type { UiState } from "../../../types";
-import { readCachedSessions } from "../session-cache";
 import type { Action, ChatState } from "../types";
 import { pruneLiveOutputs, pruneToolStatuses } from "./helpers";
 
@@ -63,10 +62,7 @@ export function reduceSnapshots(state: ChatState, action: Action): ChatState | u
 			const prevCwd = state.state?.cwd;
 			const prevConvId = state.state?.conversationId;
 			const nextCwd = action.state.cwd;
-			let nextSessions = state.sessions;
-			if (nextCwd && nextCwd !== prevCwd) {
-				nextSessions = readCachedSessions(nextCwd, "all");
-			}
+			const nextSessions = nextCwd && nextCwd !== prevCwd ? [] : state.sessions;
 			const normPath = (s?: string) => (s ?? "").trim().replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
 			let nextTransition = state.transition;
 			if (nextTransition) {

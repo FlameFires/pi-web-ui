@@ -32,13 +32,13 @@ export function useChat() {
 		liveOutputs: new Map(),
 		toolStatuses: new Map(),
 		notices: [],
-		sessions: readCachedSessions(),
+		sessions: [],
 		projectSessions: {},
 		projectSessionsHasMore: {},
 		conversations: [],
 		elsewhere: [],
 		activeConversationId: "",
-		projects: readCachedProjects(),
+		projects: [],
 		files: null,
 
 		fileChanged: null,
@@ -285,8 +285,8 @@ export function useChat() {
 		const onStorage = (e: StorageEvent) => {
 			const cwd = chat.state?.cwd;
 			if (!cwd || !e.key) return;
-			if (e.key === sessionsStorageKey(cwd, chat.engine)) {
-				dispatch({ type: "sync_cached_sessions", sessions: readCachedSessions(cwd, chat.engine) });
+			if (e.key === sessionsStorageKey(cwd, "all") || e.key === sessionsStorageKey(cwd, chat.engine)) {
+				dispatch({ type: "sync_cached_sessions", sessions: readCachedSessions(cwd, "all") });
 			}
 		};
 		window.addEventListener("storage", onStorage);

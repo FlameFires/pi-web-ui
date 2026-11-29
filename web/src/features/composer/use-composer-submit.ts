@@ -12,6 +12,7 @@ import {
 import { useT } from "../../i18n";
 import { recordModelUsage } from "../../model-usage";
 import { pushPromptHistory } from "../../prompt-history";
+import { hasActiveQuestionSubmit, submitActiveQuestionFromComposer } from "../../question-composer-bridge";
 import { expandTemplateCommand } from "../../template-commands";
 import type { GoalStatus } from "../../types";
 import type { ComposerAttachmentItem } from "./ComposerAttachmentChips";
@@ -156,6 +157,9 @@ export function useComposerSubmit({
 		const hasAttach = attachments.length > 0;
 		// 目标是一个字符串：目标态下光有附件不算内容（附件只能是目标的材料，不能代替目标）。
 		if (!trimmed && (goalMode || !hasAttach)) return;
+		if (!groupDevices && !goalMode && !queue && hasActiveQuestionSubmit()) {
+			if (submitActiveQuestionFromComposer()) return;
+		}
 		if (!connected) {
 			onNotice("error", t("netDisconnected"));
 			return;

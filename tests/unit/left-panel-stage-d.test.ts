@@ -24,6 +24,7 @@ let sent: unknown[] = [];
 let baseProps: Record<string, unknown> = {};
 
 function stubStorage() {
+	sessionStorage.clear();
 	const store = new Map<string, string>();
 	vi.stubGlobal("localStorage", {
 		getItem: (k: string) => store.get(k) ?? null,

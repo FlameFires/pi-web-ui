@@ -227,4 +227,25 @@ describe("DshClientSession 核心正确性测试 (Issue #741)", () => {
 		expect(convsFrames).toHaveLength(1);
 		expect(convsFrames[0].conversations).toEqual([]);
 	});
+
+	it("resumeFromDiskIfNeeded 遇到 SDK session is already open or opening 时视为已就绪并清掉 fromDisk", async () => {
+		const conv: any = {
+			id: "dsh-1",
+			sessionId: "web-e2d40e82-b39",
+			fromDisk: true,
+		};
+		const session = Object.assign(Object.create(DshClientSession.prototype), {
+			disposed: false,
+			convs: new Map([[conv.id, conv]]),
+		});
+		const runtime = {
+			_request: vi.fn().mockRejectedValue(new Error("SDK session is already open or opening: web-e2d40e82-b39")),
+		};
+
+		const ok = await (DshClientSession.prototype as any).resumeFromDiskIfNeeded.call(session, conv, runtime);
+
+		expect(ok).toBe(true);
+		expect(conv.fromDisk).toBe(false);
+		expect(runtime._request).toHaveBeenCalledWith("session/resume", { sessionId: "web-e2d40e82-b39" });
+	});
 });

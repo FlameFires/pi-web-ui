@@ -149,7 +149,7 @@ export const LeftPanel = memo(function LeftPanel({
 
 	const projectScrollRef = useRef<HTMLDivElement | null>(null);
 	const everExpandedRef = useRef<Set<string>>(new Set());
-	useScrollFlip(projectScrollRef);
+	useScrollFlip(projectScrollRef, ready);
 
 	const {
 		effectiveProjects,

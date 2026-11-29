@@ -189,6 +189,10 @@ export function assembleClient(ctx: ClientAssemblyContext): {
 				subagents?.settle(conversationId, outcome === "done" ? "done" : outcome === "aborted" ? "stopped" : "failed");
 				goalPort?.onTurnSettled?.(conversationId, outcome);
 				runtime.pushConversations();
+				const settledCwd = runtime.registry.get(conversationId)?.meta.cwd;
+				const frames = runtime.optionalFrames();
+				if (settledCwd && frames?.refreshSessionsFor) void frames.refreshSessionsFor(settledCwd);
+				else runtime.refreshSessions();
 				ctx.notifyExternalRunning(runtime.clientId);
 				if ((ctx.sockets.get(runtime.clientId)?.size ?? 0) === 0) {
 					ctx.onTurnSettledOffline?.(runtime.clientId, runtime);

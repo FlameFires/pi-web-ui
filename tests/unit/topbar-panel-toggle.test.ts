@@ -405,21 +405,39 @@ describe("项目选择器宿主（ProjectPickerHost）", () => {
 		expect(document.querySelector(".project-picker")).toBeNull();
 	});
 
-	it("选当前目录发 set_cwd，＋新建项目发 make_dir(setAsCwd)", () => {
+	it("选当前目录发 set_cwd，＋新建文件夹调 /api/fs/mkdir 并补全刷新", async () => {
 		const { sent } = mountHost();
 		expect(document.querySelector(".project-picker")).toBeTruthy();
 		act(() => document.querySelector<HTMLButtonElement>(".cwd-toolbar .tool-pick")!.click());
 		expect(sent.filter((m) => m.type === "set_cwd")).toEqual([{ type: "set_cwd", path: "/test" }]);
 
-		act(() => document.querySelector<HTMLButtonElement>(".cwd-toolbar .tool-new")!.click());
-		const nameInput = document.querySelector<HTMLInputElement>(".cwd-newrow input")!;
-		act(() => setInput(nameInput, "my-project"));
-		act(() => document.querySelector<HTMLButtonElement>(".cwd-newrow button.primary")!.click());
-		expect(sent.find((m) => m.type === "make_dir")).toEqual({
-			type: "make_dir",
-			path: "/test/my-project",
-			setAsCwd: true,
-		});
+		const fetchMock = vi.fn(
+			async () =>
+				new Response(JSON.stringify({ ok: true, path: "/test/my-project", name: "my-project" }), {
+					status: 200,
+					headers: { "Content-Type": "application/json" },
+				}),
+		);
+		vi.stubGlobal("fetch", fetchMock);
+		try {
+			act(() => document.querySelector<HTMLButtonElement>(".cwd-toolbar .tool-new")!.click());
+			const nameInput = document.querySelector<HTMLInputElement>(".cwd-newrow input")!;
+			act(() => setInput(nameInput, "my-project"));
+			await act(async () => {
+				document.querySelector<HTMLButtonElement>(".cwd-newrow button.primary")!.click();
+				await Promise.resolve();
+			});
+			expect(fetchMock).toHaveBeenCalledWith(
+				expect.stringContaining("/api/fs/mkdir"),
+				expect.objectContaining({
+					method: "POST",
+					body: expect.stringContaining("/test/my-project"),
+				}),
+			);
+			expect(sent).toContainEqual({ type: "complete_path", path: "/test/" });
+		} finally {
+			vi.unstubAllGlobals();
+		}
 	});
 
 	it("点遮罩回调 onClose", () => {

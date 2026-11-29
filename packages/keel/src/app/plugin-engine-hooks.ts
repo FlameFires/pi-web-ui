@@ -67,6 +67,8 @@ export function snapshotForConversation(runtime: ClientRuntime, conv: Conversati
 		...(sessionDir ? { sessionDir } : {}),
 		title: conv.meta.title,
 		...(modelId ? { model: modelId } : {}),
+		// 这里只有 pi 引擎的会话；原生 CLI 会话走自己的快照（universal / dsh）
+		engine: "pi",
 		at: conv.meta.lastActiveAt,
 		isStreaming: session?.isStreaming ?? conv.phase === "running",
 		messages: projectSessionMessages(session),

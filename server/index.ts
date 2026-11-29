@@ -32,6 +32,7 @@ import { startBotMemoryMaintenance } from "./device-center/bot-memory-scheduler.
 import { ALL_AGENT_TOOL_ENTRIES, effectiveDisabledAgentTools, isToolSupportedOnPlatform } from "./tool-manager.js";
 import "./patch-remote-catalog.js";
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { createDirectoryStrict, DirectoryCreateError } from "./files-service.js";
 import { registerPromptTemplateRoutes } from "./prompt-templates.js";
 import { registerGlobalPromptRoutes } from "./global-prompt-files.js";
 import { createQuickAskRuntime, registerQuickAskRoutes } from "./quick-ask.js";
@@ -1253,6 +1254,20 @@ app.delete("/api/locales/:code", (req, res) => {
 	}
 	unloadServerStrings(code);
 	res.json({ ok: true });
+});
+app.post("/api/fs/mkdir", async (req, res) => {
+	const body = req.body && typeof req.body === "object" ? (req.body as Record<string, unknown>) : {};
+	const targetPath = typeof body.path === "string" ? body.path : "";
+	const cwd = typeof body.cwd === "string" ? body.cwd : process.cwd();
+	const lang = typeof body.lang === "string" && /^en/i.test(body.lang) ? "en" : "zh";
+	try {
+		const result = await createDirectoryStrict(targetPath, cwd, lang);
+		res.json({ ok: true, ...result });
+	} catch (err) {
+		const status = err instanceof DirectoryCreateError ? err.status : 400;
+		const message = err instanceof Error ? err.message : String(err);
+		res.status(status).json({ error: message });
+	}
 });
 app.get("/themes/bases/:name.css", (req, res) => {
 	if (!/^[A-Za-z0-9_-]+$/.test(req.params.name)) {

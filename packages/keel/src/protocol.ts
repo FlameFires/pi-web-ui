@@ -1032,9 +1032,11 @@ export interface UiState {
 			percent: number | null;
 			estimated?: boolean;
 			softCap?: number | null;
+			contextWindowSource?: "discovered" | "override" | "unknown";
 			categories?: ContextCategoryUsage[];
 		};
 	};
+	modelDiscovery?: { status: "ok" | "stale" | "error" | "empty"; updatedAt?: number; error?: string };
 }
 
 export interface CommandDef {
@@ -1541,7 +1543,7 @@ export type ClientMessage =
 	| { type: "file_copy"; src: string; destDir: string; move?: boolean }
 	| { type: "file_reveal"; path: string }
 	| { type: "file_open_default"; path: string }
-	| { type: "list_models" }
+	| { type: "list_models"; refresh?: boolean }
 	| { type: "set_model"; modelId: string }
 	| { type: "set_default_model"; modelId: string }
 	| { type: "clear_default_model" }
@@ -2139,23 +2141,13 @@ export interface ProjectSummary {
 
 export interface UiQuestionOption {
 	label: string;
-	description?: string;
-	preview?: string;
-	recommended?: boolean;
 }
 
 export interface UiQuestion {
 	id: string;
 	question: string;
-	detail?: string;
-	header?: string;
 	options?: UiQuestionOption[];
 	multiSelect?: boolean;
-	dependsOn?: {
-		questionId: string;
-		value?: string | string[];
-	};
-	optionsMap?: Record<string, UiQuestionOption[]>;
 }
 
 export interface DeviceTaskInteractionBinding {
@@ -2432,6 +2424,12 @@ export interface ModelInfo {
 	reasoning: boolean;
 	vision: boolean;
 	enabled?: boolean;
+	input?: string[];
+	supportedThinkingLevels?: string[];
+	defaultThinkingLevel?: string;
+	contextWindow?: number;
+	contextWindowSource?: "discovered" | "override" | "unknown";
+	discoverySource?: "discovered" | "override" | "cache" | "builtin";
 }
 
 export interface GoalRoleRef {

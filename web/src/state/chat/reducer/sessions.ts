@@ -4,6 +4,7 @@ import {
 	clearCachedSession,
 	clearCachedSessionsForProject,
 	normalizeSessionPathKey,
+	writeCachedConversations,
 	writeCachedSessions,
 } from "../session-cache";
 import type { Action, ChatState } from "../types";
@@ -89,6 +90,11 @@ export function reduceSessions(state: ChatState, action: Action): ChatState | un
 			};
 		}
 		case "conversations":
+			writeCachedConversations({
+				conversations: action.conversations,
+				elsewhere: action.elsewhere ?? [],
+				activeConversationId: action.activeId,
+			});
 			return {
 				...state,
 				conversations: action.conversations,

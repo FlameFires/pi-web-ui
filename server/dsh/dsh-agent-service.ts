@@ -784,19 +784,30 @@ export class DshClientSession {
 		return entry;
 	}
 
+	private async resumeFromDiskIfNeeded(conv: DshConversation, runtime: DshRuntime): Promise<boolean> {
+		if (!conv.fromDisk) return true;
+		const sessionId = conv.sessionId;
+		try {
+			await (runtime as unknown as { _request(method: string, params: unknown): Promise<unknown> })._request(
+				"session/resume",
+				{ sessionId },
+			);
+		} catch (err) {
+			const msg = err instanceof Error ? err.message : String(err);
+			if (!msg.includes("SDK session is already open or opening")) throw err;
+		}
+		if (conv.sessionId !== sessionId || this.convs.get(conv.id) !== conv || this.disposed) return false;
+		conv.fromDisk = false;
+		return true;
+	}
+
 	private async ensureConversationWorkspace(
 		conv: DshConversation,
 		entry = this.runtimeForConversation(conv),
 	): Promise<void> {
 		assertEngineWorkspaceSupported(this.sandboxes, conv.cwd, "dsh");
 		await this.startWithRetry(entry);
-		if (conv.fromDisk) {
-			await (entry.runtime as unknown as { _request(method: string, params: unknown): Promise<unknown> })._request(
-				"session/resume",
-				{ sessionId: conv.sessionId },
-			);
-			conv.fromDisk = false;
-		}
+		if (!(await this.resumeFromDiskIfNeeded(conv, entry.runtime)) || entry.stopping) return;
 		const cwd = await entry.runtime.setWorkingDirectory(conv.sessionId, conv.cwd);
 		if (normalizePathKey(cwd) !== normalizePathKey(conv.cwd)) {
 			throw new Error(`DSH working directory mismatch: expected ${conv.cwd}, got ${cwd}`);
@@ -2494,20 +2505,20 @@ export class DshClientSession {
 	}
 
 	async switchConversation(id: string): Promise<void> {
-		const targetCwd = this.convs.get(id)?.cwd ?? this.cwd;
+		const target = this.convs.get(id);
+		const targetCwd = target?.cwd ?? this.cwd;
 		assertEngineWorkspaceSupported(this.sandboxes, targetCwd, "dsh");
 		if (this.switchingWorkspace) return;
-		if (!this.convs.has(id)) {
+		if (!target) {
 			this.flushSnapshot(true);
 			return;
 		}
 		let switchedTarget: DshConversation | null = null;
+		if (normalizePathKey(target.cwd) !== normalizePathKey(this.cwd)) {
+			await this.setCwd(target.cwd);
+			if (normalizePathKey(this.cwd) !== normalizePathKey(target.cwd)) return;
+		}
 		if (id !== this.activeId) {
-			const target = this.convs.get(id)!;
-			if (target.cwd !== this.cwd) {
-				await this.setCwd(target.cwd);
-				if (this.cwd !== target.cwd) return;
-			}
 			const prev = this.conv;
 			prev.listed = this.shouldRetainDshConversation(prev);
 			this.activateConversation(target);
@@ -2534,6 +2545,14 @@ export class DshClientSession {
 		const entry = this.runtimeEntries.get(conv.runtimeKey);
 		if (entry) {
 			entry.conversationIds.delete(id);
+			const stillUsed = [...this.convs.values()].some(
+				(c) => c.sessionId === conv.sessionId && c.runtimeKey === conv.runtimeKey,
+			);
+			if (!stillUsed) {
+				void (entry.runtime as unknown as { releaseSession?: (sessionId: string) => Promise<unknown> })
+					.releaseSession?.(conv.sessionId)
+					?.catch(() => {});
+			}
 			void this.releaseRuntimeEntry(entry);
 		}
 	}
@@ -2614,23 +2633,10 @@ export class DshClientSession {
 		if (conv.fromDisk) {
 			const entry = this.runtimeForConversation(conv);
 			const runtime = entry.runtime;
-			const sessionId = conv.sessionId;
 			await this.startWithRetry(entry);
 			const generation = entry.generation;
-			if (conv.sessionId !== sessionId || this.convs.get(conv.id) !== conv || this.disposed || entry.stopping) return;
-			await (runtime as unknown as { _request(method: string, params: unknown): Promise<unknown> })._request(
-				"session/resume",
-				{ sessionId },
-			);
-			if (
-				conv.sessionId !== sessionId ||
-				this.convs.get(conv.id) !== conv ||
-				this.disposed ||
-				entry.stopping ||
-				generation !== entry.generation
-			)
+			if (!(await this.resumeFromDiskIfNeeded(conv, runtime)) || entry.stopping || generation !== entry.generation)
 				return;
-			conv.fromDisk = false;
 		}
 		if (DshClientSession.isDefaultTitle(conv.title) && text.trim()) {
 			const trimmed = text.trim().replace(/\s+/g, " ");
@@ -3567,11 +3573,20 @@ export class DshClientSession {
 	}
 
 	async switchSession(path: string, wantSessionId?: string): Promise<void> {
-		assertEngineWorkspaceSupported(this.sandboxes, this.cwd, "dsh");
+		const resolvedPath = path.trim() ? resolve(path.trim()) : "";
+		const explicitSid = wantSessionId?.trim() ?? "";
+		const sessionId = explicitSid || (resolvedPath ? basename(dirname(resolvedPath)) : "");
+		let targetCwd = this.cwd;
+		if (resolvedPath && existsSync(resolvedPath)) {
+			try {
+				const headerCwd = readSessionLog(resolvedPath).header?.cwd;
+				if (typeof headerCwd === "string" && headerCwd.trim() && existsSync(headerCwd.trim())) {
+					targetCwd = headerCwd.trim();
+				}
+			} catch {}
+		}
+		assertEngineWorkspaceSupported(this.sandboxes, targetCwd, "dsh");
 		try {
-			const resolvedPath = path.trim() ? resolve(path.trim()) : "";
-			const explicitSid = wantSessionId?.trim() ?? "";
-			const sessionId = explicitSid || (resolvedPath ? basename(dirname(resolvedPath)) : "");
 			for (const conv of this.convs.values()) {
 				if (conv.sessionId === sessionId || conv.id === sessionId) {
 					await this.switchConversation(conv.id);
@@ -3585,6 +3600,25 @@ export class DshClientSession {
 						textEn: "Session loaded",
 					});
 					return;
+				}
+			}
+			if (normalizePathKey(targetCwd) !== normalizePathKey(this.cwd)) {
+				await this.setCwd(targetCwd);
+				if (normalizePathKey(this.cwd) !== normalizePathKey(targetCwd)) return;
+				for (const conv of this.convs.values()) {
+					if (conv.sessionId === sessionId || conv.id === sessionId) {
+						await this.switchConversation(conv.id);
+						this.emit({
+							type: "transition_progress",
+							kind: "session",
+							target: path,
+							phase: "done",
+							progress: 100,
+							text: "会话加载完成",
+							textEn: "Session loaded",
+						});
+						return;
+					}
 				}
 			}
 			if (!resolvedPath && explicitSid) {
@@ -5689,7 +5723,7 @@ export class DshClientSession {
 			`# User's raw requirement`,
 			draft,
 			``,
-			`Use the ask_user_question tool to ask the user focused questions to pin down the essential, ambiguous details. Ask ONE question at a time, strictly 1 to 3 questions total: what exactly to build/do, scope boundaries (what NOT to do), acceptance criteria / done-definition, and any constraints (style, performance, environment). Prefer 2 to 4 mutually exclusive options with the recommended choice placed FIRST, and explain the tradeoff in description.`,
+			`Use the ask_user_question tool to ask the user focused questions to pin down the essential, ambiguous details. Ask ONE question at a time, strictly 1 to 3 questions total: what exactly to build/do, scope boundaries (what NOT to do), acceptance criteria / done-definition, and any constraints (style, performance, environment). Prefer 2 to 4 concise options.`,
 			`Once you have enough to write an unambiguous, reviewable goal, STOP asking and reply with EXACTLY this format and nothing else (no preamble, no bullets):`,
 			`GOAL: <one concrete, verifiable sentence describing the deliverable and its acceptance criteria>`,
 			`Do NOT call create_goal or update_goal — just output the GOAL: line. If the user cancels or stops answering, still produce a sensible best-effort GOAL from what you already know.`,
@@ -6575,6 +6609,7 @@ export class DshClientSession {
 			sessionFile: conv.sessionFile,
 			title: conv.title,
 			model: `${this.modelProvider}/${this.model}`,
+			engine: "dsh",
 			at: conv.lastEventAt || conv.createdAt,
 			isStreaming: conv.isStreaming,
 			messages: conv.messages,

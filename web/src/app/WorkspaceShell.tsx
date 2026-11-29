@@ -561,7 +561,12 @@ export function WorkspaceShell({
 								onCreateCli={openNativeCliCreate}
 								active={!isMobile || drawer === "left"}
 								unreadConvKeys={unreadConvKeys}
-								sessionFile={activeGroupId ? null : (chat.state?.sessionFile ?? null)}
+								sessionFile={
+									activeGroupId ||
+									(chat.activeConversationId && chat.state?.conversationId !== chat.activeConversationId)
+										? null
+										: (chat.state?.sessionFile ?? null)
+								}
 								conversations={chat.conversations}
 								elsewhere={chat.elsewhere}
 								sessions={chat.sessions}

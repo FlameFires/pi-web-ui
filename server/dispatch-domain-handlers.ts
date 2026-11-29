@@ -328,7 +328,7 @@ export function handlePresetAndDshMessage(msg: ClientMessage, cs: DispatchSessio
 export function handleModelAndProviderMessage(msg: ClientMessage, cs: DispatchSession): boolean {
 	switch (msg.type) {
 		case "list_models":
-			void cs.listModels();
+			void cs.listModels(msg.refresh);
 			return true;
 		case "set_model":
 			void cs.setModel(msg.modelId);
