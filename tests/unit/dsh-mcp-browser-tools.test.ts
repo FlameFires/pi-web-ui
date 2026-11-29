@@ -120,4 +120,46 @@ describe("DSH MCP & browser tool injection", () => {
 		await service.disposeAll();
 		expect(release).toHaveBeenCalledTimes(1);
 	});
+
+	it("状态帧的 tools 就是真注入的那一批（MCP 工具在界面可见）", async () => {
+		const syncTools = vi.fn().mockResolvedValue({ registered: [], count: 0 });
+		const service = new DshAgentService(dir, stateStore, dataDir, agentDir, undefined, () => ({
+			retain: () => () => {},
+			prepare: async () => {},
+		}));
+		service.pluginToolsProvider = () => [
+			{
+				name: "mcp__demo__ping",
+				description: "Ping MCP",
+				parameters: { type: "object", properties: {} },
+				execute: async () => ({ content: [{ type: "text", text: "pong" }] }),
+			},
+		];
+		const frames: ServerMessage[] = [];
+		const cs = await service.attach("c1", (m) => frames.push(m));
+		const fakeRuntime = {
+			alive: true,
+			cwd: dir,
+			start: vi.fn().mockResolvedValue(undefined),
+			close: vi.fn().mockResolvedValue(undefined),
+			setWorkingDirectory: vi.fn().mockResolvedValue(dir),
+			syncTools,
+			toolsCallResult: vi.fn().mockResolvedValue(undefined),
+		};
+		(cs as unknown as { runtime: unknown }).runtime = fakeRuntime;
+		const activeConv = (cs as unknown as { conv: unknown }).conv;
+		await (
+			cs as unknown as {
+				ensureConversationWorkspace(conv: unknown, entry: { runtime: unknown }): Promise<void>;
+			}
+		).ensureConversationWorkspace(activeConv, { runtime: fakeRuntime });
+		// 注入之后帧里就该有名字（以前这里是硬编码的空表）。
+		cs.flushSnapshot();
+		const snapshot = [...frames].reverse().find((m) => m.type === "snapshot") as
+			{ type: "snapshot"; state: { tools: string[] } } | undefined;
+		expect(snapshot?.state.tools).toContain("mcp__demo__ping");
+		const syncedNames = (syncTools.mock.calls[0]?.[0] as { name: string }[]).map((t) => t.name);
+		expect(snapshot?.state.tools).toEqual(expect.arrayContaining(syncedNames));
+		await service.disposeAll();
+	});
 });

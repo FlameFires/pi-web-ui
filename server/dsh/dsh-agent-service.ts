@@ -369,6 +369,12 @@ export class DshClientSession {
 
 	private runtime!: DshRuntime;
 	private readonly runtimeEntries = new Map<string, DshRuntimeEntry>();
+	/** 每台 DSH 运行时「已注入」的工具名（状态帧的 `tools` 只读它；运行时关闭时删掉）。 */
+	private injectedToolsState: Map<DshRuntime, string[]> | undefined;
+	/** 惰性建表：测试里的假会话（`Object.create(prototype)`）不走字段初始化，别让读帧炸掉。 */
+	private get injectedTools(): Map<DshRuntime, string[]> {
+		return (this.injectedToolsState ??= new Map());
+	}
 	private fallbackRuntimeEntry: DshRuntimeEntry | null = null;
 	private pendingQuestionEntry: DshRuntimeEntry | null = null;
 	private convs = new Map<string, DshConversation>();
@@ -818,6 +824,8 @@ export class DshClientSession {
 
 	private async releaseRuntimeEntry(entry: DshRuntimeEntry): Promise<void> {
 		if (entry.synthetic || entry.conversationIds.size > 0 || this.runtimeEntries.get(entry.key) !== entry) return;
+		// 注入记录跟着运行时走（Map 不是 WeakMap）：真释放时删掉，别留一条泄漏。
+		this.injectedTools.delete(entry.runtime);
 		this.cancelBridgedTools(entry.runtime);
 		entry.stopping = true;
 		this.runtimeEntries.delete(entry.key);
@@ -1447,8 +1455,60 @@ export class DshClientSession {
 		this.emitNotice("info", "已重新加载所有 MCP 服务器", "Reloaded all MCP servers");
 	}
 
-	async syncPluginTools(runtime?: DshRuntime): Promise<void> {
+	/**
+	 * DSH 引擎真正注入给模型的工具集合（内置 bridged + 插件 / MCP），键 = 工具名。
+	 *
+	 * 单源：`syncPluginTools` 发出去的 defs 与状态帧里的 `tools` 都从这一个方法来——
+	 * 以前帧里写死 `tools: []`，于是「MCP 已经注入」在界面上永远看不到。
+	 */
+	private mergedBridgedTools(
+		target: DshRuntime,
+	): Map<string, NonNullable<ReturnType<DshClientSession["bridgedTool"]>>> {
 		const provider = this.pluginToolsProvider;
+		const entry = this.runtimeEntryForRuntime(target);
+		const cwds = new Set([
+			target.cwd,
+			...(entry ? [...entry.conversationIds].map((id) => this.convs.get(id)?.cwd).filter(Boolean) : []),
+		]);
+		const snap = this.stateStore?.getSettingsSnapshot?.(this.clientId);
+		const disabledAgent = new Set(snap ? effectiveDisabledAgentTools(snap) : []);
+		const disabledPlugin = new Set(normalizeDisabledPluginTools(snap?.disabledPluginTools));
+		const tools = new Map<string, NonNullable<ReturnType<DshClientSession["bridgedTool"]>>>();
+		for (const raw of this.builtinBridgedTools(undefined, target.cwd)) {
+			const tool = this.bridgedTool(raw);
+			if (tool && !disabledAgent.has(tool.name) && !tools.has(tool.name)) tools.set(tool.name, tool);
+		}
+		if (provider) {
+			for (const cwd of cwds) {
+				if (!cwd) continue;
+				for (const raw of provider(cwd) ?? []) {
+					const tool = this.bridgedTool(raw);
+					if (tool && !disabledPlugin.has(tool.name) && !tools.has(tool.name)) tools.set(tool.name, tool);
+				}
+			}
+		}
+		return tools;
+	}
+
+	/** 记下这台运行时「已注入」的工具名，供状态帧投影（`syncTools` 成功后才调）。 */
+	private rememberInjectedTools(target: DshRuntime, names: string[]): void {
+		this.injectedTools.set(target, names);
+		// 只刷新「活动对话所在运行时」的帧：别的对话的注入不影响当前画面。
+		if (this.runtimeForConversation(this.conv).runtime === target) this.flushSnapshot();
+	}
+
+	/** 当前对话所在运行时已注入的工具名（还没注入过就是空表，不编名字）。 */
+	private injectedToolsFor(conv: DshConversation): string[] {
+		const forConv = this.injectedTools.get(this.runtimeForConversation(conv).runtime);
+		if (forConv) return [...forConv];
+		// 对话刚绑上、还没来得及 sync 时退回「本会话的默认运行时」，再不行就用唯一的那个。
+		const forDefault = this.runtime ? this.injectedTools.get(this.runtime) : undefined;
+		if (forDefault) return [...forDefault];
+		if (this.injectedTools.size === 1) return [...this.injectedTools.values()][0] ?? [];
+		return [];
+	}
+
+	async syncPluginTools(runtime?: DshRuntime): Promise<void> {
 		const targets = runtime
 			? [runtime]
 			: [...new Set([this.runtime, ...[...this.runtimeEntries.values()].map((e) => e.runtime)])];
@@ -1463,33 +1523,13 @@ export class DshClientSession {
 					if (!this.isInternalMcpEnabled()) {
 						try {
 							await target.syncTools([]);
+							this.rememberInjectedTools(target, []);
 						} catch (err) {
 							console.error(`[dsh] syncPluginTools 失败 (client=${this.clientId}):`, err);
 						}
 						return;
 					}
-					const entry = this.runtimeEntryForRuntime(target);
-					const cwds = new Set([
-						target.cwd,
-						...(entry ? [...entry.conversationIds].map((id) => this.convs.get(id)?.cwd).filter(Boolean) : []),
-					]);
-					const snap = this.stateStore?.getSettingsSnapshot?.(this.clientId);
-					const disabledAgent = new Set(snap ? effectiveDisabledAgentTools(snap) : []);
-					const disabledPlugin = new Set(normalizeDisabledPluginTools(snap?.disabledPluginTools));
-					const tools = new Map<string, NonNullable<ReturnType<DshClientSession["bridgedTool"]>>>();
-					for (const raw of this.builtinBridgedTools(undefined, target.cwd)) {
-						const tool = this.bridgedTool(raw);
-						if (tool && !disabledAgent.has(tool.name) && !tools.has(tool.name)) tools.set(tool.name, tool);
-					}
-					if (provider) {
-						for (const cwd of cwds) {
-							if (!cwd) continue;
-							for (const raw of provider(cwd) ?? []) {
-								const tool = this.bridgedTool(raw);
-								if (tool && !disabledPlugin.has(tool.name) && !tools.has(tool.name)) tools.set(tool.name, tool);
-							}
-						}
-					}
+					const tools = this.mergedBridgedTools(target);
 					const defs = [...tools.values()].map((t) => ({
 						name: t.name,
 						description: t.description,
@@ -1497,6 +1537,8 @@ export class DshClientSession {
 					}));
 					try {
 						await target.syncTools(defs);
+						// 注入结果与界面同一份：状态帧的 tools 就是真发出去的那一批，别两处各算。
+						this.rememberInjectedTools(target, [...tools.keys()]);
 					} catch (err) {
 						console.error(`[dsh] syncPluginTools 失败 (client=${this.clientId}):`, err);
 					}
@@ -2244,7 +2286,7 @@ export class DshClientSession {
 			queue: { steering: conv.queue.steering, followUp: conv.queue.followUp },
 			pendingQuestion: this.pendingQuestionForSnapshot(),
 			actionSuggestions: this.markerSvc.getActionSuggestions(this.activeId) ?? null,
-			tools: [],
+			tools: this.injectedToolsFor(conv),
 			version: ++this.version,
 			piConfigured: this.isDshConfigured(),
 			piAgentInstalled: true,
