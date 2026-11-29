@@ -373,4 +373,28 @@ describe("快照状态 · 沙盒 / 工作树是全貌字段（协议 UiState 已
 		expect(state.sandbox).toBeNull();
 		expect(state.worktree).toBeNull();
 	});
+
+	it("压缩门态非空就出 compaction 键（#1042 的横幅）", () => {
+		const compaction = { reason: "threshold", startedAt: 12345 };
+		const state = buildSnapshotState(1, ENV, {
+			conversationId: "c1",
+			sessionId: "s1",
+			messages: [],
+			streamingMessage: null,
+			isStreaming: false,
+			model: null,
+			thinkingLevel: "off",
+			availableThinkingLevels: [],
+			tools: [],
+			steering: [],
+			followUp: [],
+			compaction,
+		} as never);
+		expect(state.compaction).toEqual(compaction);
+	});
+
+	it("没在压缩就不出 compaction 键（旧帧形状不变）", () => {
+		const state = buildSnapshotState(1, ENV, null);
+		expect("compaction" in state).toBe(false);
+	});
 });

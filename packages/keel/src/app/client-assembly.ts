@@ -169,6 +169,7 @@ export function assembleClient(ctx: ClientAssemblyContext): {
 		bots: options.bots,
 		getRuntime: () => runtime,
 		getFaces: () => faces,
+		...(options.compactionMarker ? { compactionMarker: options.compactionMarker } : {}),
 		onToolEvent: (ev) => ctx.onToolEvent?.(ev),
 		onRunEvent: (ev) => ctx.onRunEvent?.(ev),
 	});

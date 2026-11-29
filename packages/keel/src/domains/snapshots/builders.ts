@@ -61,6 +61,8 @@ export function buildSnapshotState(rev: number, env: SnapshotEnvView, conv: Snap
 			...(conv.queueEntries ? { entries: conv.queueEntries } : {}),
 		},
 		...(conv.errorMessage ? { errorMessage: conv.errorMessage } : {}),
+		// 压缩横幅（#1042）：只在真在压缩时出键；老实现 `compaction: compactionBanner(conv.compaction)` 同一口径。
+		...(conv.compaction ? { compaction: conv.compaction } : {}),
 		...(conv.agentPreset ? { agentPreset: conv.agentPreset } : {}),
 		permission: conv.permission ?? null,
 		planMode: conv.delegateMode !== undefined ? conv.planMode === true : false,

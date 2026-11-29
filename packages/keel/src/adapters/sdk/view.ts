@@ -75,6 +75,8 @@ export function conversationViewFromSession(
 		tools: [...(tools ?? activeToolNamesOf(session))],
 		steering: conv.queues.texts("steer"),
 		followUp: conv.queues.texts("followUp"),
+		// 压缩门态（#1042）：`compaction_start/end` 写它，横幅只读它。
+		compaction: conv.compaction,
 	};
 }
 

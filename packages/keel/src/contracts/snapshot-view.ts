@@ -58,6 +58,11 @@ export interface SnapshotConversationView {
 	draft?: { text: string; ts: number } | null;
 	pendingApprovals?: UiToolApproval[];
 	pendingQuestion?: import("../protocol.js").UiPendingQuestion | null;
+	/**
+	 * 正在压缩上下文（#1042）：`compaction_start..compaction_end` 之间非空。
+	 * 出帧时只在非空才写键（旧帧形状不变）。
+	 */
+	compaction?: { reason: string; startedAt: number } | null;
 	bot?: { id: string; name: string } | null;
 	nativeCli?: import("../protocol.js").NativeCliConversation;
 }

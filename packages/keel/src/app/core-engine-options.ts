@@ -80,4 +80,9 @@ export interface CoreEngineOptions extends HostFaceFactories {
 	pluginToolSync?: () => PluginToolSyncPort | undefined;
 	/** MCP 项目运行时（宿主 `McpProjectRuntimeRegistry`）：开会话时 retain/prepare，关会话时释放。 */
 	mcpProjects?: () => CoreMcpProjectsPort | undefined;
+	/**
+	 * 压缩 sidecar（#1042）：宿主 `server/compaction-state.ts` 实现。
+	 * 内核用它落「上次压缩被中断」标记（进程在压缩中途被杀后，重启打开要能提示一句）。
+	 */
+	compactionMarker?: import("./session-compaction.js").CompactionMarkerPort;
 }

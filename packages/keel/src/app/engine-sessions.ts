@@ -20,6 +20,7 @@ import { LOAD_TOOLS_TOOL_NAME } from "../tool-names.js";
 import type { BashKills } from "../domains/background/index.js";
 import { gateConversationPreset } from "./preset-handlers.js";
 import { subscribePluginSessionEvents } from "./plugin-engine-hooks.js";
+import { applySessionCompactionEvent } from "./session-compaction.js";
 import { createToolGating } from "./tool-gating.js";
 import { SessionRegistry } from "./session-registry.js";
 import type { OpenedSession } from "../adapters/sdk/session-opener.js";
@@ -64,6 +65,8 @@ export interface EngineSessionDeps {
 	/** LSP（宿主叶子 `server/lsp-tool.ts`）：内核只挂载工具定义与转发诊断，不 spawn 语言服务器。 */
 	lsp?: LspPort;
 	mcpProjects?: () => { retain(cwd: string): () => void; prepare(cwd: string): Promise<unknown> } | undefined;
+	/** 压缩 sidecar（宿主 `server/compaction-state.ts`）：落/清「上次压缩被中断」标记（#1042）。 */
+	compactionMarker?: import("./session-compaction.js").CompactionMarkerPort;
 	bots?: () => BotChatPort | undefined;
 	getRuntime(): ClientRuntime;
 	getFaces(): HostFaces;
@@ -459,6 +462,17 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 			onOpened: (conv, opened) => {
 				const runtime = deps.getRuntime();
 				const faces = deps.getFaces();
+				const sessionFile = opened.sessionFile ?? conv.meta.sessionFile;
+				// 上次压缩在进程死掉时没走完（#1042）：打开时提示一句，读完即删（只说一次）。
+				const interrupted = deps.compactionMarker?.consume(sessionFile ?? "");
+				if (interrupted && !deps.transport.isClosed()) {
+					deps.transport.send({
+						type: "notice",
+						level: "warning",
+						text: `上次的上下文压缩被中断（${interrupted.reason}），已重新打开会话`,
+						textEn: `The previous context compaction was interrupted (${interrupted.reason}); the session was reopened`,
+					});
+				}
 				runtime.noteSessionFile(opened.sessionFile, conv.meta.cwd);
 				faces.settingsFrame?.applySessionOverrides?.(opened.session);
 				faces.chatMode?.restore?.(conv.id);
@@ -486,22 +500,39 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 				void restoreProjectMemory(conv, opened);
 				unsubscribers.set(
 					conv.id,
-					subscribePluginSessionEvents({
-						session: opened.session,
-						conv,
-						clientId: deps.clientId,
-						sessionId: opened.sessionId,
-						onChange: () => {
-							const currentClientId = conv.meta.clientId;
-							const targetRt =
-								typeof currentClientId === "string" && currentClientId.length > 0
-									? deps.findRuntime?.(currentClientId)
-									: undefined;
-							(targetRt ?? runtime).publisher.request();
-						},
-						onToolEvent: (ev) => deps.onToolEvent?.(ev),
-						onRunEvent: (ev) => deps.onRunEvent?.(ev),
-					}),
+					(() => {
+						const offPlugin = subscribePluginSessionEvents({
+							session: opened.session,
+							conv,
+							clientId: deps.clientId,
+							sessionId: opened.sessionId,
+							onChange: () => {
+								const currentClientId = conv.meta.clientId;
+								const targetRt =
+									typeof currentClientId === "string" && currentClientId.length > 0
+										? deps.findRuntime?.(currentClientId)
+										: undefined;
+								(targetRt ?? runtime).publisher.request();
+							},
+							onToolEvent: (ev) => deps.onToolEvent?.(ev),
+							onRunEvent: (ev) => deps.onRunEvent?.(ev),
+						});
+						// 压缩门态（#1042）：`compaction_start/end` 是横幅与投递门的唯一写者。
+						const offCompaction = opened.session.subscribe?.((event) => {
+							if (!applySessionCompactionEvent(conv, event)) return;
+							const marker = deps.compactionMarker;
+							if (conv.compaction && marker && sessionFile) {
+								void Promise.resolve(marker.mark(sessionFile, conv.compaction)).catch(() => {});
+							} else if (!conv.compaction && marker && sessionFile) {
+								marker.finish(sessionFile);
+							}
+							runtime.publisher.request();
+						});
+						return () => {
+							offPlugin();
+							offCompaction?.();
+						};
+					})(),
 				);
 			},
 			onClosed: (conversationId) => {

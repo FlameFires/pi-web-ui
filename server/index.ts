@@ -21,6 +21,7 @@
 import "../shared/hide-console-windows.js";
 import { resolveDefaultDataDir } from "../shared/data-dir.js";
 import { sleep } from "./async-utils.js";
+import * as compactionSidecar from "./compaction-state.js";
 import { UnifiedSessionIndex } from "./unified-sessions.js";
 import { bootstrapUnifiedSessionIndex } from "./unified-sessions-bootstrap.js";
 import { botExecutionMessageAllowed } from "./device-center/bot-execution.js";
@@ -1990,6 +1991,17 @@ function ensureEngine(engine: EngineId): EngineService {
 			// 插件工具「装进已开会话」：SDK 的会话工具表只能创建期组，就地刷新要用宿主那份
 			// `syncPluginToolsIntoSession`（`server/plugins.ts` 的单源，不在这里重写一遍）。
 			pluginToolSync: () => createCorePluginToolSync(),
+			// 压缩 sidecar（#1042）：内核只认 mark / finish / consume 三件事，落盘与原子写都在
+			// `server/compaction-state.ts`，别在别处再写一份。
+			compactionMarker: {
+				mark: async (file, state) => {
+					await compactionSidecar.mark(file, state);
+				},
+				finish: (file) => {
+					compactionSidecar.finish(file);
+				},
+				consume: (file) => compactionSidecar.consumeInterrupted(file),
+			},
 			workspaceHost: () => createCoreWorkspace({ dataDir: DATA_DIR }),
 			sandbox: (sinks) => createCoreSandbox({ dataDir: DATA_DIR, ...sinks }),
 			worktree: () => createCoreWorktree(),
