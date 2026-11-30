@@ -12,6 +12,43 @@
 
 暂无未发布内容。
 
+## [0.128.0] - 2026-12-01
+
+### Added
+
+- **ACP 通用连接层 + Claude / Codex ACP 驱动**：把 agy 那套 ACP 实现抽成通用层（`server/universal/acp/`：驱动基类、连接、启动器、协议助手、模型重写代理），agy 驱动瘦身成薄壳，三个引擎共用同一份连接/启动/协议/模型改写逻辑；新增 `claude`、`codex` 的 ACP 驱动（codex 走 app-server），`claude` / `codex` 驱动不再各写一套历史与流式解析。新增 `acp-layer`、`claude-codex-acp-drivers`、`acp-auto-install`、`universal-history-ops` 单测。
+- **画布事件触发（webhook / watch / poll）**：新增触发器存储（`<dataDir>/canvas/triggers.json`，版本化存储，认不出就拒写）、轮询执行者与唯一运行入口 `canvas-triggers.ts`；`GET|POST /api/canvas/hooks/:triggerId` 只处理精确路径并在全局口令闸门之前自验 token，body 上限 64 KiB、`Idempotency-Key` 优先否则按载荷指纹去重；watch 只扫本机目录、不跟随符号链接、首次建基线后按路径/大小/mtime 或内容哈希去重；poll 支持 HTTP 状态、HTTP JSON、文件存在、文件大小，只在上升沿触发；按图 FIFO（上限 32）执行，支持 queue / drop / latest 合并策略与有界退避，超次数自动停用。工具栏与 `cron` / `webhook` 锚点节点可打开触发器面板（新增 `TriggersPanel`），`cron` / `webhook` 从「假装能跑的角色」改成只直通事件输入的锚点。
+- **画布语音节点与媒体产物**：`speech` 确定性节点分 `stt` / `tts` 两模式；STT 走新增的宿主注册表 `server/stt-service.ts`（`voice-input` 激活时注册本机与远端引擎，远端沿用插件的 OpenAI 兼容基址/密钥/模型 ID），TTS 复用 `ttsService.synthesize()`，不新建合成队列或凭据目录；音频产物落到 `<dataDir>/canvas/media/<graphId>/<runId>/`，`CanvasArtifact.media` 记路径/MIME/字节数/SHA-256，浏览器只能走认证后的 `/api/canvas/media/:graphId/:runId/:file` 下载；节点抽屉里可预览音频，插件缺失或端点不兼容时明确失败而不是静默换引擎。
+- **终端底栏可停靠**：终端抽屉支持停靠左 / 下 / 右三向并记住位置，标签可拖拽重排，关闭仍在运行的终端需确认（`TerminalDockControls`、`terminal-dock.ts`、`terminal-tabs.ts`、`drawer.css`）。
+- **工具桥设置页**：新增 `ToolBridgeSettings` 与 `server/tool-bridge-host.ts` / `tool-bridge-inventory.ts` / `tool-bridge-settings.ts`，按宿主工具、插件工具、原生工具三档列出并逐个开关，标明来源与外部 MCP 由各家 CLI 自管。
+- **各引擎底座的问卷桥接**：通用引擎（含 DSH）现在与内置引擎同一套问卷链路——`questionnaireEnabled` 关闭时直接回退、`questionTimeoutSeconds` 超时、队列以 `question_queue` 帧下发并按对话归属，`QuestionDialog` 复用底部输入框的文本与附件能力。
+- **CLI 生命周期短命令**：新增 `keel status` / `stop` / `restart` / `upgrade`（`keel update` 为兼容别名），`upgrade` 的版本解析固定请求官方 registry（不把镜像 `latest` 当权威），下载按已配置 registry、npmmirror、腾讯云、华为云、官方依次回退，装的是解析出的具体版本而不是镜像可能过期的 `latest`；`--dry-run` 只打印版本与下载计划，执行前要求当前目录含 `package.json`，旧包占用重叠别名时提示先卸载。
+
+### Changed
+
+- **主命令改为 `keel`**：`pwu`、`piwebui`、`pi-web-ui` 降为兼容别名，子命令与选项完全通用；`server start` 与一级 `stop` / `restart` / `status` 并存，现有脚本不用改。
+- **工具装配守卫改成扫真实挂载点**：`tool-registration` 不再比对一张手写对照表（旧版 14 个死工具也能全绿），而是要求每个工具工厂在真实挂载点被调用，缺口只能进 `NOT_MOUNTED` 棘轮表（只许变短）并说明原因；`defaultOn` 的工具在标准引擎里必须真有挂载点。
+- **删除同名死工具 `conversation_read`**：与 `conversation` 同名且从没挂载过，工具本体 840 行、合并器与测试一起删除，`READ_ONLY_CONVERSATION_ACTIONS` 从 6 个虚名收回 3 个真实 action。
+- **内置插件版本**：`quota-watch` 0.5.6（OpenCode 改查 Go 用量端点，凭据读取跟随 `PI_CODING_AGENT_DIR`）、`tts` 1.5.4 与 `voice-input` 0.5.0 设为 `alwaysOn` 常驻。
+- 全量 prettier 格式化（无行为变化）。
+
+### Fixed
+
+- **一批工具「定义在、开关在、AI 看不见」（#1050 #1051）**：子代理宿主那 10 个恒拒绝的桩全部换成真实实现（完成结算与证据对账、账本查询与重派、跨对话咨询/答复/升级、过户、结算退役），桩机制本身删掉——宿主没给的能力整条成员缺席，叶子工具的守卫第一次真正生效；`schedule` / `skill` / `present_files` / `browser_script` / `browser_design` / `claim_files` / `canvas` / `compact_context` / `plan_update` 通过宿主工具端口重新挂上（非标准引擎桥接一律 `delivery: "panel"`，不谎报能唤醒本对话；`compact_context` 只排队、登记即关压缩门，失败必清门）。
+- **剩下 5 个工具接回（#1058）**：`worktree` / `sandbox` / `mcp_manage` / `phone` / `memory` 因非 `defaultOn` 没被交叉扫描抓到——补 `HostToolPorts` 端口与 `buildKeelHostTools` 挂载面，sandbox 宿主收窄成结构化接口并与工具共用同一份 `piSandboxManager`，`mcp_manage` 走工厂（pi 用 `McpProjectRuntimeRegistry`，DSH 用自己的 mcpProjects，Claude/Codex 由各自 CLI 管），universal/dsh 补 `phoneCall` 发起端，Bot 执行面在有 `memoryRoot` 时交出 `memory` 并挂写入配额。
+- **子代理显式模型解析失败不再静默降级（#1060）**：恢复 0.122 语义——`spec.model` 或模板显式指定的模型解析不到时直接报错（缺 `provider/` 前缀、模型不存在、`setModel` 失败分别给不同文案），只有继承来的默认模型才保留 warning + 跟随主对话；新增 4 条单测覆盖三种失败与非退化路径。
+
+<!-- auto-i18n:start -->
+
+### i18n
+
+- 前端新增 key（114）：`termDockPosition`、`termDockLeft`、`termDockBottom`、`termDockRight`、`termDockDragTip`、`termTabDragTip`、`termCloseRunningConfirm`、`toolBridgeTitle`、`toolBridgeDesc`、`toolBridgeMasterDesc`、`toolBridgeHostTools`、`toolBridgePluginTools`、`toolBridgeNativeTools`、`toolBridgeSourceHost`、`toolBridgeSourcePlugin`、`toolBridgeSourceNative`、`toolBridgeNativeState`、`toolBridgeEnabledCount`、`toolBridgeEmpty`、`toolBridgeNoMatches`、`toolBridgeUnsupported`、`toolBridgeExternalMcpNote`、`canvas.toolbar.triggers`、`canvas.toolbar.triggersHint`、`canvas.metadata.field.triggerId.label`、`canvas.metadata.field.triggerId.placeholder`、`canvas.metadata.field.triggerId.hint`、`canvas.metadata.role.speech.label`、`canvas.metadata.role.speech.blurb`、`canvas.metadata.field.speech.mode.label`、`canvas.metadata.field.speech.mode.option0`、`canvas.metadata.field.speech.mode.option1`、`canvas.metadata.field.speech.provider.label`、`canvas.metadata.field.speech.provider.placeholder`、`canvas.metadata.field.speech.model.label`、`canvas.metadata.field.speech.model.placeholder`、`canvas.metadata.field.speech.lang.label`、`canvas.metadata.field.speech.lang.placeholder`、`canvas.metadata.field.speech.inputPath.label`、`canvas.metadata.field.speech.inputPath.placeholder`、`canvas.metadata.field.speech.inputPath.hint`、`canvas.metadata.field.speech.voice.label`、`canvas.metadata.field.speech.voice.placeholder`、`canvas.metadata.field.speech.rate.label`、`canvas.metadata.field.speech.format.label`、`canvas.metadata.field.speech.format.option0`、`canvas.metadata.io.speech.input`、`canvas.metadata.io.speech.output`、`canvas.metadata.io.speech.usage`、`canvas.nodeDrawer.audioArtifact`、`canvas.nodeDrawer.audioUnavailable`、`canvas.nodeDrawer.manageTriggers`、`canvas.nodeDrawer.manageSchedule`、`canvas.triggers.title`、`canvas.triggers.description`、`canvas.triggers.new`、`canvas.triggers.refresh`、`canvas.triggers.empty`、`canvas.triggers.kindLabel`、`canvas.triggers.kind.webhook`、`canvas.triggers.kind.watch`、`canvas.triggers.kind.poll`、`canvas.triggers.cwd`、`canvas.triggers.absolutePathHint`、`canvas.triggers.checkEverySec`、`canvas.triggers.minGapMs`、`canvas.triggers.coalesce`、`canvas.triggers.coalesceQueue`、`canvas.triggers.coalesceDrop`、`canvas.triggers.coalesceLatest`、`canvas.triggers.method`、`canvas.triggers.maxBodyBytes`、`canvas.triggers.webhookHint`、`canvas.triggers.watchDir`、`canvas.triggers.pattern`、`canvas.triggers.stableMs`、`canvas.triggers.recursive`、`canvas.triggers.contentHash`、`canvas.triggers.watchHint`、`canvas.triggers.probe`、`canvas.triggers.probeHttpStatus`、`canvas.triggers.probeHttpJson`、`canvas.triggers.probeFileExists`、`canvas.triggers.probeFileSize`、`canvas.triggers.url`、`canvas.triggers.filePath`、`canvas.triggers.expect`、`canvas.triggers.pollHint`、`canvas.triggers.tokenReady`、`canvas.triggers.tokenRegenerated`、`canvas.triggers.saved`、`canvas.triggers.deleted`、`canvas.triggers.updated`、`canvas.triggers.runDuplicate`、`canvas.triggers.runQueued`、`canvas.triggers.runStarted`、`canvas.triggers.failed`、`canvas.triggers.timeout`、`canvas.triggers.fired`、`canvas.triggers.skipped`、`canvas.triggers.lastCheck`、`canvas.triggers.lastFire`、`canvas.triggers.boundNode`、`canvas.triggers.notBound`、`canvas.triggers.bind`、`canvas.triggers.history`、`canvas.triggers.regenerate`、`canvas.triggers.deleteConfirm`、`canvas.triggers.anchorHint`、`canvas.triggers.tokenTitle`、`canvas.triggers.tokenOnce`、`canvas.runtime.action.speechStarted`、`canvas.runtime.action.speechCompleted`、`canvas.runtime.error.invalidRunInput`
+- 前端中文变更（12）：`termEmptySub`、`termDrawerResizeTip`、`internalMcpEnabledDesc`、`canvas.metadata.role.cron.blurb`、`canvas.metadata.role.webhook.blurb`、`canvas.metadata.field.cron.cron.hint`、`canvas.metadata.field.webhook.method.hint`、`canvas.metadata.io.cron.output`、`canvas.metadata.io.cron.usage`、`canvas.metadata.io.webhook.output`、`canvas.metadata.io.webhook.usage`、`canvas.metadata.capability.descriptionOnly`
+- 前端英文变更（11）：`termEmptySub`、`internalMcpEnabledDesc`、`canvas.metadata.role.cron.blurb`、`canvas.metadata.role.webhook.blurb`、`canvas.metadata.field.cron.cron.hint`、`canvas.metadata.field.webhook.method.hint`、`canvas.metadata.io.cron.output`、`canvas.metadata.io.cron.usage`、`canvas.metadata.io.webhook.output`、`canvas.metadata.io.webhook.usage`、`canvas.metadata.capability.descriptionOnly`
+- 服务端删除 key（28）：`convread.read.query.head`、`convread.read.chat.note`、`convread.list.bad.scope`、`convread.list.bad.kind`、`convread.list.running.more`、`convread.list.history.more`、`convread.list.head.running`、`convread.list.head.history`、`convread.list.head.all`、`convread.read.bad.view`、`convread.read.bad.args`、`convread.read.id.not.found`、`convread.read.query.empty`、`convread.read.path.not.found`、`convread.files.empty`、`convread.files.more`、`convread.files.head`、`convread.files.claims`、`convread.status.head`、`convread.status.last.tool`、`convread.status.no.tool`、`convread.status.last.say`、`convread.status.no.say`、`convread.status.touched`、`convread.status.touched.none`、`convread.status.waiting`、`convread.status.claims`、`convread.bad.action`
+
+<!-- auto-i18n:end -->
+
 ## [0.127.1] - 2026-11-30
 
 ### Fixed
@@ -2722,7 +2759,8 @@ when?, children?}`，也收 `topbar` / `settings` 这类简写别名）；宿主
 [0.90.1]: https://github.com/xing-shuyin/pi-web-ui/releases/tag/v0.90.1
 [0.90.0]: https://github.com/xing-shuyin/pi-web-ui/releases/tag/v0.90.0
 [0.89.0]: https://github.com/xing-shuyin/pi-web-ui/releases/tag/v0.89.0
-[Unreleased]: https://github.com/xing-shuyin/keel/compare/v0.123.0...main
+[Unreleased]: https://github.com/xing-shuyin/keel/compare/v0.128.0...main
+[0.128.0]: https://github.com/xing-shuyin/keel/releases/tag/v0.128.0
 [0.123.0]: https://github.com/xing-shuyin/keel/releases/tag/v0.123.0
 [0.122.0]: https://github.com/xing-shuyin/pi-web-ui/releases/tag/v0.122.0
 [0.121.3]: https://github.com/xing-shuyin/pi-web-ui/releases/tag/v0.121.3
