@@ -113,44 +113,45 @@ export class SlashCommandsService {
 			commands.push({ ...c, source: "builtin" });
 			seen.add(c.name);
 		}
-		if (this.host.getSession) {
+		// 收集失败不再静默（#1056）：每一段独立 try，一段失败不牵连其它段；失败汇总成一条 warning。
+		const failures: string[] = [];
+		const guard = async (label: string, collect: () => void | Promise<void>): Promise<void> => {
 			try {
-				const s = this.host.getSession();
-				if (s) {
-					for (const cmd of s.extensionRunner?.getRegisteredCommands?.() ?? []) {
-						if (seen.has(cmd.invocationName)) continue;
-						commands.push({
-							name: cmd.invocationName,
-							description: cmd.description,
-							source: "extension",
-						});
-						seen.add(cmd.invocationName);
-					}
-					for (const t of s.promptTemplates ?? []) {
-						if (seen.has(t.name)) continue;
-						commands.push({
-							name: t.name,
-							description: t.description,
-							source: "prompt",
-						});
-						seen.add(t.name);
-					}
-					for (const skill of s.resourceLoader?.getSkills?.()?.skills ?? []) {
-						const name = `skill:${skill.name}`;
-						if (seen.has(name)) continue;
-						commands.push({
-							name,
-							description: skill.description,
-							source: "skill",
-						});
-						seen.add(name);
-					}
+				await collect();
+			} catch (error) {
+				const reason = error instanceof Error ? error.message : String(error);
+				failures.push(`${label}：${reason}`);
+				console.warn(`[slash-commands] collect ${label} failed:`, error);
+			}
+		};
+		const s = this.host.getSession ? await this.safeSession(failures) : undefined;
+		if (s) {
+			await guard("扩展命令", () => {
+				for (const cmd of s.extensionRunner?.getRegisteredCommands?.() ?? []) {
+					if (seen.has(cmd.invocationName)) continue;
+					commands.push({ name: cmd.invocationName, description: cmd.description, source: "extension" });
+					seen.add(cmd.invocationName);
 				}
-			} catch {}
+			});
+			await guard("提示词模板", () => {
+				for (const t of s.promptTemplates ?? []) {
+					if (seen.has(t.name)) continue;
+					commands.push({ name: t.name, description: t.description, source: "prompt" });
+					seen.add(t.name);
+				}
+			});
+			await guard("会话技能", () => {
+				for (const skill of s.resourceLoader?.getSkills?.()?.skills ?? []) {
+					const name = `skill:${skill.name}`;
+					if (seen.has(name)) continue;
+					commands.push({ name, description: skill.description, source: "skill" });
+					seen.add(name);
+				}
+			});
 		}
 		if (this.host.getSkills) {
-			try {
-				const skills = await this.host.getSkills();
+			await guard("技能", async () => {
+				const skills = await this.host.getSkills!();
 				for (const skill of skills) {
 					const name = skill.name.startsWith("skill:") ? skill.name : `skill:${skill.name}`;
 					if (seen.has(name)) continue;
@@ -161,17 +162,17 @@ export class SlashCommandsService {
 					});
 					seen.add(name);
 				}
-			} catch {}
+			});
 		}
 		if (this.host.getExtraCommands) {
-			try {
-				const extra = await this.host.getExtraCommands();
+			await guard("插件/额外命令", async () => {
+				const extra = await this.host.getExtraCommands!();
 				for (const cmd of extra) {
 					if (seen.has(cmd.name)) continue;
 					commands.push(cmd);
 					seen.add(cmd.name);
 				}
-			} catch {}
+			});
 		}
 		for (const cmd of this.host.pluginCommands?.() ?? []) {
 			if (seen.has(cmd.name)) continue;
@@ -186,6 +187,31 @@ export class SlashCommandsService {
 			seen.add(cmd.name);
 		}
 		this.host.emit({ type: "slash_commands", commands });
+		// 同一组失败只提示一次（push 会被反复触发），恢复后清零以便下次再报。
+		const signature = failures.join("\n");
+		if (failures.length > 0 && signature !== this.lastCollectFailure) {
+			this.host.emit({
+				type: "notice",
+				level: "warning",
+				text: `部分命令加载失败：${failures.join("；")}`,
+				textEn: `Some commands failed to load: ${failures.join("; ")}`,
+			});
+		}
+		this.lastCollectFailure = signature;
+		if (commands.length === NATIVE_COMMANDS.length && this.host.getExtraCommands) {
+			console.debug("[slash-commands] only builtin commands collected; collection may have failed entirely");
+		}
+	}
+
+	private lastCollectFailure = "";
+
+	private async safeSession(failures: string[]): Promise<ReturnType<NonNullable<SlashHost["getSession"]>> | undefined> {
+		try {
+			return this.host.getSession!();
+		} catch (error) {
+			failures.push(`会话：${error instanceof Error ? error.message : String(error)}`);
+			return undefined;
+		}
 	}
 
 	async exec(name: string, args: string): Promise<boolean> {
