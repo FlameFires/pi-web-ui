@@ -96,6 +96,9 @@ import {
 } from "./internal-mcp.js";
 import { SlashCommandsService, parseSlash } from "../slash-commands.js";
 import { discoverDiskSkills, readSkillInstruction, type DiscoveredSkill } from "../skill-discovery.js";
+import type { SkillCatalogEntry } from "../skill-tool.js";
+import type { SchedulerStore } from "../scheduler-tasks.js";
+import type { ClaimStore } from "../claim-store.js";
 import {
 	scanAtMentions,
 	createAttachmentUiMessages,
@@ -235,6 +238,8 @@ export class UniversalSession implements DispatchSession {
 	private readonly slash: SlashCommandsService;
 	private readonly pluginToolsProvider?: (cwd?: string) => unknown[];
 	private readonly pluginCommandsProvider?: () => PluginCommandDef[];
+	private readonly schedulerStore?: () => SchedulerStore | undefined;
+	private readonly claimStore?: () => ClaimStore | undefined;
 	private readonly onQuit?: () => boolean;
 	private readonly subagentTemplates: SubagentTemplatesStore;
 	private skillsCache: DiscoveredSkill[] = [];
@@ -318,6 +323,10 @@ export class UniversalSession implements DispatchSession {
 		backgroundTasks?: BackgroundTaskService;
 		pluginToolsProvider?: (cwd?: string) => unknown[];
 		pluginCommandsProvider?: () => PluginCommandDef[];
+		/** 定时任务调度存储（宿主注入：`UniversalAgentService.schedulerStore`）。 */
+		schedulerStore?: () => SchedulerStore | undefined;
+		/** 并行认领表（宿主注入：`UniversalAgentService.claimStore`）。 */
+		claimStore?: () => ClaimStore | undefined;
 		onQuit?: () => boolean;
 		onRunEvent?: (event: PluginRunEvent) => void;
 		onConversationChanged?: () => void;
@@ -330,6 +339,8 @@ export class UniversalSession implements DispatchSession {
 		const engine = opts.engine ?? (opts.driver.id === "claude-code" ? "claude" : opts.driver.id);
 		this.engine = isToolBridgeEngineId(engine) ? engine : "claude";
 		this.backgroundTasks = opts.backgroundTasks;
+		this.schedulerStore = opts.schedulerStore;
+		this.claimStore = opts.claimStore;
 		this.sinks.add(opts.send);
 		this.store = opts.store;
 		this.stateStore = opts.stateStore;
@@ -2849,6 +2860,20 @@ export class UniversalSession implements DispatchSession {
 		entry.resolve(ok ? { ok: true, result } : { ok: false, error: error?.trim() || "page_request failed" });
 	}
 
+	/** 工具桥接里的 `skill` 目录：磁盘发现的技能减去设置里禁用的那些。 */
+	private bridgeSkills(cwd: string): SkillCatalogEntry[] {
+		const disabled = new Set(this.stateStore?.getSettings(this.clientId)?.disabledSkills ?? []);
+		return discoverDiskSkills({ cwd, agentDir: this.agentDir })
+			.filter((s) => !s.disableModelInvocation && !disabled.has(s.name))
+			.map((s) => ({
+				name: s.name,
+				description: s.description,
+				filePath: s.filePath,
+				...(s.source ? { source: s.source } : {}),
+				...(s.scope ? { scope: s.scope } : {}),
+			}));
+	}
+
 	private toolBridgeCandidates(cwd = this.cwd, conversationId = this.activeConvId) {
 		const hostTools = buildKeelHostTools({
 			cwd,
@@ -2872,6 +2897,20 @@ export class UniversalSession implements DispatchSession {
 							killJob: (id: string) => ({ ok: Boolean(this.backgroundTasks!.killJob(this.clientId, id)) }),
 						} as unknown as import("../../packages/keel/src/contracts/background.js").BackgroundPort)
 					: undefined,
+			// 定时任务：调度器只有一个，list/cancel 与标准引擎看到的是同一批任务。
+			...(this.schedulerStore ? { schedule: { store: () => this.schedulerStore?.() } } : {}),
+			// 并行认领表同理：一份表给所有引擎共用，跨引擎互斥才成立。
+			...(this.claimStore
+				? {
+						claimFiles: {
+							store: () => this.claimStore?.(),
+							title: (id?: string) => this.conversations.get(id ?? "")?.title ?? "",
+						},
+					}
+				: {}),
+			// 画布：runtime/broadcaster 是服务端单源，工具只认 dataDir 与 cwd。
+			canvas: { dataDir: this.dataDir },
+			skills: () => this.bridgeSkills(cwd),
 		});
 		return collectToolBridgeCandidates(hostTools, [this.pluginToolsProvider?.(cwd) ?? []]);
 	}

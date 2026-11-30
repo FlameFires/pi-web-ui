@@ -21,6 +21,8 @@ import { MockAgentDriver } from "./drivers/mock-driver.js";
 import { DEFAULT_UNIVERSAL_CAPABILITIES } from "../engine-capabilities.js";
 import { getAppVersion } from "../pkg-info.js";
 import type { BackgroundTaskService } from "../background-task-service.js";
+import type { SchedulerStore } from "../scheduler-tasks.js";
+import type { ClaimStore } from "../claim-store.js";
 
 export type DriverFactory = (cwd: string) => BaseAgentDriver;
 
@@ -42,6 +44,13 @@ export class UniversalAgentService implements EngineService {
 
 	pluginToolsProvider?: (cwd?: string) => unknown[];
 	pluginCommandsProvider?: () => PluginCommandDef[];
+	/**
+	 * 定时任务调度存储（宿主单源，组合根 `wireEngineHooks` 构造后立刻塞进来）。
+	 * 有它才会给工具桥接装 `schedule`：调度器只有一个，list/cancel 看到的是同一批任务。
+	 */
+	schedulerStore?: SchedulerStore;
+	/** 并行认领表（全局单源，`wireEngineHooks` 构造后立刻塞进来）：工具桥接据此装 `claim_files`。 */
+	claimStore?: ClaimStore;
 	onQuit?: () => boolean;
 	onRunEvent?: (event: PluginRunEvent) => void;
 	onConversationChanged?: () => void;
@@ -102,6 +111,8 @@ export class UniversalAgentService implements EngineService {
 				onQuit: () => this.onQuit?.() ?? false,
 				onRunEvent: (event) => this.onRunEvent?.(event),
 				onConversationChanged: () => this.onConversationChanged?.(),
+				schedulerStore: () => this.schedulerStore,
+				claimStore: () => this.claimStore,
 			});
 			this.sessions.set(clientId, session);
 			session.attachSink(send);

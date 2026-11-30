@@ -306,6 +306,8 @@ export interface HostFaceDeps extends HostFaceFactories {
 	isDisposed(): boolean;
 	/** 引擎共享子代理账本（跨客户端过户共用） */
 	subagentsRegistry?: import("../domains/subagents/registry.js").SubagentRegistry;
+	/** 跨对话协作宿主（与 `communicate` 工具同一支）：子代理 `handoff` 的 send 通道。 */
+	communication?: import("./communication-host.js").CommunicationHostBundle;
 	getRuntimes?: () => Iterable<ClientRuntime>;
 	findRuntime?: (clientId: string) => ClientRuntime | undefined;
 	/** 模式开关的唯一切换点（写工具门禁与快照投影都读它）。 */
@@ -530,6 +532,7 @@ export function createHostFaces(deps: HostFaceDeps): HostFaces {
 		runtime,
 		sessions,
 		now: () => Date.now(),
+		...(deps.communication ? { communication: deps.communication } : {}),
 		...(deps.subagentsRegistry ? { registry: deps.subagentsRegistry } : {}),
 		...(deps.getRuntimes ? { getRuntimes: deps.getRuntimes } : {}),
 		...(deps.findRuntime ? { findRuntime: deps.findRuntime } : {}),

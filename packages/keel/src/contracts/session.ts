@@ -27,6 +27,11 @@ export interface TurnCapableSession {
 	getLastAssistantText?(): string | undefined;
 	getAvailableThinkingLevels?(): string[];
 	subscribe?(listener: (event: unknown) => void): () => void;
+	/**
+	 * 压缩上下文（模型主动压缩 `compact_context` 的唯一执行口）：指令文本由宿主拼好。
+	 * 缺省 = 该会话不支持主动压缩（调用方自己判，别假装成功）。
+	 */
+	compact?(instructions?: string): Promise<unknown> | unknown;
 	/** 换模型：参数据是 SDK 的模型对象（由 `ModelAdminPort` / catalog 解析后传进来）。 */
 	setModel?(model: unknown): Promise<void> | void;
 	setThinkingLevel?(level: string, options?: { persist?: boolean }): void;

@@ -10,6 +10,12 @@ import { makeBrowserDesignTool } from "./browser-design-tool.js";
 import { makeLspTool } from "./lsp-tool.js";
 import { makePatchTool } from "./patch-tool.js";
 import { makePresentFilesTool } from "./present-files-tool.js";
+import { makeScheduleTool } from "./schedule-agent-tool.js";
+import { makeSkillTool, type SkillCatalogEntry } from "./skill-tool.js";
+import type { SchedulerStore } from "./scheduler-tasks.js";
+import { makeClaimFilesTool } from "./claim-files-tool.js";
+import type { ClaimStore } from "./claim-store.js";
+import { makeCanvasTool } from "./canvas/canvas-agent-tool.js";
 import { makePersistentTerminalTools, type PersistentTerminalToolsOptions, type TerminalManager } from "./terminals.js";
 
 export interface KeelHostToolsOptions {
@@ -22,6 +28,14 @@ export interface KeelHostToolsOptions {
 	askUser?: AskUserPort;
 	terminals?: TerminalManager;
 	terminalOptions?: PersistentTerminalToolsOptions;
+	/** 定时任务调度存储（宿主单源 `SchedulerStore`）；缺省 = 不注册 `schedule`。 */
+	schedule?: { store: () => SchedulerStore | undefined };
+	/** 技能目录（宿主发现：`.pi/skills` 等）；缺省 = 不注册 `skill`。 */
+	skills?: () => SkillCatalogEntry[];
+	/** 并行认领表（全局单源，与标准引擎共用）；缺省 = 不注册 `claim_files`。 */
+	claimFiles?: { store: () => ClaimStore | undefined; title?: (conversationId?: string) => string };
+	/** 画布流水线编辑（只读 dataDir）；缺省 = 不注册 `canvas`。 */
+	canvas?: { dataDir: string };
 }
 
 export function buildKeelHostTools(options: KeelHostToolsOptions): ToolDefinition[] {
@@ -40,9 +54,47 @@ export function buildKeelHostTools(options: KeelHostToolsOptions): ToolDefinitio
 		makeBrowserScriptTool(pageClient, options.conversationId),
 		makeBrowserDesignTool(pageClient, options.conversationId),
 		makePresentFilesTool(options.cwd, { getLang: options.getLang }),
+		...(options.skills ? [makeSkillTool({ listSkills: options.skills }, options.getLang)] : []),
 		makeLspTool({ cwd: options.cwd, ownerId: options.ownerId, lang: options.getLang }),
 		makePatchTool({ cwd: options.cwd, ownerId: options.ownerId, lang: options.getLang }),
 		makeAgentBotTool(),
 		makeBgTaskTool({ background: options.background ?? (() => undefined) }),
+		...(options.claimFiles
+			? [
+					makeClaimFilesTool(
+						{
+							cwd: () => options.cwd,
+							self: () => ({
+								convId: options.conversationId ?? "",
+								title: options.claimFiles?.title?.(options.conversationId) ?? "",
+							}),
+							store: options.claimFiles.store,
+						},
+						options.getLang,
+					),
+				]
+			: []),
+		...(options.canvas
+			? [makeCanvasTool({ dataDir: options.canvas.dataDir, getCwd: () => options.cwd }, options.getLang)]
+			: []),
+		/**
+		 * 定时任务：调度器只有一个（宿主 `SchedulerStore`），所以 `list` / `cancel` 与标准引擎看到的是
+		 * 同一批任务；但这些引擎**不能唤醒自己的对话**，创建出来的任务只能无头执行，
+		 * 因此 `delivery: "panel"`（报告进面板历史，不谎报投回本对话）。
+		 */
+		...(options.schedule
+			? [
+					makeScheduleTool(
+						{
+							store: options.schedule.store,
+							cwd: () => options.cwd,
+							activeConversationId: () => "",
+							delivery: "panel",
+						},
+						undefined,
+						options.getLang,
+					),
+				]
+			: []),
 	];
 }

@@ -28,6 +28,8 @@ import type { MobileNotificationEvent } from "../mobile-notification-events.js";
 import { ClientRuntime } from "./client-runtime.js";
 import type { SessionRegistry } from "./session-registry.js";
 import { createEngineSessionRegistry } from "./engine-sessions.js";
+import { createCommunicationHost } from "./communication-host.js";
+import { takeManualCompaction } from "./manual-compaction.js";
 import type { Conversation } from "../kernel/conversation/index.js";
 import { CoreEngineNotReadyError } from "../contracts/core-engine-errors.js";
 import type { ServerLang } from "../i18n.js";
@@ -143,6 +145,40 @@ export function assembleClient(ctx: ClientAssemblyContext): {
 	ctx.askWaiters.set(clientId, askWaiter);
 	ctx.approvalWaiters?.set(clientId, approvalWaiter);
 
+	/**
+	 * 跨对话协作宿主：`communicate` 工具与子代理的 `handoff` 共用同一支（同一份地址表）。
+	 * 投递只走 `runtime.noteConversation`（唯一喂轮出口），`escalate` 走 ask 问卷。
+	 */
+	const communication = createCommunicationHost({
+		runtime: () => runtime,
+		askUser: (conversationId, questions, signal) => askWaiter.askUser(questions, signal, conversationId),
+	});
+
+	/**
+	 * 执行排队的模型主动压缩：指令文本是宿主在工具调用时拼好的（压缩保留规范在宿主叶子），
+	 * 这里只负责「开闸 → 压 → 失败也要开闸」。失败必须把门清掉，否则对话永久卡在压缩态。
+	 */
+	const runManualCompaction = async (conversationId: string): Promise<void> => {
+		const conv = runtime.registry.get(conversationId);
+		if (!conv) return;
+		const request = takeManualCompaction(conv);
+		if (!request) return;
+		try {
+			const opened = await sessions.ensure(conv);
+			if (!opened.session.compact) throw new Error("this session does not support manual compaction");
+			await opened.session.compact(request.instructions);
+		} catch (error) {
+			conv.setCompaction(null);
+			const message = error instanceof Error ? error.message : String(error);
+			runtime.options.transport.send({
+				type: "notice",
+				level: "warning",
+				text: `上下文压缩失败：${message}`,
+				textEn: `Context compaction failed: ${message}`,
+			});
+		}
+	};
+
 	const sessions = createEngineSessionRegistry({
 		agentDir: options.agentDir ?? cwd,
 		cwd,
@@ -165,6 +201,11 @@ export function assembleClient(ctx: ClientAssemblyContext): {
 		langOf: (cid) => ctx.langOf(cid),
 		// LSP：诊断查询与 `lsp` 工具定义都从宿主叶子进来（内核不 spawn 语言服务器）。
 		lsp: options.lsp,
+		// 定义归宿主的工具（schedule / present_files / skill）：实现全在宿主，内核只挂定义。
+		hostTools: options.hostTools,
+		// 跨对话协作（communicate）：投递走 runtime.noteConversation（唯一喂轮出口），
+		// escalate 走 ask 问卷；队列/限额/环检测都在内核单例里。
+		communication,
 		mcpProjects: options.mcpProjects,
 		bots: options.bots,
 		getRuntime: () => runtime,
@@ -198,6 +239,9 @@ export function assembleClient(ctx: ClientAssemblyContext): {
 				if ((ctx.sockets.get(runtime.clientId)?.size ?? 0) === 0) {
 					ctx.onTurnSettledOffline?.(runtime.clientId, runtime);
 				}
+				// `compact_context` 排队的那次压缩在这里落地：工具在回合中间只能登记，
+				// 真压必须等这一轮收口（否则会把当前轮 abort 掉）。
+				void runManualCompaction(conversationId);
 			},
 		},
 		goalRun: options.goalRun
@@ -337,6 +381,7 @@ export function assembleClient(ctx: ClientAssemblyContext): {
 		dshPatches: options.dshPatches,
 		enginePermissionMode: options.enginePermissionMode,
 		subagentsRegistry: ctx.subagentsRegistry,
+		communication,
 		getRuntimes: () => ctx.runtimes.values(),
 		findRuntime: (cid: string) => ctx.runtimes.get(cid),
 		clientId,

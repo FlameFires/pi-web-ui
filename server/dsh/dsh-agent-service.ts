@@ -36,6 +36,9 @@ import { QuiesceRejectedError } from "../../packages/keel/src/contracts/quiesce.
 
 import { NATIVE_COMMANDS, parseSlash } from "../slash-commands.js";
 import { discoverDiskSkills, readSkillInstruction } from "../skill-discovery.js";
+import type { SkillCatalogEntry } from "../skill-tool.js";
+import type { SchedulerStore } from "../scheduler-tasks.js";
+import type { ClaimStore } from "../claim-store.js";
 import {
 	scanAtMentions,
 	formatPromptWithSkills,
@@ -489,6 +492,10 @@ export class DshClientSession {
 	onConversationChanged?: () => void;
 	private lastPluginConversationId = "";
 	pluginToolsProvider: ((cwd?: string) => unknown[]) | undefined;
+	/** 定时任务调度存储（宿主单源，`wireEngineHooks` 构造后立刻塞进来）：工具桥接据此装 `schedule`。 */
+	schedulerStore?: SchedulerStore;
+	/** 并行认领表（全局单源）：工具桥接据此装 `claim_files`。 */
+	claimStore?: ClaimStore;
 	mcpProjects:
 		| (() =>
 				| {
@@ -1464,7 +1471,33 @@ export class DshClientSession {
 							killJob: (id: string) => ({ ok: Boolean(this.backgroundTasks!.killJob(this.clientId, id)) }),
 						} as unknown as import("../../packages/keel/src/contracts/background.js").BackgroundPort)
 					: undefined,
+			// 定时任务：调度器只有一个，list/cancel 与标准引擎看到的是同一批任务。
+			...(this.schedulerStore ? { schedule: { store: () => this.schedulerStore } } : {}),
+			...(this.claimStore
+				? {
+						claimFiles: {
+							store: () => this.claimStore,
+							title: (id?: string) => (id ? (this.convs.get(id)?.title ?? "") : ""),
+						},
+					}
+				: {}),
+			canvas: { dataDir: this.dataDir },
+			skills: () => this.bridgeSkills(cwd),
 		});
+	}
+
+	/** 工具桥接里的 `skill` 目录：磁盘发现的技能减去设置里禁用的那些。 */
+	private bridgeSkills(cwd: string): SkillCatalogEntry[] {
+		const disabled = new Set(this.stateStore.getSettings(this.clientId)?.disabledSkills ?? []);
+		return discoverDiskSkills({ cwd, agentDir: this.agentDir })
+			.filter((s) => !s.disableModelInvocation && !disabled.has(s.name))
+			.map((s) => ({
+				name: s.name,
+				description: s.description,
+				filePath: s.filePath,
+				...(s.source ? { source: s.source } : {}),
+				...(s.scope ? { scope: s.scope } : {}),
+			}));
 	}
 
 	private toolBridgeCandidates(cwd = this.cwd, conversationId?: string) {
@@ -6948,6 +6981,10 @@ export class DshAgentService implements EngineService {
 	pluginCommandsProvider: (() => PluginCommandDef[]) | undefined;
 	pluginBgTasksProvider: (() => BgServer[]) | undefined;
 	pluginStopBgTask: ((taskId: string) => boolean) | undefined;
+	/** 定时任务调度存储（宿主单源，`wireEngineHooks` 构造后立刻塞进来）。 */
+	schedulerStore?: SchedulerStore;
+	/** 并行认领表（全局单源）。 */
+	claimStore?: ClaimStore;
 
 	constructor(
 		private cwd: string,
@@ -7120,6 +7157,8 @@ export class DshAgentService implements EngineService {
 		cs.onRunEvent = this.onRunEvent;
 		cs.onConversationChanged = this.onConversationChanged;
 		cs.pluginToolsProvider = this.pluginToolsProvider;
+		cs.schedulerStore = this.schedulerStore;
+		cs.claimStore = this.claimStore;
 		cs.mcpProjects = this.mcpProjects;
 		cs.pluginCommandsProvider = this.pluginCommandsProvider;
 		cs.pluginBgTasksProvider = this.pluginBgTasksProvider;

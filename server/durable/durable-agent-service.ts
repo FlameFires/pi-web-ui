@@ -13,6 +13,8 @@ import { UniversalSession } from "../universal/universal-session.js";
 import { DurableAgentDriver } from "./durable-driver.js";
 import { getAppVersion } from "../pkg-info.js";
 import type { BackgroundTaskService } from "../background-task-service.js";
+import type { SchedulerStore } from "../scheduler-tasks.js";
+import type { ClaimStore } from "../claim-store.js";
 
 export class DurableAgentService implements EngineService {
 	private readonly cwd: string;
@@ -30,6 +32,10 @@ export class DurableAgentService implements EngineService {
 
 	pluginCommandsProvider?: () => PluginCommandDef[];
 	pluginToolsProvider?: (cwd?: string) => unknown[];
+	/** 定时任务调度存储（宿主单源，`wireEngineHooks` 构造后立刻塞进来）：工具桥接据此装 `schedule`。 */
+	schedulerStore?: SchedulerStore;
+	/** 并行认领表（全局单源）。 */
+	claimStore?: ClaimStore;
 	onQuit?: () => boolean;
 	onRunEvent?: (event: PluginRunEvent) => void;
 	onConversationChanged?: () => void;
@@ -86,6 +92,8 @@ export class DurableAgentService implements EngineService {
 				onQuit: () => this.onQuit?.() ?? false,
 				onRunEvent: (event) => this.onRunEvent?.(event),
 				onConversationChanged: () => this.onConversationChanged?.(),
+				schedulerStore: () => this.schedulerStore,
+				claimStore: () => this.claimStore,
 			});
 			this.sessions.set(clientId, session);
 			session.attachSink(send);

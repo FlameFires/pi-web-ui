@@ -14,6 +14,7 @@ import { createGuardedBuiltinTools } from "../adapters/tools/guarded.js";
 import { makeBgTaskTool } from "../adapters/tools/bg-task.js";
 import { makePatchTool } from "../adapters/tools/patch.js";
 import { makeBrowserPageTool } from "../browser-page-tool.js";
+import type { PageCallFn } from "../contracts/page.js";
 import { wrapPatchToolWithPermission, type AskApprovalFn, type ToolGuardHook } from "../tool-guards.js";
 import { approvalSuppressionReason } from "../tool-approval.js";
 import { LOAD_TOOLS_TOOL_NAME } from "../tool-names.js";
@@ -38,6 +39,11 @@ import type { PluginToolsBinder } from "./plugin-tools-binder.js";
 import type { PluginAgentToolFilter } from "../adapters/tools/plugin-agent-tools.js";
 import type { PluginRunEvent, PluginToolEvent } from "../contracts/plugin.js";
 import type { LspPort } from "../contracts/lsp.js";
+import type { HostToolPorts } from "../contracts/host-tools.js";
+import { sessionHostToolsOf } from "./session-tool-mounts.js";
+import { formatPlanSummary } from "../domains/goals/plan-store.js";
+import type { CommunicationHostBundle } from "./communication-host.js";
+import { hostOwnedToolsOf } from "./host-tool-mounts.js";
 
 export interface EngineSessionDeps {
 	agentDir: string;
@@ -65,6 +71,10 @@ export interface EngineSessionDeps {
 	langOf(clientId: string): string;
 	/** LSP（宿主叶子 `server/lsp-tool.ts`）：内核只挂载工具定义与转发诊断，不 spawn 语言服务器。 */
 	lsp?: LspPort;
+	/** 定义归宿主的工具（`schedule` / `present_files` / `skill`）：实现全在宿主，内核只挂载定义。 */
+	hostTools?: HostToolPorts;
+	/** 跨对话协作宿主（`communicate`）：投递只走 `runtime.noteConversation`（唯一喂轮出口）。 */
+	communication?: CommunicationHostBundle;
 	mcpProjects?: () => { retain(cwd: string): () => void; prepare(cwd: string): Promise<unknown> } | undefined;
 	/** 压缩 sidecar（宿主 `server/compaction-state.ts`）：落/清「上次压缩被中断」标记（#1042）。 */
 	compactionMarker?: import("./session-compaction.js").CompactionMarkerPort;
@@ -212,32 +222,49 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 		runtime.publisher.request();
 	};
 
-	/**
-	 * `lsp` 工具定义归宿主（`LspPort.tool` 要拉起语言服务器子进程，内核不 spawn），内核只挂载：
-	 * 给了就进同一个模式门控数组，没给（缺省 = 能力未接）就一条也不注册。
-	 * 数组元素本来就走 `unknown`（宿主给的 SDK 工具定义，形状由 SDK 保证），所以这里不需要 cast。
-	 */
-	const lspToolsOf = (conv: Conversation): unknown[] => {
-		const makeTool = deps.lsp?.tool;
-		if (!makeTool) return [];
-		return [makeTool({ cwd: conv.meta.cwd, lang: () => deps.langOf(deps.clientId) })];
+	/** 页内操作：跨客户端的运行时优先（后台执行 / 手机侧发起时也找得到那个浏览器）。 */
+	const pageCallOf = (conv: Conversation): PageCallFn => {
+		return (req, sig) => {
+			const currentClientId = conv.meta.clientId;
+			const targetRt =
+				typeof currentClientId === "string" && currentClientId.length > 0
+					? deps.findRuntime?.(currentClientId)
+					: undefined;
+			const caller = targetRt ?? deps.getRuntime();
+			return (
+				caller.handlers().pageCall?.(req, sig, conv.id) ?? Promise.resolve({ ok: false, error: "pageCall not ready" })
+			);
+		};
 	};
 
-	/**
-	 * `agent_bot` 工具定义归宿主（依赖设备中心草案仓库）：只对普通主对话注册，
-	 * Bot 执行 / Bot 私聊 / 子代理均不注册。
-	 */
-	const agentBotToolsOf = (conv: Conversation): unknown[] => {
-		if (conv.meta.kind !== "user" || botFaceOf(conv)) return [];
-		const tool = deps.bots?.()?.creationTool?.();
-		return tool ? [tool] : [];
-	};
+	const hostOwnedTools = (conv: Conversation): unknown[] =>
+		hostOwnedToolsOf({
+			conv,
+			lsp: deps.lsp,
+			hostTools: deps.hostTools,
+			agentBotTool: deps.bots?.()?.creationTool,
+			isBotFace: Boolean(botFaceOf(conv)),
+			lang: () => deps.langOf(deps.clientId),
+			pageCall: pageCallOf(conv),
+		});
 
 	return createRegistry();
 
 	function createRegistry(): SessionRegistry {
 		/** 门控只需要「按对话取会话」，而会话注册表正是本函数的返回值：先留口子，建好再补上。 */
 		let registry: SessionRegistry | undefined;
+		const sessionTools = (conv: Conversation): unknown[] =>
+			sessionHostToolsOf({
+				conv,
+				isBotFace: Boolean(botFaceOf(conv)),
+				lang: () => deps.langOf(deps.clientId),
+				hostTools: deps.hostTools,
+				communication: deps.communication,
+				messages: () => registry?.get(conv.id)?.session.messages ?? [],
+				updatePlan: (steps, activeStepId) =>
+					deps.getRuntime().handlers().updatePlan?.(steps, activeStepId, conv.id) ?? null,
+				describePlan: formatPlanSummary,
+			});
 		const gating = createToolGating({
 			clientId: deps.clientId,
 			stateStore: deps.stateStore,
@@ -306,23 +333,10 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 							conversationId: conv.id,
 						}),
 						...(deps.subagents?.() ? [deps.subagents()!.toolFor(() => conv.id)] : []),
-						makeBrowserPageTool(
-							{
-								pageCall: (req, sig) => {
-									const currentClientId = conv.meta.clientId;
-									const targetRt =
-										typeof currentClientId === "string" && currentClientId.length > 0
-											? deps.findRuntime?.(currentClientId)
-											: undefined;
-									const caller = targetRt ?? deps.getRuntime();
-									return (
-										caller.handlers().pageCall?.(req, sig, conv.id) ??
-										Promise.resolve({ ok: false, error: "pageCall not ready" })
-									);
-								},
-							},
-							conv.id,
-						),
+						...sessionTools(conv),
+						// `browser_page` 的定义在内核；`browser_script` / `browser_design` 的定义在宿主，
+						// 三件走同一支 `pageCallOf(conv)`（宿主那两件由 `hostOwnedTools` 挂）。
+						makeBrowserPageTool({ pageCall: pageCallOf(conv) }, conv.id),
 						...(() => {
 							try {
 								const mgr = deps.getFaces().terminalOf?.(conv.id, conv.meta.cwd) as
@@ -368,10 +382,8 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 							getApprovalRules,
 							isApprovalEnabled,
 						),
-						// `lsp` 工具本体（定义归宿主）：与 `patch` 同一批门控，缺省（宿主没接）= 不注册。
-						...lspToolsOf(conv),
-						// `agent_bot`（一句话创建 Bot 草案，定义归宿主）：仅普通主对话注册。
-						...agentBotToolsOf(conv),
+						// 宿主工具（`lsp` / `agent_bot` / `schedule`，定义归宿主）：与 `patch` 同一批门控。
+						...hostOwnedTools(conv),
 						...deps.pluginTools.defsFor(deps.clientId, conv.id, deps.pluginToolFilter(deps.clientId, conv)),
 					],
 					{

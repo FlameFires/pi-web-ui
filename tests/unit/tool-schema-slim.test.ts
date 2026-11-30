@@ -166,7 +166,7 @@ const tools = {
 		return { description: tool.description as string, parameters: tool.parameters };
 	})(),
 	plan_update: (() => {
-		const tool = makePlanUpdateTool(host, () => "", noop, noop) as any;
+		const tool = makePlanUpdateTool(host) as any;
 		return { description: tool.description as string, parameters: tool.parameters };
 	})(),
 	compact_context: (() => {

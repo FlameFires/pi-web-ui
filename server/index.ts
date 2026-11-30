@@ -150,6 +150,16 @@ import { createDeviceLanAccess } from "./device-center/device-lan-access.js";
 import { isSelfAuthenticatedWebhook } from "./device-center/hub-webhooks.js";
 
 import { createHostMetricsSampler } from "./host-metrics.js";
+import { makeScheduleTool } from "./schedule-agent-tool.js";
+import { makePresentFilesTool } from "./present-files-tool.js";
+import { makeSkillTool, type SkillCatalogEntry } from "./skill-tool.js";
+import { makeBrowserScriptTool } from "./browser-script-tool.js";
+import { makeBrowserDesignTool } from "./browser-design-tool.js";
+import { makeClaimFilesTool } from "./claim-files-tool.js";
+import { ClaimStore } from "./claim-store.js";
+import { makeCanvasTool } from "./canvas/canvas-agent-tool.js";
+import { buildCompactionInstructions, makeCompactContextTool } from "./compact-context-tool.js";
+import { discoverDiskSkills } from "./skill-discovery.js";
 import { SchedulerStore } from "./scheduler-tasks.js";
 import { deliverScheduledRun, type SchedulerWakeReceipt } from "./scheduler-delivery.js";
 import { BackgroundExecutorRegistry } from "./background-executors.js";
@@ -1871,6 +1881,23 @@ function activeEngines(): EngineService[] {
 	return list;
 }
 
+/**
+ * 技能目录（单源：磁盘发现 `server/skill-discovery.ts`）减去该客户端设置里禁用的那些。
+ * 只有 `skill` 工具用它；SDK 自己注入的 `<available_skills>` 走 resourceLoader，两处互不覆盖。
+ */
+function skillCatalogFor(clientId: string, cwd: string): SkillCatalogEntry[] {
+	const disabled = new Set(sharedStateStore.getSettingsSnapshot(clientId)?.disabledSkills ?? []);
+	return discoverDiskSkills({ cwd, agentDir: getAgentDir() })
+		.filter((s) => !s.disableModelInvocation && !disabled.has(s.name))
+		.map((s) => ({
+			name: s.name,
+			description: s.description,
+			filePath: s.filePath,
+			...(s.source ? { source: s.source } : {}),
+			...(s.scope ? { scope: s.scope } : {}),
+		}));
+}
+
 function ensureEngine(engine: EngineId): EngineService {
 	if (engine === "agy") {
 		if (!agyServiceInstance) {
@@ -2088,6 +2115,58 @@ function ensureEngine(engine: EngineId): EngineService {
 			lsp: {
 				liveDiagnostics: (absPath, cwd) => getLiveLspDiagnostics(absPath, cwd),
 				tool: ({ cwd, lang }) => makeLspTool({ cwd, lang }),
+			},
+			// 定义归宿主的工具（内核只决定「挂给哪个对话」）：实现在宿主叶子里。
+			hostTools: {
+				// 定时任务：调度存储 / cron 解析 / 投递策略全在宿主叶子。
+				// `scheduler` 在模块末尾才构造（统一由 backgroundExecutors boot），所以这里只能延迟读：
+				// 工具执行期它一定已经在了（建会话 / 跑工具都晚于模块初始化）。
+				schedule: ({ cwd, conversationId, sessionFile, lang }) =>
+					makeScheduleTool(
+						{
+							store: () => scheduler,
+							cwd: () => cwd,
+							activeConversationId: () => conversationId,
+							// 转录里登记过的 schedule 调用要被历史截断/丢弃时能取消（老 #966 口径）。
+							executionSource: () => ({ cwd, conversationId, sessionFile: sessionFile?.() ?? "" }),
+						},
+						conversationId,
+						lang as () => ServerLang,
+					),
+				// 把文件/图片呈现给用户（与桥接共用同一个工具定义）。
+				presentFiles: ({ cwd, lang }) => makePresentFilesTool(cwd, { getLang: lang as () => ServerLang }),
+				// 技能：目录来自磁盘发现，减去该客户端设置里禁用的那些。
+				skill: ({ cwd, clientId, lang }) =>
+					makeSkillTool({ listSkills: () => skillCatalogFor(clientId, cwd) }, lang as () => ServerLang),
+				// 浏览器两件（定义在宿主）：与内核的 `browser_page` 共用同一支 pageCall。
+				browserScript: ({ conversationId }, pageCall) => makeBrowserScriptTool({ pageCall }, conversationId),
+				browserDesign: ({ conversationId }, pageCall) => makeBrowserDesignTool({ pageCall }, conversationId),
+				// 并行认领表：认领表是全局单源（跨对话/跨引擎互斥），一个实例给所有引擎共用。
+				claimFiles: ({ cwd, conversationId, title, lang }) =>
+					makeClaimFilesTool(
+						{ cwd: () => cwd, self: () => ({ convId: conversationId, title }), store: () => claimStore },
+						lang as () => ServerLang,
+					),
+				// 模型主动压缩：指令文本归宿主（压缩保留规范也在这里），排队与执行归内核。
+				compactContext: ({ conversationId, lang }, sink) =>
+					makeCompactContextTool(
+						{
+							conversationId: () => conversationId,
+							getContextStats: () => sink.stats(),
+							scheduleCompaction: (pending) =>
+								sink.enqueue({
+									instructions: buildCompactionInstructions(pending.focus, pending.summary),
+									focus: pending.focus,
+									...(pending.keepRecentTokens === undefined
+										? {}
+										: { keepRecentTokens: pending.keepRecentTokens }),
+									...(pending.summary ? { summary: pending.summary } : {}),
+								}),
+						},
+						lang as () => ServerLang,
+					),
+				// 画布流水线编辑：runtime / broadcaster 已在模块里设好，工具只认 dataDir 与 cwd。
+				canvas: ({ cwd, lang }) => makeCanvasTool({ dataDir: DATA_DIR, getCwd: () => cwd }, lang as () => ServerLang),
 			},
 			enginePermissionMode: (sinks) =>
 				createCoreEnginePermissionMode({
@@ -2438,6 +2517,8 @@ const remoteSshService = new RemoteSshService(DATA_DIR);
 setGlobalRemoteSshService(remoteSshService);
 pluginMgr.provideService("host", "remoteSsh", remoteSshService);
 
+/** 并行认领表的唯一实例：pi 与工具桥接（Claude/Codex/DSH…）共用同一份，跨引擎互斥才成立。 */
+const claimStore = new ClaimStore(join(DATA_DIR, "file-claims.json"));
 const canvasOrchestrator = new CanvasOrchestrator(CWD, DATA_DIR, (eng) => ensureEngine(eng));
 setCanvasRuntime(canvasOrchestrator);
 const broadcastCanvas: Parameters<CanvasOrchestrator["setBroadcaster"]>[0] = (msg) => {
@@ -2626,6 +2707,10 @@ wireEngineHooks = (svc: EngineService) => {
 	svc.onQuit = scheduleQuit;
 	if ("schedulerStore" in svc) {
 		(svc as unknown as { schedulerStore: typeof scheduler }).schedulerStore = scheduler;
+	}
+	// 并行认领表：与调度器同一支「构造后注入」的口子（全局单源，跨引擎互斥才成立）。
+	if ("claimStore" in svc) {
+		(svc as unknown as { claimStore: typeof claimStore }).claimStore = claimStore;
 	}
 };
 for (const s of activeEngines()) wireEngineHooks(s);

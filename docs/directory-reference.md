@@ -98,7 +98,7 @@ server/
 ├── tool-manager.ts         # ★ Agent 工具统一开关：AGENT_TOOL_CATALOG ＋ tool_manage 出入口（setAgentToolEnabled/applyAgentToolsGating），持久化只有 disabledAgentTools
 ├── tool-bridge-settings.ts # 非 pi 引擎工具桥配置：按引擎持久化、旧全局字段迁移回退、外部 MCP 名单剥离
 ├── tool-bridge-inventory.ts # 共享桥接候选库存：宿主/插件/外部 MCP/引擎原生分类、去重与按配置筛选
-├── tool-bridge-host.ts     # Universal 与 DSH 共用的 keel 宿主工具构造器（terminal、浏览器、present_files、lsp、patch 等）
+├── tool-bridge-host.ts     # Universal 与 DSH 共用的 keel 宿主工具构造器（terminal、浏览器、present_files、skill、lsp、patch、schedule 等）
 ├── tool-approval.ts        # 人机协同拦截与改写执行（HITL：Edit & Run），门禁在 ClientSession.askApproval
 ├── approval-rules.ts       # ★ 审批规则库与匹配引擎（ApprovalRulesStore：<dataDir>/approval-rules.json，多工具/多字段/多模式规则；ask/deny/allow 三种动作；纯函数评估）
 ├── compact-context-tool.ts # ★ 主动压缩上下文工具（compact_context）：模型自己写压缩正文（必填 summary，长度/分节门禁），回合后生效，不再另发摘要请求
@@ -115,7 +115,7 @@ server/
 ├── skill-tool.ts           # 让 AI 按名取技能全文（名录 + skill 工具）
 ├── claim-files-tool.ts     # 文件认领（claim_files）：并行冲突的事前打招呼
 ├── claim-store.ts          # 文件认领表（claim store）+ 触碰 sidecar
-├── conversation-read-tool.ts # 让 AI（含子代理）读取别的对话（list 看运行+历史，read 分页读）
+├── conversation-read-tool.ts # 「读另一条对话」的宿主契约（随手问用；独立的 conversation_read 工具已删，读转录归 conversation）
 ├── conversation-touches.ts # 会话「触碰文件集」提取（纯函数，零 node 依赖）
 ├── question-params.ts      # ★ 结构化提问 schema 单源（富档给 ask_user_question；communicate / conversation 只收纯文本 message，问题/回答在状态机折成内部结构）
 ├── delegate-task.ts        # 结构化派单工具 delegate_task（委派协议的代码级硬化）
