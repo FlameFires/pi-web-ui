@@ -1,4 +1,5 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -55,9 +56,10 @@ class StubHistoryDriver extends BaseAgentDriver {
 }
 
 const tempDirs: string[] = [];
-afterEach(() => {
+// Windows 上会话/存储的文件句柄释放有延迟：直接 rmSync 会 EPERM，按仓库惯例带重试。
+afterEach(async () => {
 	while (tempDirs.length > 0) {
-		rmSync(tempDirs.pop()!, { recursive: true, force: true });
+		await rm(tempDirs.pop()!, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 	}
 });
 

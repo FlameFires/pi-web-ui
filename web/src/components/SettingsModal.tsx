@@ -5,7 +5,6 @@ import { AGENT_TOOL_CATALOG, filterToolsByPreset } from "../../../server/tool-ma
 import { appSend, useAppGlobals, useEngineStatuses } from "../app-globals";
 import { isDesktopShell } from "../desktop";
 import { useI18n, useT } from "../i18n";
-import { loadPromptHistory } from "../prompt-history";
 import { useSettingsSync } from "../settings-sync";
 import { useEscapeKey } from "../shortcut-stack";
 import type { CommandDef, UiSettingsState, UiSkillInfo } from "../types";
@@ -20,6 +19,7 @@ import { useNarrowLayout } from "./settings-mobile/use-narrow-layout";
 import { OFFICIAL_PLUGINS_REPO_URL, pluginOfficialUrl } from "./settings/plugin-links";
 import type { SettingsModalProps, SettingsPatch, SettingsTab } from "./settings/types";
 import { GROUP_KEYS, TAB_GROUPS, useSettingsNav } from "./settings/use-settings-nav";
+import { usePromptHistoryCount } from "./settings/use-prompt-history-count";
 
 export { OFFICIAL_PLUGINS_REPO_URL, pluginOfficialUrl };
 
@@ -148,23 +148,7 @@ function LoadedSettingsModal({
 	}, [isDsh]);
 
 	const [presetShareFor, setPresetShareFor] = useState<{ name: string; tab: PresetShareTab } | null>(null);
-	const [phCount, setPhCount] = useState(() => {
-		try {
-			return loadPromptHistory().length;
-		} catch {
-			return 0;
-		}
-	});
-	const refreshPhCount = () => {
-		try {
-			setPhCount(loadPromptHistory().length);
-		} catch {
-			setPhCount(0);
-		}
-	};
-	useEffect(() => {
-		if (tab === "prompt-history") refreshPhCount();
-	}, [tab]);
+	const { count: phCount, refresh: refreshPhCount } = usePromptHistoryCount(tab);
 
 	const uiDiagnostics: UiDiagnostic[] = [];
 	const uiSlots = buildUiSlots(withPluginViewItems(chat.plugins), {

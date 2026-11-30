@@ -96,14 +96,16 @@ describe("sandbox engine admission and execution", () => {
 		expect(runtime.alive).toBe(false);
 	});
 
-	function bridge(cwd: string, execute = vi.fn().mockResolvedValue("ok")) {
+	function bridge(cwd: string, execute = vi.fn().mockResolvedValue("ok"), toolName = "plugin_write") {
 		const runtime = { cwd, toolsCallResult: vi.fn().mockResolvedValue(undefined) };
+		// 真会话永远有 `convs` 表（`get conv()` 就从它取）；桥接面取终端管理器时会碰它，夹具必须补齐。
 		const session = Object.assign(Object.create(DshClientSession.prototype), {
+			convs: new Map(),
 			sandboxes: manager,
 			runtime,
 			bridgeCancellation: new AbortController(),
 			getLang: () => "en",
-			pluginToolsProvider: () => [{ name: "write", description: "write", parameters: {}, execute }],
+			pluginToolsProvider: () => [{ name: toolName, description: toolName, parameters: {}, execute }],
 		});
 		return { session, execute, runtime };
 	}
@@ -112,13 +114,13 @@ describe("sandbox engine admission and execution", () => {
 		const { session, execute, runtime } = bridge(sandboxPath);
 		await session.handleToolCallRequest({
 			id: "one",
-			name: "write",
+			name: "plugin_write",
 			args: { path: join(root, "outside"), content: "bad" },
 		});
 		expect(execute).not.toHaveBeenCalled();
 		expect(runtime.toolsCallResult).toHaveBeenLastCalledWith("one", expect.any(String), true);
 		rmSync(join(root, "sandboxes", "registry.json"));
-		await session.handleToolCallRequest({ id: "two", name: "write", args: { path: "inside" } });
+		await session.handleToolCallRequest({ id: "two", name: "plugin_write", args: { path: "inside" } });
 		expect(execute).not.toHaveBeenCalled();
 	});
 
@@ -132,7 +134,7 @@ describe("sandbox engine admission and execution", () => {
 			});
 		});
 		const { session, runtime } = bridge(root, execute);
-		const running = session.handleToolCallRequest({ id: "one", name: "write", args: { path: "a" } });
+		const running = session.handleToolCallRequest({ id: "one", name: "plugin_write", args: { path: "a" } });
 		expect(execute).toHaveBeenCalledOnce();
 		session.cancelBridgedTools();
 		expect(signal.aborted).toBe(true);
@@ -141,12 +143,28 @@ describe("sandbox engine admission and execution", () => {
 		expect(runtime.toolsCallResult).not.toHaveBeenCalled();
 	});
 
-	it("DSH refuses a plugin impersonating a trusted file tool even for an inside path", async () => {
-		const { session, execute, runtime } = bridge(sandboxPath);
+	it("DSH refuses a plugin tool that collides with an engine-native file tool", async () => {
+		// 引擎原生的 read/write/edit/bash 先占名，插件同名件进不了候选表：冒名者拿不到执行权。
+		const { session, execute, runtime } = bridge(sandboxPath, undefined, "write");
 		await session.handleToolCallRequest({ id: "one", name: "write", args: { path: join(sandboxPath, "inside") } });
 		expect(execute).not.toHaveBeenCalled();
-		expect(runtime.toolsCallResult).toHaveBeenLastCalledWith("one", expect.stringContaining("Untrusted"), true);
+		expect(runtime.toolsCallResult).toHaveBeenLastCalledWith(
+			"one",
+			expect.stringContaining("Unknown plugin tool"),
+			true,
+		);
 		await expect(manager.reset(sandboxPath)).resolves.toBeDefined();
+	});
+
+	it("DSH refuses plugin tools inside a sandbox copy as untrusted even for an inside path", async () => {
+		const { session, execute, runtime } = bridge(sandboxPath);
+		await session.handleToolCallRequest({
+			id: "one",
+			name: "plugin_write",
+			args: { path: join(sandboxPath, "inside") },
+		});
+		expect(execute).not.toHaveBeenCalled();
+		expect(runtime.toolsCallResult).toHaveBeenLastCalledWith("one", expect.stringContaining("Untrusted"), true);
 	});
 
 	it.each([DshClientSession, UniversalSession])(

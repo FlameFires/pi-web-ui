@@ -111,10 +111,8 @@ export interface DispatchAssembly {
 
 /**
  * 一个客户端连接的分发表装配：`handlers()` 里那一大坨对象字面量与各域 handler 组的装配参数都在这里。
- *
- * 搬出 `client-runtime.ts` 的原因只有一个：那边要守住「运行时 = 状态 + 出帧 + 生命周期」，
- * 而各组 handler 的端口拼装是另一件事（每加一组就长十行）。**谁都没变**：域名、参数、顺序逐字保留。
- *
+ * 搬出 `client-runtime.ts` 只为守住「运行时 = 状态 + 出帧 + 生命周期」：各组 handler 的端口拼装是另一件事
+ * （每加一组就长十行）。**谁都没变**：域名、参数、顺序逐字保留。
  * 顺序即覆盖顺序（后 spread 的赢）：额外成员（`forkSession` / `setModel` / …）与对话级派发在最后。
  */
 export function createDispatchHandlers(runtime: DispatchRuntime): DispatchAssembly {

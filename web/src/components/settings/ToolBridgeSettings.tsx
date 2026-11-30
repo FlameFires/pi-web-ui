@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useT } from "../../i18n";
-import { getAgentToolEntry } from "../../../../server/tool-manager";
+import { getAgentToolEntry } from "../../../../packages/keel/src/tool-catalog";
 import { applyFlowState } from "../../tool-inventory";
 import type { ToolBridgeSettingsPatch, UiBridgedToolInfo, UiToolBridgeConfig, UiToolBridgeState } from "../../types";
 import { HintTip } from "../HintTip";

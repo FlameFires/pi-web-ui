@@ -40,6 +40,9 @@ import { HistoryRoots } from "./history-roots.js";
 
 export type ClientEnvView = Omit<SnapshotEnvView, "clientId" | "cwd" | "workspaceRoots">;
 
+/** `persistSessionTitle` 的回执：SDK 最终落盘的标题（没写回时 void）。 */
+type SessionTitleResult = { title: string } | void;
+
 /** 连接期帧：由组合根装配（适配器/域都在 app 层之外），运行时不自己认识它们。 */
 export interface ClientFrames {
 	pushSettings(): void;
@@ -72,10 +75,7 @@ export interface ClientRuntimeOptions extends GoalHostPorts {
 	presetTranscript?: () => PresetTranscriptPort | undefined;
 	/** 删会话文件前的路径谓词（缺省 fail-closed：一律拒绝）。 */ isAllowedPath?(path: string): boolean;
 	/** 把归一后的标题追加进对话转录（缺省只改内存）；返回 SDK 最终落盘的标题。 */
-	persistSessionTitle?(
-		sessionFile: string,
-		title: string,
-	): Promise<{ title: string } | void> | { title: string } | void;
+	persistSessionTitle?(sessionFile: string, title: string): Promise<SessionTitleResult> | SessionTitleResult;
 	/** 终端管理器来源（缺省 = 终端能力未接）。 */ terminalManagerFor?(conversationId: string): unknown;
 	/** 当前语言（notice/工具文案用）。 */ getLang?(): string;
 	/** 前端回包：审批。返回 true = 真的结算了这一条。 */
@@ -114,10 +114,7 @@ export interface ClientRuntimeOptions extends GoalHostPorts {
 	commandsPathOf?: (workspaceRoot: string) => string;
 	/** 后台任务面（宿主 `bg-servers` + `job-runner`）；缺省 = 该能力未接。 */
 	background?: () => BackgroundPort | undefined;
-	/**
-	 * 对话级 bash 中止表（内核 `BashKills`）：由 `CoreEngine` 建一份（与工具执行的登记同一份），
-	 * `abortBash` 靠它真中止。缺省 = 未接（`abortBash` 同步抛）。
-	 */
+	/** 对话级 bash 中止表（内核 `BashKills`，与工具登记同一份）；缺省 = 未接（`abortBash` 同步抛）。 */
 	bashKills?: BashKills;
 	/** SCM 提交信息生成面（宿主 `server/core-scm-adapter.ts`）；缺省 = `scmGenCommitMessage` 同步抛。 */
 	scmCommitMessage?: () => ScmCommitMessagePort | undefined;

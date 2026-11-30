@@ -72,7 +72,7 @@ shared/
 ```
 server/
 ├── index.ts                # 入口：express 静态 + /ws 端点、消息分发、心跳、优雅停机
-├── protocol.ts             # ★ 唯一事实源：wire 协议类型（client↔server 消息）
+├── protocol.ts             # ★ 唯一事实源：wire 协议类型（client↔server 消息；画布那一大块在 packages/keel/src/protocol-canvas.ts，这里只 type-only 再导出）
 ├── protocol-version.ts     # wire 协议版本（新旧端互斥时顶掉旧 tab）
 ├── stt-service.ts          # ★ STT 引擎注册表：插件注册/注销、按引擎串行、音频与结果限额、取消
 ├── agent-service.ts        # 核心：ClientSession（每客户端一个会话组，可并行多个对话）+ AgentService

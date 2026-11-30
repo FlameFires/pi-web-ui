@@ -130,7 +130,7 @@ describe("Codex engine wiring", () => {
 		expect(index).toContain('EXPLICIT_ENGINE_ARG === "codex"');
 		expect(index).toContain('msg.engine === "codex"');
 		expect(index).toContain(
-			"driverFactory: (cwd) => new CodexDriver(cwd, { agentDir: getAgentDir(), dataDir: DATA_DIR })",
+			"driverFactory: (cwd) => new CodexAcpDriver(cwd, { agentDir: getAgentDir(), dataDir: DATA_DIR })",
 		);
 		expect(index).toContain("if (codexServiceInstance) list.push(codexServiceInstance)");
 		const protocol = readFileSync(sourceOf("protocol"), "utf8");

@@ -7,16 +7,16 @@ import {
 	type SubagentTemplateInfo,
 } from "../domains/subagents/host.js";
 import { createSubagentTool } from "../adapters/tools/subagent.js";
-import { modelKeyOf, parseModelId } from "../domains/models/project-memory.js";
+import { modelKeyOf } from "../domains/models/project-memory.js";
 import { getSubagentLedger, toLedgerEvidence } from "../subagent-ledger.js";
 import { collectTranscriptFacts, verifyEvidence } from "../subagent-evidence.js";
 import { conversationCommunication } from "../conversation-communication.js";
 import { communicateFrom, type CommunicationHostBundle } from "./communication-host.js";
 import { createSubagentNotices, type SubagentNoticeItem } from "./subagent-notices.js";
 import type { Conversation } from "../kernel/conversation/index.js";
-import type { TurnCapableSession } from "../contracts/session.js";
 import type { ClientRuntime } from "./client-runtime.js";
 import type { SessionRegistry } from "./session-registry.js";
+import { createSubagentModelChoice } from "./subagent-model-choice.js";
 
 export interface SubagentRuntimeOptions {
 	runtime: ClientRuntime;
@@ -137,105 +137,13 @@ export function createSubagentRuntime(options: SubagentRuntimeOptions): Subagent
 		notices.enqueue({ parentId, cwd: owner.cwd, isDisposed: () => owner.isDisposed(), item });
 	};
 
-	/**
-	 * 子代理的模型：`显式请求 → 模板模型 → 全局子代理默认模型 → 派发者当前模型`。
-	 * 必须在 `applyThinkingLevel` 之前落到 SDK 会话上，这样思考强度能按新模型能力收敛。
-	 *
-	 * 失败语义（#1060）：
-	 * - **显式指定**（`spec.model` 或模板的 `model`）解析不到 → 抛错，让派发失败，调用方拿到确定信号；
-	 * - **继承来的默认值**（全局默认模型或派发者模型）解析不到 → warning + 跟随派发者模型（非退化）。
-	 */
-	const applyModel = async (
-		session: TurnCapableSession,
-		ownerRuntime: ClientRuntime,
-		parentId: string,
-		spec: SubagentSpawnSpec,
-	): Promise<void> => {
-		if (!session.setModel) return;
-		const template = spec.templateName ? templateRows().find((row) => row.name === spec.templateName) : undefined;
-		const defaultModel =
-			ownerRuntime.options.stateStore?.()?.getSettingsSnapshot(ownerRuntime.clientId)?.subagentDefaultModel?.trim() ||
-			runtime.options.stateStore?.()?.getSettingsSnapshot(runtime.clientId)?.subagentDefaultModel?.trim() ||
-			"";
-
-		// 显式来源：调用方传的 model 或模板绑定的 model；继承来源：全局默认或派发者模型。
-		const explicitId = spec.model?.trim() || template?.model?.trim() || "";
-		const wantedId = explicitId || defaultModel;
-		const isExplicit = Boolean(explicitId);
-		const parentSession = (ownerRuntime.options.sessions ?? sessions).get(parentId)?.session;
-
-		if (wantedId) {
-			const parsed = parseModelId(wantedId);
-			const resolve = ownerRuntime.options.resolveModel ?? runtime.options.resolveModel;
-			const resolved = parsed && resolve ? await resolve(parsed.provider, parsed.id) : undefined;
-			if (resolved) {
-				try {
-					await session.setModel(resolved);
-					return;
-				} catch (error) {
-					const reason = error instanceof Error ? error.message : String(error);
-					if (isExplicit) {
-						throw new Error(
-							`子代理指定的模型设置失败：${wantedId}（${reason}）` +
-								`\nFailed to apply the requested subagent model: ${wantedId} (${reason})`,
-						);
-					}
-					sendWarning(
-						`子代理模型设置失败（将尝试跟随主对话）：${wantedId}（${reason}）`,
-						`Failed to set subagent model, falling back to parent: ${wantedId} (${reason})`,
-					);
-				}
-			} else if (isExplicit) {
-				// 显式指定但解析不到——区分「缺前缀」与「真没注册」两种原因。
-				if (!parsed) {
-					throw new Error(
-						`子代理指定的模型 id 缺少供应商前缀：${wantedId}（应写成 provider/model，例如 liteLLM/${wantedId}）` +
-							`\nSubagent model id is missing the provider prefix: ${wantedId} (expected format: provider/model, e.g. liteLLM/${wantedId})`,
-					);
-				}
-				throw new Error(
-					`子代理指定的模型不存在或供应商未注册：${wantedId}（用 /models 确认可用模型）` +
-						`\nSubagent model not found or provider not registered: ${wantedId} (use /models to list available models)`,
-				);
-			} else {
-				sendWarning(
-					`子代理默认模型不可用（将尝试跟随主对话）：${wantedId}`,
-					`Subagent default model unavailable, falling back to parent: ${wantedId}`,
-				);
-			}
-		}
-
-		if (!parentSession?.model) return;
-		try {
-			await session.setModel(parentSession.model);
-		} catch (error) {
-			const reason = error instanceof Error ? error.message : String(error);
-			sendWarning(
-				`子代理继承主对话模型失败（将按默认模型运行）：${reason}`,
-				`Failed to inherit parent model for subagent, keeping default: ${reason}`,
-			);
-		}
-	};
-
-	/**
-	 * 子代理的思考强度：`显式请求 → 模板档位 → 派发者当前档位`（老实现 `agent-service.ts:2038` 同序）。
-	 * 超出模型能力的档位由 SDK 自己收敛（`setThinkingLevel` 自带 clamp），收敛不算失败、不得发告警。
-	 */
-	const applyThinkingLevel = (session: TurnCapableSession, parentId: string, spec: SubagentSpawnSpec): void => {
-		const template = spec.templateName ? templateRows().find((row) => row.name === spec.templateName) : undefined;
-		const parentLevel = runtime.options.sessions?.get(parentId)?.session.thinkingLevel;
-		const wanted = spec.thinking?.trim() || template?.thinkingLevel?.trim() || parentLevel;
-		if (!wanted) return;
-		try {
-			session.setThinkingLevel?.(wanted);
-		} catch (error) {
-			const reason = error instanceof Error ? error.message : String(error);
-			sendWarning(
-				`子代理思考强度设置失败（将按当前档位运行）：${wanted}（${reason}）`,
-				`Failed to set subagent thinking level, keeping the current one: ${wanted} (${reason})`,
-			);
-		}
-	};
+	// 模型 / 思考强度的选择在 `subagent-model-choice.ts`（#1060 的失败语义也在那边）：这里只递现成的东西进去。
+	const { applyModel, applyThinkingLevel } = createSubagentModelChoice({
+		runtime,
+		sessions,
+		templateRows,
+		sendWarning,
+	});
 	const snapshotOf = (conv: Conversation, owner: ClientRuntime = runtime): SubagentSnapshot => {
 		const record = registry.get(conv.id);
 		const opened = owner.options.sessions?.get(conv.id);
