@@ -218,10 +218,7 @@ export class AcpConnection {
 				.then(
 					(result) => this.respond(message.id, result),
 					(error) =>
-						this.respondError(
-							message.id,
-							error instanceof Error ? error.message : `Unsupported ${this.label} request`,
-						),
+						this.respondError(message.id, error instanceof Error ? error.message : `Unsupported ${this.label} request`),
 				);
 			this.requests.add(handling);
 			void handling.then(() => this.requests.delete(handling));
