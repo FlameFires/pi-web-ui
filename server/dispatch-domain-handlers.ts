@@ -1025,6 +1025,15 @@ export function handleInteractiveResponseMessage(
 			answers: { id: string; selected: string[]; custom?: string }[],
 			cancelled?: boolean,
 			cancelReason?: string,
+			owner?: string,
+		) => boolean;
+		resolveGlobalToolApproval?: (
+			id: string,
+			decision: "approve" | "deny" | "edit",
+			editedParams?: unknown,
+			reason?: string,
+			scope?: "once" | "category" | "all",
+			owner?: string,
 		) => boolean;
 		answerElsewhereQuestion?: (
 			clientId: string,
@@ -1054,8 +1063,20 @@ export function handleInteractiveResponseMessage(
 		case "question_answer":
 			if (clientId && service.resolveSharedQuestion?.(clientId, msg.id, msg.answers, msg.cancelled, msg.cancelReason))
 				return true;
+			if (
+				msg.global &&
+				msg.owner &&
+				msg.owner !== clientId &&
+				service.resolveGlobalQuestion?.(msg.id, msg.answers, msg.cancelled, msg.cancelReason, msg.owner)
+			)
+				return true;
 			if (cs.resolveQuestion?.(msg.id, msg.answers, msg.cancelled, msg.cancelReason)) return true;
-			if (service.resolveGlobalQuestion?.(msg.id, msg.answers, msg.cancelled, msg.cancelReason)) return true;
+			if (
+				msg.owner !== undefined
+					? service.resolveGlobalQuestion?.(msg.id, msg.answers, msg.cancelled, msg.cancelReason, msg.owner)
+					: service.resolveGlobalQuestion?.(msg.id, msg.answers, msg.cancelled, msg.cancelReason)
+			)
+				return true;
 			if (msg.owner) {
 				if (typeof service.answerElsewhereQuestion === "function" && clientId) {
 					void service.answerElsewhereQuestion(
@@ -1084,7 +1105,22 @@ export function handleInteractiveResponseMessage(
 				service.resolveSharedToolApproval?.(clientId, msg.id, msg.decision, msg.editedParams, msg.reason, msg.scope)
 			)
 				return true;
-			cs.resolveToolApproval?.(msg.id, msg.decision, msg.editedParams, msg.reason, msg.scope);
+			if (
+				msg.global &&
+				msg.owner &&
+				msg.owner !== clientId &&
+				service.resolveGlobalToolApproval?.(msg.id, msg.decision, msg.editedParams, msg.reason, msg.scope, msg.owner)
+			)
+				return true;
+			if (cs.resolveToolApproval?.(msg.id, msg.decision, msg.editedParams, msg.reason, msg.scope)) return true;
+			service.resolveGlobalToolApproval?.(
+				msg.id,
+				msg.decision,
+				msg.editedParams,
+				msg.reason,
+				msg.scope,
+				...(msg.owner !== undefined ? [msg.owner] : []),
+			);
 			return true;
 		case "set_approval_policy":
 			cs.setApprovalPolicy?.({

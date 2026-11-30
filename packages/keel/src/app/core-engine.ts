@@ -36,7 +36,7 @@ import { resolvePiEngineAttach } from "./engine-mode.js";
 import { executeDismissConversation } from "./engine-dismiss.js";
 import { resolveServerLang, type ServerLang } from "../i18n.js";
 import { saveInterruptedRuns } from "./interrupted-runs.js";
-import { activeConversationsOf, pendingMessagesOf, serviceStatusOf } from "./engine-status.js";
+import { activeConversationsOf, pendingMessagesOf, registeredProviderIdsOf, serviceStatusOf } from "./engine-status.js";
 import { initializeConnection } from "./connection-init.js";
 import {
 	applyPluginAgentTools,
@@ -61,7 +61,7 @@ import {
 	listExternalRunning,
 	offlineRowsTtlMs,
 } from "./engine-elsewhere.js";
-import { findAdoptableOrphan } from "./engine-orphans.js";
+import { adoptOrphanRuntime, findAdoptableOrphan } from "./engine-orphans.js";
 import {
 	executeTakeOverConversation,
 	peekElsewhereQuestion,
@@ -69,7 +69,14 @@ import {
 	answerElsewhereQuestion,
 	resolveGlobalQuestion,
 } from "./engine-takeover.js";
-import { isOrphanAdoptionExcludedClientId } from "../client-id-utils.js";
+import { isOrphanAdoptionExcludedClientId, isUnattendedClientId } from "../client-id-utils.js";
+import {
+	broadcastGlobalInteractions,
+	relayUnattendedInteractionFrame,
+	resolveGlobalToolApproval,
+	sendGlobalInteractionsTo,
+	settleClientWaiters,
+} from "./global-interactions.js";
 import { assembleClient } from "./client-assembly.js";
 
 export { CoreEngineNotReadyError };
@@ -170,41 +177,26 @@ export class CoreEngine implements EngineService {
 			this.connectFrames.get(clientId)?.();
 			existing.publisher.flush({ forceFull: true });
 			this.notifyExternalRunning(clientId);
+			sendGlobalInteractionsTo(this.globalInteractionsDeps(), clientId);
 			return existing.handlers();
 		}
 		const orphan = isOrphanAdoptionExcludedClientId(clientId)
 			? null
 			: findAdoptableOrphan(this.runtimes, this.sockets, clientId);
 		if (orphan) {
-			this.runtimes.delete(orphan.oldId);
-			this.clearOffline(orphan.oldId);
-			const orphanWaiter = this.askWaiters.get(orphan.oldId);
-			if (orphanWaiter) {
-				this.askWaiters.delete(orphan.oldId);
-				this.askWaiters.set(clientId, orphanWaiter);
-			}
-			const orphanApprovalWaiter = this.approvalWaiters.get(orphan.oldId);
-			if (orphanApprovalWaiter) {
-				this.approvalWaiters.delete(orphan.oldId);
-				this.approvalWaiters.set(clientId, orphanApprovalWaiter);
-			}
-			this.runtimes.set(clientId, orphan.runtime);
-			orphan.runtime.updateClientId(clientId);
-			this.bindSender(clientId, send);
-			const connectFn = this.connectFrames.get(orphan.oldId);
-			if (connectFn) {
-				this.connectFrames.delete(orphan.oldId);
-				this.connectFrames.set(clientId, connectFn);
-			}
-			send({
-				type: "notice",
-				level: "info",
-				text: "已恢复你关闭浏览器前的工作会话（连同未完成的后台任务）。",
-				textEn: "Restored your session from before you closed the browser (including unfinished background tasks).",
+			adoptOrphanRuntime({
+				orphan,
+				clientId,
+				send,
+				runtimes: this.runtimes,
+				askWaiters: this.askWaiters,
+				approvalWaiters: this.approvalWaiters,
+				connectFrames: this.connectFrames,
+				clearOffline: (id) => this.clearOffline(id),
+				bindSender: (id, s) => this.bindSender(id, s),
 			});
-			this.connectFrames.get(clientId)?.();
-			orphan.runtime.publisher.flush({ forceFull: true });
 			this.notifyExternalRunning();
+			sendGlobalInteractionsTo(this.globalInteractionsDeps(), clientId);
 			return orphan.runtime.handlers();
 		}
 		// 排空期只拒**新建**（老实现同一处：`agent-service-daemon.ts` 的 `if (this.quiesced) throw`）；
@@ -277,6 +269,7 @@ export class CoreEngine implements EngineService {
 		runtime.publisher.flush();
 		if (heldNotice) deliver(heldNotice);
 		this.notifyExternalRunning(clientId);
+		sendGlobalInteractionsTo(this.globalInteractionsDeps(), clientId);
 		this.onClientCwdChanged?.(runtime.cwd, [...runtime.roots]);
 		this.onConversationChanged?.();
 		return runtime.handlers();
@@ -286,6 +279,9 @@ export class CoreEngine implements EngineService {
 		const sockets = this.sockets.get(clientId);
 		if (sockets) {
 			for (const send of sockets) send(msg);
+		}
+		if (isUnattendedClientId(clientId)) {
+			relayUnattendedInteractionFrame(this.globalInteractionsDeps(), clientId, msg);
 		}
 	}
 
@@ -315,17 +311,27 @@ export class CoreEngine implements EngineService {
 			this.notifyExternalRunning(clientId);
 		});
 		if (shouldDispose) {
-			this.runtimes.delete(clientId);
-			// 重推初始态的口子跟着**运行时**走：运行时拆了才丢。留宽限期时不能丢——
-			// 刷新页面就是「detach → 同 clientId 重连」，重连分支只调这个闭包；丢了它，
-			// 新 socket 只能收到一帧快照，`settings_state` / `dsh_presets` / `default_model` 全缺。
-			this.connectFrames.delete(clientId);
-			this.askWaiters.delete(clientId);
-			this.approvalWaiters.delete(clientId);
-			this.clearOffline(clientId);
-			runtime.dispose();
+			this.cleanupClientRuntime(clientId, runtime);
 		}
 		this.notifyExternalRunning(clientId);
+	}
+
+	private cleanupClientRuntime(clientId: string, runtime: ClientRuntime): void {
+		const askWaiter = this.askWaiters.get(clientId);
+		const approvalWaiter = this.approvalWaiters.get(clientId);
+		this.runtimes.delete(clientId);
+		// 重推初始态的口子跟着**运行时**走：运行时拆了才丢。留宽限期时不能丢——
+		// 刷新页面就是「detach → 同 clientId 重连」，重连分支只调这个闭包；丢了它，
+		// 新 socket 只能收到一帧快照，`settings_state` / `dsh_presets` / `default_model` 全缺。
+		this.connectFrames.delete(clientId);
+		this.askWaiters.delete(clientId);
+		this.approvalWaiters.delete(clientId);
+		this.clearOffline(clientId);
+		runtime.dispose();
+		settleClientWaiters(askWaiter, approvalWaiter);
+		if (isUnattendedClientId(clientId)) {
+			broadcastGlobalInteractions(this.globalInteractionsDeps(), clientId);
+		}
 	}
 
 	get(clientId: string): DispatchSession | undefined {
@@ -457,22 +463,7 @@ export class CoreEngine implements EngineService {
 	}
 	/** 已开会话里通过扩展注册的供应商 ID（供 ModelAdmin 面板合并，#1030）。 */
 	registeredProviderIds(): string[] {
-		const ids = new Set<string>();
-		for (const runtime of this.runtimes.values()) {
-			for (const conv of runtime.registry.list()) {
-				const mr = (
-					runtime.sessions?.get(conv.id)?.session as
-						{ modelRuntime?: { getProviders?: () => { id: string }[] } } | undefined
-				)?.modelRuntime;
-				if (!mr?.getProviders) continue;
-				try {
-					for (const p of mr.getProviders()) {
-						if (p?.id) ids.add(p.id);
-					}
-				} catch {}
-			}
-		}
-		return [...ids];
+		return registeredProviderIdsOf(this.runtimes);
 	}
 	private get elsewhereDeps() {
 		return {
@@ -518,14 +509,7 @@ export class CoreEngine implements EngineService {
 				runtimes: this.runtimes,
 				sockets: this.sockets,
 				deliverTo: (id, payload) => this.deliverTo(id, payload),
-				cleanupOfflineRuntime: (ownerId, ownerRuntime) => {
-					this.runtimes.delete(ownerId);
-					this.connectFrames.delete(ownerId);
-					this.askWaiters.delete(ownerId);
-					this.approvalWaiters.delete(ownerId);
-					this.clearOffline(ownerId);
-					ownerRuntime.dispose();
-				},
+				cleanupOfflineRuntime: (ownerId, ownerRuntime) => this.cleanupClientRuntime(ownerId, ownerRuntime),
 				notifyExternalRunning: (ownerId) => this.notifyExternalRunning(ownerId),
 			},
 			clientId,
@@ -548,13 +532,32 @@ export class CoreEngine implements EngineService {
 	): Promise<void> {
 		answerElsewhereQuestion(this.takeoverDeps, targetId, ownerId, id, answers, cancelled, cancelReason);
 	}
+	private globalInteractionsDeps() {
+		return {
+			runtimes: this.runtimes,
+			askWaiters: this.askWaiters,
+			approvalWaiters: this.approvalWaiters,
+			deliverTo: (cid: string, msg: ServerMessage) => this.deliverTo(cid, msg),
+		};
+	}
 	resolveGlobalQuestion(
 		id: string,
 		answers: Parameters<typeof resolveGlobalQuestion>[2],
 		cancelled?: boolean,
 		cancelReason?: string,
+		owner?: string,
 	): boolean {
-		return resolveGlobalQuestion(this.askWaiters, id, answers, cancelled, cancelReason);
+		return resolveGlobalQuestion(this.askWaiters, id, answers, cancelled, cancelReason, owner);
+	}
+	resolveGlobalToolApproval(
+		id: string,
+		decision: "approve" | "deny" | "edit",
+		editedParams?: unknown,
+		reason?: string,
+		_scope?: "once" | "category" | "all",
+		owner?: string,
+	): boolean {
+		return resolveGlobalToolApproval(this.approvalWaiters, id, decision, editedParams, reason, owner);
 	}
 	getCapabilities(): AgentEngineCapabilities {
 		return DEFAULT_PI_CAPABILITIES;
@@ -580,6 +583,7 @@ export class CoreEngine implements EngineService {
 			runtimes: this.runtimes,
 			sockets: this.sockets,
 			clearOffline: (cid: string) => this.clearOffline(cid),
+			cleanupRuntime: (cid: string, rt: ClientRuntime) => this.cleanupClientRuntime(cid, rt),
 			notifyExternalRunning: () => this.notifyExternalRunning(),
 		};
 	}

@@ -2,6 +2,45 @@ import type { ClientRuntime } from "./client-runtime.js";
 import type { FrameSender } from "./core-engine.js";
 import { pickAdoptableOrphan, type OrphanCandidate } from "../orphan-manager.js";
 import { isOrphanAdoptionExcludedClientId } from "../client-id-utils.js";
+import type { AskUserWaiter, createApprovalWaiter } from "../domains/interactions/index.js";
+
+function moveMapKey<V>(map: Map<string, V>, from: string, to: string): void {
+	const value = map.get(from);
+	if (value === undefined) return;
+	map.delete(from);
+	map.set(to, value);
+}
+
+/** 将孤儿运行时连同交互等待方、连接初始帧闭包过户给新接入的 clientId。 */
+export function adoptOrphanRuntime(deps: {
+	orphan: { oldId: string; runtime: ClientRuntime };
+	clientId: string;
+	send: FrameSender;
+	runtimes: Map<string, ClientRuntime>;
+	askWaiters: Map<string, AskUserWaiter>;
+	approvalWaiters: Map<string, ReturnType<typeof createApprovalWaiter>>;
+	connectFrames: Map<string, () => void>;
+	clearOffline: (id: string) => void;
+	bindSender: (id: string, send: FrameSender) => void;
+}): void {
+	const { orphan, clientId, send } = deps;
+	deps.runtimes.delete(orphan.oldId);
+	deps.clearOffline(orphan.oldId);
+	moveMapKey(deps.askWaiters, orphan.oldId, clientId);
+	moveMapKey(deps.approvalWaiters, orphan.oldId, clientId);
+	deps.runtimes.set(clientId, orphan.runtime);
+	orphan.runtime.updateClientId(clientId);
+	deps.bindSender(clientId, send);
+	moveMapKey(deps.connectFrames, orphan.oldId, clientId);
+	send({
+		type: "notice",
+		level: "info",
+		text: "已恢复你关闭浏览器前的工作会话（连同未完成的后台任务）。",
+		textEn: "Restored your session from before you closed the browser (including unfinished background tasks).",
+	});
+	deps.connectFrames.get(clientId)?.();
+	orphan.runtime.publisher.flush({ forceFull: true });
+}
 
 /**
  * 寻找可认领的孤儿子进程（所有活连接断开、且留有 streaming 或已列出会话的客户端）。

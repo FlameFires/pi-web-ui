@@ -478,10 +478,19 @@ export interface EngineService {
 		answers: { id: string; selected: string[]; custom?: string }[],
 		cancelled?: boolean,
 		cancelReason?: string,
+		owner?: string,
 	): boolean;
 	resolveSharedToolApproval?(
 		viewerId: string,
 		...args: Parameters<NonNullable<DispatchSession["resolveToolApproval"]>>
+	): boolean;
+	resolveGlobalToolApproval?(
+		id: string,
+		decision: "approve" | "deny" | "edit",
+		editedParams?: unknown,
+		reason?: string,
+		scope?: "once" | "category" | "all",
+		owner?: string,
 	): boolean;
 	takeOverConversation?(targetId: string, ownerId: string, convId: string): Promise<void>;
 	peekElsewhereQuestion?(targetId: string, ownerId: string, convId: string): Promise<void>;

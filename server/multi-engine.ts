@@ -306,6 +306,16 @@ export class MultiEngineBroker {
 				}
 			}
 			this.options.send(msg);
+		} else if (
+			msg.type === "global_interactions" ||
+			("global" in msg &&
+				msg.global === true &&
+				(msg.type === "question_pending" ||
+					msg.type === "question_retracted" ||
+					msg.type === "tool_approval_pending" ||
+					msg.type === "tool_approval_resolved"))
+		) {
+			this.options.send(msg);
 		} else if (msg.type === "notice" && msg.level === "error") {
 			this.options.send(msg);
 		}

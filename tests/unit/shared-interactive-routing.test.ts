@@ -60,4 +60,60 @@ describe("shared conversation interactive responses", () => {
 		);
 		expect(localAnswer).toHaveBeenCalledWith("local-question", answers, true, undefined);
 	});
+
+	it("routes global=true question_answer and tool_approval_response directly to the target owner before local cs", () => {
+		const localAnswer = vi.fn(() => true);
+		const localApproval = vi.fn(() => true);
+		const resolveGlobalQuestion = vi.fn(() => true);
+		const resolveGlobalToolApproval = vi.fn(() => true);
+		const answers = [{ id: "q", selected: ["ok"] }];
+
+		expect(
+			handleInteractiveResponseMessage(
+				{ type: "question_answer", id: "q-1", owner: "scheduler:1", global: true, answers },
+				{ resolveQuestion: localAnswer } as unknown as DispatchSession,
+				{ resolveGlobalQuestion },
+				"browser",
+				vi.fn(),
+			),
+		).toBe(true);
+		expect(resolveGlobalQuestion).toHaveBeenCalledWith("q-1", answers, undefined, undefined, "scheduler:1");
+		expect(localAnswer).not.toHaveBeenCalled();
+
+		expect(
+			handleInteractiveResponseMessage(
+				{ type: "tool_approval_response", id: "appr-1", owner: "scheduler:1", global: true, decision: "approve" },
+				{ resolveToolApproval: localApproval } as unknown as DispatchSession,
+				{ resolveGlobalToolApproval },
+				"browser",
+				vi.fn(),
+			),
+		).toBe(true);
+		expect(resolveGlobalToolApproval).toHaveBeenCalledWith(
+			"appr-1",
+			"approve",
+			undefined,
+			undefined,
+			undefined,
+			"scheduler:1",
+		);
+		expect(localApproval).not.toHaveBeenCalled();
+	});
+
+	it("falls back to resolveGlobalToolApproval when local cs does not hold the approval", () => {
+		const localApproval = vi.fn(() => false);
+		const resolveGlobalToolApproval = vi.fn(() => true);
+
+		expect(
+			handleInteractiveResponseMessage(
+				{ type: "tool_approval_response", id: "appr-9", decision: "deny", reason: "nope" },
+				{ resolveToolApproval: localApproval } as unknown as DispatchSession,
+				{ resolveGlobalToolApproval },
+				"browser",
+				vi.fn(),
+			),
+		).toBe(true);
+		expect(localApproval).toHaveBeenCalled();
+		expect(resolveGlobalToolApproval).toHaveBeenCalledWith("appr-9", "deny", undefined, "nope", undefined);
+	});
 });

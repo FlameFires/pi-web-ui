@@ -18,6 +18,8 @@ export interface ApprovalWaiter {
 	resolve(id: string, decision: "approve" | "deny" | "edit", editedParams?: unknown, reason?: string): boolean;
 	/** 某会话还在等的审批（给快照投影用），按登记顺序。 */
 	pendingForSnapshot(conversationId: string): UiToolApproval[];
+	/** 全量待审批（全局交互汇总用），按登记顺序。 */
+	list(): UiToolApproval[];
 	/** 会话收尾：本会话的审批全部结算成 deny，返回结算条数。 */
 	cancelConversation(conversationId: string, reason: string): number;
 	/** 全局开关（如「关闭审批」）：把当前所有待审批一次性结算，返回结算条数。 */
@@ -141,6 +143,10 @@ export function createApprovalWaiter(input: {
 				if (entry.conversationId === conversationId) out.push(entry.approval);
 			}
 			return out;
+		},
+
+		list(): UiToolApproval[] {
+			return [...pending.values()].map((entry) => entry.approval);
 		},
 
 		cancelConversation(conversationId: string, reason: string): number {

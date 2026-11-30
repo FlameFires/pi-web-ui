@@ -2419,14 +2419,20 @@ const service: EngineService = {
 			) ?? false
 		);
 	},
-	resolveGlobalQuestion(id, answers, cancelled, cancelReason) {
+	resolveGlobalQuestion(id, answers, cancelled, cancelReason, owner) {
 		for (const s of activeEngines()) {
-			if (s.resolveGlobalQuestion?.(id, answers, cancelled, cancelReason)) return true;
+			if (s.resolveGlobalQuestion?.(id, answers, cancelled, cancelReason, owner)) return true;
 		}
 		return false;
 	},
 	resolveSharedToolApproval(viewerId, ...args) {
 		return ensureEngine(resolveClientEngine(viewerId)).resolveSharedToolApproval?.(viewerId, ...args) ?? false;
+	},
+	resolveGlobalToolApproval(id, decision, editedParams, reason, scope, owner) {
+		for (const s of activeEngines()) {
+			if (s.resolveGlobalToolApproval?.(id, decision, editedParams, reason, scope, owner)) return true;
+		}
+		return false;
 	},
 	takeOverConversation(targetId, ownerId, convId) {
 		const targetSvc = ensureEngine(resolveClientEngine(targetId));

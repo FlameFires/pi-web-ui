@@ -360,7 +360,11 @@ export function resolveGlobalQuestion(
 	answers: { id: string; selected: string[]; custom?: string }[],
 	cancelled?: boolean,
 	cancelReason?: string,
+	owner?: string,
 ): boolean {
+	if (owner) {
+		return askWaiters.get(owner)?.answer(id, answers, cancelled, cancelReason) ?? false;
+	}
 	for (const waiter of askWaiters.values()) {
 		if (waiter.answer(id, answers, cancelled, cancelReason)) return true;
 	}

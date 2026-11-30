@@ -45,3 +45,23 @@ export function serviceStatusOf(input: EngineStatusInput): ReturnType<EngineServ
 		service: input.service,
 	};
 }
+
+/** 已开会话里通过扩展注册的供应商 ID（供 ModelAdmin 面板合并，#1030）。 */
+export function registeredProviderIdsOf(runtimes: ReadonlyMap<string, ClientRuntime>): string[] {
+	const ids = new Set<string>();
+	for (const runtime of runtimes.values()) {
+		for (const conv of runtime.registry.list()) {
+			const mr = (
+				runtime.sessions?.get(conv.id)?.session as
+					{ modelRuntime?: { getProviders?: () => { id: string }[] } } | undefined
+			)?.modelRuntime;
+			if (!mr?.getProviders) continue;
+			try {
+				for (const p of mr.getProviders()) {
+					if (p?.id) ids.add(p.id);
+				}
+			} catch {}
+		}
+	}
+	return [...ids];
+}

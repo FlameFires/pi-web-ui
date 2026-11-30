@@ -140,13 +140,17 @@ export function releaseSchedulerClient(
 		runtimes: Map<string, ClientRuntime>;
 		clearOffline: (clientId: string) => void;
 		notifyExternalRunning: () => void;
+		cleanupRuntime?: (clientId: string, runtime: ClientRuntime) => void;
 	},
 	taskId: string,
 ): void {
 	const safe = String(taskId ?? "").replace(/[^A-Za-z0-9_-]/g, "") || "task";
 	for (const clientId of [`scheduler:${safe}`, `scheduler:wake-${safe}`]) {
 		const rt = deps.runtimes.get(clientId);
-		if (rt) {
+		if (!rt) continue;
+		if (deps.cleanupRuntime) {
+			deps.cleanupRuntime(clientId, rt);
+		} else {
 			deps.runtimes.delete(clientId);
 			deps.clearOffline(clientId);
 			rt.dispose();

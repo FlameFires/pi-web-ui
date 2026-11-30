@@ -352,4 +352,49 @@ describe("MultiEngineBroker", () => {
 
 		broker.dispose();
 	});
+
+	it("forwards global_interactions and global=true frames from background pi engine when another engine is active", async () => {
+		const pi = makeMockService("pi");
+		const claude = makeMockService("claude");
+		const sent: ServerMessage[] = [];
+		const broker = new MultiEngineBroker({
+			clientId: "c1",
+			initialEngine: "claude",
+			allEngines: ["pi", "claude"],
+			ensureEngine: (engine) => (engine === "claude" ? claude.service : pi.service),
+			probeEngine: async () => ({ installed: true }),
+			send: (msg) => void sent.push(msg),
+			sendShared: () => {},
+			buildReady: (engine) => ({ type: "ready", clientId: "c1", serverVersion: "1.0.0", engine }) as ServerMessage,
+			onEngineChanged: () => {},
+		});
+
+		await broker.attachInitial();
+		await vi.waitFor(() => expect(pi.service.attach).toHaveBeenCalled());
+
+		const summary: ServerMessage = { type: "global_interactions", questions: [], approvals: [] };
+		const pending: ServerMessage = {
+			type: "tool_approval_pending",
+			id: "appr-1",
+			toolCallId: "appr-1",
+			toolName: "bash",
+			params: { command: "ls" },
+			owner: "scheduler:1",
+			global: true,
+		};
+		const localOnly: ServerMessage = {
+			type: "question_pending",
+			id: "q-local",
+			questions: [{ id: "q", question: "Local?" }],
+		};
+		pi.emit("c1", summary);
+		pi.emit("c1", pending);
+		pi.emit("c1", localOnly);
+
+		expect(sent).toContainEqual(summary);
+		expect(sent).toContainEqual(pending);
+		expect(sent).not.toContainEqual(localOnly);
+
+		broker.dispose();
+	});
 });
