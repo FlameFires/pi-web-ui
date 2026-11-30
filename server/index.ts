@@ -91,7 +91,7 @@ import { WebUIContext } from "./webui-context.js";
 import { ClientStateStore } from "./client-state.js";
 import { isAbsoluteWirePath, wireToAbs } from "./files-service.js";
 import { WS_MAX_PAYLOAD_BYTES } from "./payload-limits.js";
-import { httpHostAllowed, isLoopbackHost, hostWithoutPort } from "./host-guard.js";
+import { httpHostAllowed, isLoopbackHost } from "./host-guard.js";
 import { registerFileTransferRoutes } from "./file-transfer-routes.js";
 import { initAttachmentStore, findAttachment } from "./attachment-store.js";
 import { isOfficeFile, OFFICE_MAX_FILE_BYTES, unzipFiles } from "./office-parse.js";
@@ -214,6 +214,12 @@ import { CanvasOrchestrator } from "./canvas/canvas-orchestrator.js";
 import { executeScheduledCanvas, validateScheduledCanvas } from "./canvas/canvas-scheduled-task.js";
 import { setCanvasBroadcaster, setCanvasRuntime } from "./canvas/canvas-agent-tool.js";
 import { handleCanvasMessage } from "./canvas/canvas-dispatch.js";
+import { registerCanvasHookRoutes, isCanvasHookRequest } from "./canvas/canvas-hooks.js";
+import { registerCanvasMediaRoutes } from "./canvas/canvas-media-routes.js";
+import { CanvasTriggerRunner } from "./canvas/canvas-triggers.js";
+import { CanvasTriggerStore } from "./canvas/canvas-trigger-store.js";
+import { CanvasTriggerPoller } from "./canvas/canvas-trigger-poller.js";
+import { handleCanvasTriggerMessage } from "./canvas/canvas-trigger-dispatch.js";
 import { ClientTerminalRegistry } from "./client-terminals.js";
 import type { ClientMessage, ServerMessage } from "./protocol.js";
 
@@ -414,8 +420,27 @@ const webhookJson = express.json({
 		if (isSuperagentWebhook(req)) (req as IncomingMessage & { rawBody: Buffer }).rawBody = Buffer.from(buffer);
 	},
 });
+const canvasHookJson = express.json({
+	limit: "64kb",
+	type: () => true,
+	verify: (req, _res, buffer) => {
+		if (isCanvasHookRequest(req)) (req as IncomingMessage & { rawBody: Buffer }).rawBody = Buffer.from(buffer);
+	},
+});
 const defaultJson = express.json({ limit: "10mb" });
-app.use((req, res, next) => (isSuperagentWebhook(req) ? webhookJson : defaultJson)(req, res, next));
+app.use((req, res, next) =>
+	(isSuperagentWebhook(req) ? webhookJson : isCanvasHookRequest(req) ? canvasHookJson : defaultJson)(req, res, next),
+);
+app.use((error: unknown, req: IncomingMessage, res: Response, next: (error?: unknown) => void) => {
+	if (isCanvasHookRequest(req) && (error as { type?: string })?.type === "entity.too.large") {
+		res.status(413).json({ error: "Canvas webhook body exceeds 64 KiB" });
+		return;
+	}
+	next(error);
+});
+
+let canvasTriggerRunner: CanvasTriggerRunner | undefined;
+registerCanvasHookRoutes(app, () => canvasTriggerRunner);
 
 export { setupGate };
 
@@ -796,6 +821,7 @@ app.post("/__pi/session/revoke", (req, res) => {
 
 mobilePush.registerRoutes(app);
 registerTtsRoutes(app);
+registerCanvasMediaRoutes(app, DATA_DIR);
 
 const sharedStateStore = new ClientStateStore(join(DATA_DIR, "client-state.json"));
 const unifiedSessionIndex = new UnifiedSessionIndex(DATA_DIR);
@@ -1767,7 +1793,7 @@ import {
 	ClaudeCodeDriver,
 	probeClaudeCode,
 	CodexDriver,
-	AgyDriver,
+	AgyAcpDriver,
 	internalMcpRegistry,
 } from "./universal/index.js";
 import { MultiEngineBroker } from "./multi-engine.js";
@@ -1855,7 +1881,8 @@ function ensureEngine(engine: EngineId): EngineService {
 				stateStore: sharedStateStore,
 				engine: "agy",
 				backgroundTasks,
-				driverFactory: (cwd) => new AgyDriver(cwd, { agentDir: getAgentDir(), dataDir: DATA_DIR }),
+				internalMcpUrl: getInternalMcpUrl,
+				driverFactory: (cwd) => new AgyAcpDriver(cwd, { agentDir: getAgentDir(), dataDir: DATA_DIR }),
 			});
 			for (let i = 0; i < sharedSocketCount; i++) agyServiceInstance.noteSocketOpen();
 			if (sharedQuiesced) agyServiceInstance.quiesce();
@@ -2434,6 +2461,10 @@ canvasOrchestrator.setBroadcaster((msg) => {
 		} catch {}
 	}
 });
+const canvasTriggerStore = new CanvasTriggerStore(DATA_DIR);
+const canvasTriggerRunnerInstance = new CanvasTriggerRunner(DATA_DIR, canvasOrchestrator, canvasTriggerStore);
+canvasTriggerRunner = canvasTriggerRunnerInstance;
+const canvasTriggerPoller = new CanvasTriggerPoller(canvasTriggerStore, canvasTriggerRunnerInstance);
 
 /**
  * 定时任务需要的引擎能力（只有这两个，而且是可选的）：有持有者就投，没持有者就后台跑。
@@ -2690,6 +2721,17 @@ backgroundExecutors.register({
 			},
 		};
 	},
+});
+backgroundExecutors.register({
+	id: "canvas-triggers",
+	kind: "boot",
+	start: () => {
+		canvasTriggerPoller.start();
+	},
+	stop: () => {
+		canvasTriggerPoller.stop();
+	},
+	health: () => canvasTriggerPoller.health(),
 });
 {
 	const pm = pluginMgr as unknown as Record<string, unknown>;
@@ -3596,6 +3638,14 @@ wss.on("connection", (ws) => {
 			if (handleSessionLifecycleMessage(msg, cs, send, effectiveService, clientId)) return;
 			if (handlePlanAndGoalMessage(msg, cs)) return;
 			if (handleScheduleMessage(msg, scheduler, send)) return;
+			if (
+				handleCanvasTriggerMessage(msg, send, {
+					store: canvasTriggerStore,
+					runner: canvasTriggerRunnerInstance,
+					broadcast: broadcastCanvas,
+				})
+			)
+				return;
 			if (handleRemoteSshMessage(msg, remoteSshService, send)) return;
 			if (handleSettingsMessage(msg, cs, send)) return;
 			if (handleCanvasMessage(msg, DATA_DIR, canvasOrchestrator, send, { runBase: cs.cwd })) return;
@@ -4245,6 +4295,8 @@ async function shutdown(signal: "SIGINT" | "SIGTERM" = "SIGINT"): Promise<void> 
 		await deviceDesktop.close();
 		stopControl();
 		scheduler.stop();
+		canvasTriggerPoller.stop();
+		await canvasTriggerStore.flush();
 		await pluginMgr.dispose();
 		pluginInstaller.dispose();
 		await mcpProjects.dispose();

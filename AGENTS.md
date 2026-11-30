@@ -15,6 +15,7 @@ pi 编码智能体（`@earendil-works/pi-coding-agent` SDK）的 Web 聊天界�
 | 功能 | 事实源文件（★=唯一单源） | 文档 |
 | --- | --- | --- |
 | **文档总索引**（主题 / 权重 / 按场景阅读路线） | — | [`docs/README.md`](docs/README.md) |
+| **CLI 短命令 / 服务生命周期 / 自升级** | `bin/keel.mjs`★ · `bin/lib/cli-upgrade.mjs`★ | [`deployment.md`](docs/deployment.md#cli) |
 | 快照驱动 / 出帧闸 / 协议单源 / 多对话并发 | `server/snapshot-channel.ts`★ · `packages/keel/src/protocol.ts`★ · `packages/keel/src/engine-service.ts`★ · `packages/keel/src/app/core-engine.ts` · `web/src/app-globals.ts` · `web/src/types.ts`（shim） | [`architecture-core.md`](docs/architecture-core.md) |
 | 侧栏会话排序 / 用户发送置顶 / 对话↔历史行归属与身份 | `web/src/conversation-order.ts`★ · `packages/keel/src/conversation-rows.ts`★ · `web/src/session-identity.ts`★ · `web/src/components/LeftPanel.tsx` · `web/src/use-chat.ts` | [`architecture-ui.md`](docs/architecture-ui.md#侧栏历史会话加载) |
 | 安全边界（loopback/Origin/Cookie/appUrl/口令落盘与限速） | `server/index.ts` · `server/auth-cookie.ts` · `server/server-config.ts` · `server/auth-throttle.ts`★ | [`architecture-core.md`](docs/architecture-core.md) · [`agent-rules.md`](docs/agent-rules.md#一通信协议与数据安全) |
@@ -53,7 +54,7 @@ pi 编码智能体（`@earendil-works/pi-coding-agent` SDK）的 Web 聊天界�
 | 设备中心 / 群组 Bot / 远程桌面 / 文件同步 | `server/device-center/`（`hub-conversations.ts` · `task-recovery.ts` · `desktop*.ts`） | [`device-center.md`](docs/device-center.md) · [`device-collaboration.md`](docs/device-collaboration.md) · [`device-desktop.md`](docs/device-desktop.md) |
 | **Bot 独立化 / 私聊** | `server/device-center/bot-chat.ts`★（私聊=普通对话+会话级 Bot 能力）· `server/bot-draft-runner.ts`（一句话→草案）· `web/src/bot-create.ts`（＋新建入口）· `web/src/bot-import.ts`（导入）· `packages/keel/src/app/core-engine.ts` · `server/device-center/local.ts`★（房间引擎本机：`roomConfig()` / `bot-panel`）· `server/device-center/bots.ts`★（`LOCAL_BOT_SCOPE` 机器作用域）· `server/device-center/local-task-bridge.ts`★（本机直调）· `server/device-center/bot-memory.ts`★ · `server/device-center/direct-rooms.ts`（仅 legacy 清理/校验）· `web/src/bot-chat.ts`（`openBotChat`）· `web/src/components/BotEditDialog.tsx`· `web/src/components/AgentBotsSection.tsx`· `web/src/bot-reference.ts` | [`agent-bot-design.md`](docs/agent-bot-design.md) |
 | Hub 在线升级 / 发布包验收 | `bin/hub-upgrade.mjs`★ · `server/device-center/hub-upgrade.ts` · `tests/hub-upgrade-release-test.mjs` | [`device-center.md`](docs/device-center.md#hub-在线升级) · [`release.md`](docs/release.md#hub-发布包升级验收) |
-| 画布协同（版本 / 运行 / 产物） | `server/canvas/` · `server/workspace-handle.ts`（共享工作树原语） | [`architecture-canvas.md`](docs/architecture-canvas.md) |
+| 画布协同 / 语音 / 自动触发 | `server/canvas/canvas-triggers.ts`★ · `server/stt-service.ts`★ · `server/workspace-handle.ts` | [`architecture-canvas.md`](docs/architecture-canvas.md) |
 | 预设导入导出 / 社区分享 | `server/preset-share.ts` · `server/preset-fields.ts` | [`preset-sharing.md`](docs/preset-sharing.md) |
 | 本地化 / 模块字典 / 语言包同步 | `web/src/i18n/catalog.ts`★ · `web/src/i18n/messages/` · `scripts/lib/i18n-catalog.mjs` | [`i18n.md`](docs/i18n.md) |
 | UI 布局 / 主题 / 样式红线 | `web/src/styles.css` · `themes/` | [`agent-rules.md`](docs/agent-rules.md#三ui-布局与样式规范) |
@@ -75,6 +76,7 @@ pi 编码智能体（`@earendil-works/pi-coding-agent` SDK）的 Web 聊天界�
 | 域 | 一句话禁令 | 守卫 |
 | --- | --- | --- |
 | **安全/协议** | `details` ≤64KB；服务端 URL 必包 `appUrl()`；Cookie 校验前先解码；未登录页口令表单必须原生 `POST /__pi/auth`（禁 JS 拼 `?token=`） | `auth-login` |
+| **安全/协议** | 画布 Hook 仅精确路径自验；触发器走版本化存储与单一入口 | canvas-hooks-route · canvas-trigger-store · canvas-triggers-run |
 | **提示词/工具** | 工具提示词三处职责分离、纯英文精简；schema 只留字段名/类型；提示词只走结构化槽位（禁解析渲染文本）；soul/base 归属 session 的 loader | `tool-prompt-hygiene` · `tool-schema-slim` · `lazy-tools-test` · `prompt-render-parse-guard` · `subagent-template-soul` · `prompt-base-scope` |
 | **提示词/工具** | 新增可开关工具三处联动（catalog / customTools / 注册单测） | `tool-registration` |
 | **服务端/运行态** | 压缩软上限双层监控；换模型只走 `applySessionModel` | — |

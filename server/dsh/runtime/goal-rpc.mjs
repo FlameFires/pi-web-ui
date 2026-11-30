@@ -694,6 +694,20 @@ class DshGoalJsonRpcServer extends HarnessSdkJsonRpcServer {
 		return this.liveAgent(rec, this.inventorySessionId);
 	}
 
+	cancelQuestionsForSession(sessionId, reason = "提问已中止") {
+		const targets = [this.questionBridge.pending, ...this.questionBridge.queue].filter(
+			(q) => q && (!sessionId || q.sessionId === sessionId),
+		);
+		for (const question of targets) {
+			this.settleQuestion(question, "aborted", undefined, new Error(reason));
+		}
+	}
+
+	async shutdown() {
+		this.cancelQuestionsForSession(undefined, "运行时已关闭");
+		return super.shutdown();
+	}
+
 	async sessionCancel(params) {
 		if (!this.initialized) throw new Error("SDK server is not initialized");
 		if (this.shuttingDown) throw new Error("SDK server is shutting down");
@@ -704,6 +718,7 @@ class DshGoalJsonRpcServer extends HarnessSdkJsonRpcServer {
 		const rec = this.sessions.get(sessionId);
 		if (!rec) return { ok: false, reason: "unknown_session" };
 		this.assertLiveAgent(rec, sessionId);
+		this.cancelQuestionsForSession(sessionId);
 		rec.handle.agent.cancel({ kind: "user" }, { keepInbox: params?.keepInbox !== false });
 		return { ok: true };
 	}
@@ -753,6 +768,7 @@ class DshGoalJsonRpcServer extends HarnessSdkJsonRpcServer {
 		}
 		const rec = this.sessions.get(sessionId);
 		if (!rec) return { ok: false, reason: "unknown_session" };
+		this.cancelQuestionsForSession(sessionId, "会话已释放");
 		this.sessions.delete(sessionId);
 		await rec.handle.dispose();
 		return { ok: true };
@@ -780,6 +796,8 @@ class DshGoalJsonRpcServer extends HarnessSdkJsonRpcServer {
 				return this.attachmentRead(params);
 			case "question/answer":
 				return this.answerQuestion(params);
+			case "question/config":
+				return this.configureQuestion(params);
 			case "model/list":
 				return this.listModels(params);
 			case "tools/sync":
@@ -841,6 +859,7 @@ class DshGoalJsonRpcServer extends HarnessSdkJsonRpcServer {
 	}
 
 	questionBridge = { pending: null, queue: [] };
+	questionTimeoutMs = QUESTION_TIMEOUT_MS;
 
 	toolsPending = new Map();
 	toolUnregisters = [];
@@ -1039,7 +1058,20 @@ class DshGoalJsonRpcServer extends HarnessSdkJsonRpcServer {
 			questions: next.questions,
 			deadline: next.deadline,
 		});
-		this.questionBridge.pending = { qid: next.qid, resolve: next.resolve, reject: next.reject };
+		this.questionBridge.pending = next;
+	}
+
+	settleQuestion(entry, status, value, error) {
+		if (!entry) return false;
+		if (this.questionBridge.pending === entry) this.questionBridge.pending = null;
+		const queued = this.questionBridge.queue.indexOf(entry);
+		if (queued >= 0) this.questionBridge.queue.splice(queued, 1);
+		entry.detachAbort?.();
+		this.transport.notify("question.resolved", { id: entry.qid, sessionId: entry.sessionId, status });
+		if (status === "answered") entry.resolve(value);
+		else entry.reject(error ?? new Error(`提问已结束：${status}`));
+		this.dispatchNextQuestion();
+		return true;
 	}
 
 	async askUser(request) {
@@ -1053,24 +1085,20 @@ class DshGoalJsonRpcServer extends HarnessSdkJsonRpcServer {
 		}));
 		if (questions.length === 0) throw new Error("ask_user_question requires at least one question");
 		const qid = `q-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-		const deadline = Date.now() + QUESTION_TIMEOUT_MS;
+		const timeoutMs = this.questionTimeoutMs;
+		const deadline = timeoutMs > 0 ? Date.now() + timeoutMs : undefined;
 		const sessionId = typeof request?.sessionId === "string" ? request.sessionId : undefined;
 		return new Promise((resolve, reject) => {
-			const timer = setTimeout(() => {
-				const queued = this.questionBridge.queue.findIndex((q) => q.qid === qid);
-				if (queued >= 0) {
-					this.questionBridge.queue.splice(queued, 1);
-					reject(new Error("提问超时（等待回答过久）"));
-					return;
-				}
-				if (this.questionBridge.pending?.qid === qid) {
-					this.questionBridge.pending = null;
-					reject(new Error("提问超时（等待回答过久）"));
-					this.dispatchNextQuestion();
-				}
-			}, QUESTION_TIMEOUT_MS);
-			timer.unref?.();
-			const entry = {
+			let entry;
+			const timer =
+				timeoutMs > 0
+					? setTimeout(() => {
+							this.settleQuestion(entry, "timed_out", undefined, new Error("提问超时（等待回答过久）"));
+						}, timeoutMs)
+					: undefined;
+			timer?.unref?.();
+			const onAbort = () => this.settleQuestion(entry, "aborted", undefined, new Error("提问已中止"));
+			entry = {
 				qid,
 				sessionId,
 				questions,
@@ -1083,19 +1111,35 @@ class DshGoalJsonRpcServer extends HarnessSdkJsonRpcServer {
 					clearTimeout(timer);
 					reject(err);
 				},
+				detachAbort: () => request?.signal?.removeEventListener?.("abort", onAbort),
 			};
+			request?.signal?.addEventListener?.("abort", onAbort, { once: true });
+			if (request?.signal?.aborted) {
+				onAbort();
+				return;
+			}
 			if (this.questionBridge.pending || this.questionBridge.queue.length > 0) {
 				if (this.questionBridge.queue.length >= 3) {
 					clearTimeout(timer);
+					entry.detachAbort?.();
 					reject(new Error("提问排队已满（最多 3 个），请先回答当前提问"));
 					return;
 				}
 				this.questionBridge.queue.push(entry);
 			} else {
 				this.transport.notify("question.pending", { id: qid, sessionId, questions, deadline });
-				this.questionBridge.pending = { qid, resolve: entry.resolve, reject: entry.reject };
+				this.questionBridge.pending = entry;
 			}
 		});
+	}
+
+	configureQuestion(params) {
+		const timeoutMs = Number(params?.timeoutMs);
+		if (!Number.isFinite(timeoutMs) || timeoutMs < 0 || timeoutMs > 86_400_000) {
+			throw new TypeError("question/config timeoutMs must be between 0 and 86400000");
+		}
+		this.questionTimeoutMs = timeoutMs;
+		return { ok: true, timeoutMs };
 	}
 
 	async answerQuestion(params) {
@@ -1103,18 +1147,16 @@ class DshGoalJsonRpcServer extends HarnessSdkJsonRpcServer {
 		if (!pending || pending.qid !== params?.id) {
 			throw new Error(`question/answer 不匹配（id=${params?.id}）`);
 		}
-		this.questionBridge.pending = null;
 		if (params?.cancelled) {
 			const reason =
 				typeof params?.cancelReason === "string" && params.cancelReason.trim()
 					? `（附言：${params.cancelReason.trim()}）`
 					: "";
-			pending.reject(new Error(`用户取消了提问${reason}`));
+			this.settleQuestion(pending, "cancelled", undefined, new Error(`用户取消了提问${reason}`));
 		} else {
 			const answers = Array.isArray(params?.answers) ? params.answers : [];
-			pending.resolve({ answers });
+			this.settleQuestion(pending, "answered", { answers });
 		}
-		this.dispatchNextQuestion();
 		return { ok: true };
 	}
 

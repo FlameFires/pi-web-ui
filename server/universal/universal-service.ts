@@ -1,6 +1,12 @@
 import { existsSync } from "node:fs";
 import type { EngineService, DispatchSession } from "../engine-service.js";
-import type { ServerMessage, UiMessage, UiServiceInfo, AgentEngineCapabilities } from "../protocol.js";
+import type {
+	ServerMessage,
+	UiMessage,
+	UiServiceInfo,
+	AgentEngineCapabilities,
+	ToolBridgeEngineId,
+} from "../protocol.js";
 import type { ClientStateStore } from "../client-state.js";
 import type {
 	PluginCommandDef,
@@ -26,7 +32,7 @@ export class UniversalAgentService implements EngineService {
 	private readonly driverFactory: DriverFactory;
 	private readonly sessions = new Map<string, UniversalSession>();
 	private readonly agentDir?: string;
-	private readonly engine: string;
+	private readonly engine: ToolBridgeEngineId;
 	private readonly backgroundTasks?: BackgroundTaskService;
 	private readonly internalMcpUrl?: () => string | null;
 
@@ -46,7 +52,7 @@ export class UniversalAgentService implements EngineService {
 		agentDir?: string;
 		stateStore?: ClientStateStore;
 		driverFactory?: DriverFactory;
-		engine?: string;
+		engine?: ToolBridgeEngineId;
 		backgroundTasks?: BackgroundTaskService;
 		internalMcpUrl?: () => string | null;
 	}) {
@@ -203,7 +209,9 @@ export class UniversalAgentService implements EngineService {
 		return 0;
 	}
 
-	applyPluginAgentTools(): void {}
+	applyPluginAgentTools(): void {
+		for (const session of this.sessions.values()) session.pushSettings();
+	}
 
 	applyPluginCommandCatalog(): void {}
 

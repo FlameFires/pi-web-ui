@@ -17,30 +17,35 @@ function functionSource(name: string): string {
 function harness(argv: string[]) {
 	const startForeground = vi.fn();
 	const serverCmd = vi.fn();
+	const upgradeCmd = vi.fn();
 	const log = vi.fn();
-	const main = runInNewContext(`${functionSource("parseFlags")}\nasync ${functionSource("main")}\nmain`, {
-		process: { argv: ["node", "pwu", ...argv] },
-		checkNodeVersion: vi.fn(),
-		startForeground,
-		serverCmd,
-		resolve: (...parts: string[]) => resolve(root, ...parts),
-		statSync,
-		ZH: false,
-		HELP: "CLI help",
-		pkg: { version: "test-version" },
-		console: { log },
-		fail: (message: string) => {
-			throw new Error(message);
+	const main = runInNewContext(
+		`${functionSource("parseFlags")}\n${functionSource("resolveStartOptions")}\nasync ${functionSource("main")}\nmain`,
+		{
+			process: { argv: ["node", "pwu", ...argv] },
+			checkNodeVersion: vi.fn(),
+			startForeground,
+			serverCmd,
+			upgradeCmd,
+			resolve: (...parts: string[]) => resolve(root, ...parts),
+			statSync,
+			ZH: false,
+			HELP: "CLI help",
+			pkg: { version: "test-version" },
+			console: { log },
+			fail: (message: string) => {
+				throw new Error(message);
+			},
 		},
-	}) as () => Promise<void>;
-	return { main, startForeground, serverCmd, log };
+	) as () => Promise<void>;
+	return { main, startForeground, serverCmd, upgradeCmd, log };
 }
 
 describe("CLI entry", () => {
 	it("publishes all command aliases through the same entry point", () => {
 		const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
 		const lock = JSON.parse(readFileSync(new URL("../../package-lock.json", import.meta.url), "utf8"));
-		for (const alias of ["pwu", "piwebui", "pi-web-ui"]) {
+		for (const alias of ["keel", "pwu", "piwebui", "pi-web-ui"]) {
 			expect(pkg.bin[alias]).toBe("bin/keel.mjs");
 			expect(lock.packages[""].bin[alias]).toBe(pkg.bin[alias]);
 		}
@@ -66,6 +71,14 @@ describe("CLI entry", () => {
 	it.each(["./package.json", "./nonexistent-cli-test-directory"])("rejects non-directory %s", async (directory) => {
 		const { main, startForeground } = harness([directory]);
 		await expect(main()).rejects.toThrow("Directory does not exist or is inaccessible");
+		expect(startForeground).not.toHaveBeenCalled();
+	});
+
+	it("explains a mistyped bare command instead of treating it as a directory", async () => {
+		const { main, startForeground } = harness(["stpo"]);
+		const result = main();
+		await expect(result).rejects.toThrow("Unknown command: stpo");
+		await expect(result).rejects.toThrow("./stpo");
 		expect(startForeground).not.toHaveBeenCalled();
 	});
 
@@ -98,6 +111,38 @@ describe("CLI entry", () => {
 		await main();
 		expect(serverCmd).toHaveBeenCalledWith(["status"]);
 		expect(startForeground).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		["start", "."],
+		["start", "--cwd", "./bin"],
+		["start", "--port", "9000", "."],
+	])("dispatches foreground start: %j", async (...argv) => {
+		const { main, startForeground, serverCmd } = harness(argv);
+		await main();
+		expect(startForeground).toHaveBeenCalledOnce();
+		expect(serverCmd).not.toHaveBeenCalled();
+	});
+
+	it.each(["stop", "restart", "status"])("keeps %s as a service alias", async (action) => {
+		const { main, startForeground, serverCmd } = harness([action, "--port", "9000"]);
+		await main();
+		expect(serverCmd).toHaveBeenCalledWith([action, "--port", "9000"]);
+		expect(startForeground).not.toHaveBeenCalled();
+	});
+
+	it.each(["upgrade", "update"])("dispatches %s without parsing --version globally", async (command) => {
+		const { main, startForeground, upgradeCmd, log } = harness([command, "--version", "0.126.0", "--dry-run"]);
+		await main();
+		expect(upgradeCmd).toHaveBeenCalledWith(["--version", "0.126.0", "--dry-run"]);
+		expect(startForeground).not.toHaveBeenCalled();
+		expect(log).not.toHaveBeenCalled();
+	});
+
+	it("prints the canonical command name with the local version", async () => {
+		const { main, log } = harness(["--version"]);
+		await main();
+		expect(log).toHaveBeenCalledWith("keel test-version");
 	});
 
 	it.each([["--help"], [".", "--help"]])("shows help without launching: %j", async (...argv) => {

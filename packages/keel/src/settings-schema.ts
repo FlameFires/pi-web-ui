@@ -3,8 +3,10 @@ import type { QuickAskSettings } from "./quick-ask-settings.js";
 import type {
 	QueueMode,
 	ThinkingLevel,
+	ToolBridgeEngineId,
 	UiLayoutPrefs,
 	UiPresetPluginDependency,
+	UiToolBridgeConfig,
 	UiToolPromptOverride,
 } from "./protocol.js";
 import { DEFAULT_TOOL_LAZY_LOADING, DEFAULT_TOOL_WATCHDOG_TIMEOUT_MS } from "./settings-normalize.js";
@@ -112,8 +114,10 @@ export interface ClientSettings {
 	defaultPermissionPreset?: string;
 	/** Claude Code engine: permission mode surfaced in Settings (env remains the fallback). */
 	claudePermissionMode?: string;
-	/** Universal CLI engines (Claude/Codex): inject pi-web-ui host & plugin tools via internal MCP. */
+	/** Legacy global host-tool bridge switch; non-pi engines now use toolBridgeByEngine. */
 	internalMcpEnabled?: boolean;
+	/** Non-pi engine tool bridge selections, persisted independently per engine. */
+	toolBridgeByEngine?: Partial<Record<ToolBridgeEngineId, UiToolBridgeConfig>>;
 }
 
 export const DEFAULT_DARK_MINIMAL_SETTINGS: ClientSettings = Object.freeze({

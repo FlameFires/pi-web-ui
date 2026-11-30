@@ -11,6 +11,8 @@ export interface TerminalDockPrefs {
 	collapsed: boolean;
 	sizes: Record<TerminalDockSide, number>;
 	activeTab?: string;
+	terminalTabOrder: string[];
+	activeTerminal?: string;
 }
 
 const KEY = "pi-web-ui:terminal-dock:v1";
@@ -27,6 +29,7 @@ export const DEFAULT_TERMINAL_DOCK_PREFS: TerminalDockPrefs = {
 	collapsed: false,
 	sizes: { bottom: DEFAULT_BOTTOM, left: DEFAULT_SIDE, right: DEFAULT_SIDE },
 	activeTab: "host:bottom-terminal",
+	terminalTabOrder: [],
 };
 
 function clampSize(side: TerminalDockSide, value: unknown, fallback: number): number {
@@ -66,6 +69,13 @@ export function normalizeTerminalDockPrefs(raw: unknown): TerminalDockPrefs {
 			typeof source.activeTab === "string" && source.activeTab.length > 0
 				? source.activeTab
 				: DEFAULT_TERMINAL_DOCK_PREFS.activeTab,
+		terminalTabOrder: Array.isArray(source.terminalTabOrder)
+			? [
+					...new Set(source.terminalTabOrder.filter((key): key is string => typeof key === "string" && key.length > 0)),
+				].slice(0, 200)
+			: [],
+		activeTerminal:
+			typeof source.activeTerminal === "string" && source.activeTerminal.length > 0 ? source.activeTerminal : undefined,
 	};
 }
 
@@ -95,6 +105,12 @@ export function saveTerminalDockPrefs(
 		...patch,
 		sizes: patch.sizes ? { ...current.sizes, ...patch.sizes } : current.sizes,
 	});
+	if (
+		next.terminalTabOrder.length === current.terminalTabOrder.length &&
+		next.terminalTabOrder.every((key, index) => key === current.terminalTabOrder[index])
+	) {
+		next.terminalTabOrder = current.terminalTabOrder;
+	}
 	try {
 		localStorage.setItem(KEY, JSON.stringify(next));
 	} catch {}
@@ -135,5 +151,17 @@ export function matchTerminalShortcut(event: {
 	if (event.key === "PageUp" && !event.shiftKey) return "previous";
 	if (event.key === "PageDown" && !event.shiftKey) return "next";
 	if (event.key.toLowerCase() === "w" && !event.shiftKey) return "close";
+	return null;
+}
+
+export function terminalDockSideAtPoint(
+	x: number,
+	y: number,
+	rect: { left: number; top: number; width: number; height: number },
+): TerminalDockSide | null {
+	if (x < rect.left || x > rect.left + rect.width || y < rect.top || y > rect.top + rect.height) return null;
+	if (x < rect.left + rect.width * 0.25) return "left";
+	if (x > rect.left + rect.width * 0.75) return "right";
+	if (y > rect.top + rect.height * 0.6) return "bottom";
 	return null;
 }

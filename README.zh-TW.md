@@ -2,8 +2,8 @@
 
 [English](https://github.com/xing-shuyin/keel/blob/main/README.md) · [简体中文](https://github.com/xing-shuyin/keel/blob/main/README.zh-CN.md) · **繁體中文**
 
-[![npm 版本](https://img.shields.io/npm/v/pi-web-ui?color=cb3837&logo=npm)](https://www.npmjs.com/package/pi-web-ui)
-[![Node.js](https://img.shields.io/node/v/pi-web-ui?logo=node.js&logoColor=white)](https://nodejs.org/)
+[![npm 版本](https://img.shields.io/npm/v/keel-agent?color=cb3837&logo=npm)](https://www.npmjs.com/package/keel-agent)
+[![Node.js](https://img.shields.io/node/v/keel-agent?logo=node.js&logoColor=white)](https://nodejs.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 pi-web-ui 是面向 AI 程式開發代理的 Web 工作台，將對話、檔案、終端機與 Git 放在同一個介面。它基於 [pi coding agent](https://github.com/badlogic/pi-mono)，支援在瀏覽器中使用，也提供 Electron 桌面版與 Windows 可攜版。
@@ -15,42 +15,42 @@ pi-web-ui 是面向 AI 程式開發代理的 Web 工作台，將對話、檔案�
 npm、npx 和原始碼安裝需要 **Node.js ≥ 22.19.0** 與 npm。Windows 請先安裝 [Git for Windows](https://git-scm.com/downloads/win)，保留 Git Bash；Linux 請準備 Python 3、make 和 C++ 編譯工具鏈。
 
 ```bash
-npm install -g pi-web-ui@latest
+npm install -g keel-agent@latest
 cd /path/to/your-project
-pwu .
+keel .
 ```
 
-`pwu`、`piwebui`、`pi-web-ui` 是等價命令，所有子命令與選項通用。使用 `pwu [目錄]` 即可在指定專案目錄啟動。
+主命令是 `keel`；`pwu`、`piwebui`、`pi-web-ui` 是相容別名，所有子命令與選項通用。使用 `keel [目錄]` 或 `keel start [目錄]` 即可在指定專案目錄啟動。
 
 預設開啟瀏覽器，網址為 `http://127.0.0.1:8787`。在工作台設定中配置模型供應商、憑證與模型，再開始對話。安裝完成不代表模型已經可用。
 
 不安裝全域命令也可在專案目錄執行：
 
 ```bash
-npx pi-web-ui@latest
+npx keel-agent@latest
 ```
 
 若 npm 12+ 阻擋相依套件安裝指令碼，視需要使用以下命令；舊版 npm 使用上面的普通命令：
 
 ```bash
-npm install -g --allow-scripts=node-pty,@google/genai,protobufjs pi-web-ui@latest
+npm install -g --allow-scripts=node-pty,@google/genai,protobufjs keel-agent@latest
 # npx 對應寫法：
-npx --allow-scripts=node-pty,@google/genai,protobufjs pi-web-ui@latest
+npx --allow-scripts=node-pty,@google/genai,protobufjs keel-agent@latest
 ```
 
 `node-pty` 需要安裝指令碼支援終端機功能，請勿用 `--ignore-scripts` 跳過。原生模組建置失敗時，參閱[安裝指南](https://xing-shuyin.github.io/pi-web-ui-site/docs.html#installation)補齊平台工具鏈。
 
 ## 選擇安裝方式
 
-| 方式              | 適用情境                   | 入口與說明                                                                                                            |
-| ----------------- | -------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| npm 全域安裝      | 經常使用 CLI、管理背景服務 | `npm install -g pi-web-ui@latest`                                                                                     |
-| npx               | 快速試用、按需啟動         | `npx pi-web-ui@latest`；仍會使用 npm 快取與應用程式資料目錄                                                           |
-| Electron 桌面版   | 獨立桌面視窗               | [Releases](https://github.com/xing-shuyin/keel/releases/latest)：按系統與架構選安裝包；啟動應用程式無需另裝 Node |
-| Windows 可攜版    | 解壓縮後使用、攜帶設定     | 同一 Releases 頁選擇 portable zip；解壓縮後執行 `启动Pi.bat` / `PiPortable.bat`，設定與工作區放在可攜目錄中           |
-| Docker 原始碼建置 | 容器部署                   | 使用儲存庫的 `docker-compose.yml`，見下方步驟                                                                         |
-| 原始碼執行        | 開發或自行建置             | `npm ci` → `npm run build` → `npm start`                                                                              |
-| Android / Termux  | 手機本機執行               | 按[安裝指南的 Termux 一節](https://xing-shuyin.github.io/pi-web-ui-site/docs.html#termux-install)準備原生建置環境     |
+| 方式              | 適用情境                   | 入口與說明                                                                                                        |
+| ----------------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| npm 全域安裝      | 經常使用 CLI、管理背景服務 | `npm install -g keel-agent@latest`                                                                                |
+| npx               | 快速試用、按需啟動         | `npx keel-agent@latest`；仍會使用 npm 快取與應用程式資料目錄                                                      |
+| Electron 桌面版   | 獨立桌面視窗               | [Releases](https://github.com/xing-shuyin/keel/releases/latest)：按系統與架構選安裝包；啟動應用程式無需另裝 Node  |
+| Windows 可攜版    | 解壓縮後使用、攜帶設定     | 同一 Releases 頁選擇 portable zip；解壓縮後執行 `启动Pi.bat` / `PiPortable.bat`，設定與工作區放在可攜目錄中       |
+| Docker 原始碼建置 | 容器部署                   | 使用儲存庫的 `docker-compose.yml`，見下方步驟                                                                     |
+| 原始碼執行        | 開發或自行建置             | `npm ci` → `npm run build` → `npm start`                                                                          |
+| Android / Termux  | 手機本機執行               | 按[安裝指南的 Termux 一節](https://xing-shuyin.github.io/pi-web-ui-site/docs.html#termux-install)準備原生建置環境 |
 
 桌面安裝包、可攜包的具體平台與架構以該次 Release 附件為準。桌面應用程式中的外掛安裝和外部命令仍可能需要 Node/npm、Git 等工具；可攜版也可能使用系統網路、快取或外部工具。
 
@@ -72,11 +72,22 @@ pi-web-ui server status
 日常管理已安裝的服務：
 
 ```bash
-pi-web-ui server start    # 僅在已安裝且停止時使用
-pi-web-ui server status
-pi-web-ui server restart
-pi-web-ui server stop
+keel status
+keel stop
+keel restart
 ```
+
+`keel start [目錄]` 等同於前景啟動；`keel server start|stop|restart|status` 保留給現有腳本，舊 `update` 是 `upgrade` 的別名。
+
+升級全域安裝：
+
+```bash
+keel upgrade
+keel upgrade --dry-run
+keel upgrade --version 0.127.1
+```
+
+版本解析固定使用官方 npm registry，下載依已配置 registry 與受支援鏡像依序回退。請在含 `package.json` 的目錄執行 `upgrade`。
 
 不再需要背景服務時，另行執行：
 
@@ -160,11 +171,11 @@ Compose 使用 `build: .` 從本機原始碼建置，`pi-web-ui:latest` 是本�
 ## 更新與移除
 
 ```bash
-npm install -g pi-web-ui@latest
-pi-web-ui server restart  # 已安裝服務時執行；前景程序自行重新啟動
+keel upgrade
+keel restart  # 已安裝服務時執行；前景程序自行重新啟動
 ```
 
-桌面與可攜版請依對應套件的更新方式操作，保留實際資料目錄。移除前備份需要的對話、設定與憑證；npm 使用者先解除安裝服務，再執行 `npm uninstall -g pi-web-ui`。移除套件不會刪除另外儲存的使用者資料。
+桌面與可攜版請依對應套件的更新方式操作，保留實際資料目錄。移除前備份需要的對話、設定與憑證；npm 使用者先解除安裝服務，再執行 `npm uninstall -g keel-agent`。移除套件不會刪除另外儲存的使用者資料。
 
 ## 可以做什麼
 

@@ -6,6 +6,7 @@ import { pushProjects } from "../domains/projects/index.js";
 import { refreshSessions, sessionListLimitOf } from "../domains/history/index.js";
 import type { ModelPusher } from "../domains/models/index.js";
 import type { Conversation } from "../kernel/conversation/index.js";
+import { DEFAULT_CONV_TITLE } from "../agent-formatters.js";
 import type { ServerMessage } from "../protocol.js";
 import type { NativeCliPort } from "../contracts/native-cli.js";
 import type { MobileNotificationEvent } from "../mobile-notification-events.js";
@@ -91,6 +92,13 @@ export function applyPromptAutoTitle(conv: Conversation, text: string): void {
 		const clean = first.length > 30 ? `${first.slice(0, 30)}…` : first;
 		if (clean) conv.rename(clean, Date.now());
 	}
+}
+
+export function restoreTranscriptTitle(conv: Conversation, transcriptTitle: string | undefined, now: number): boolean {
+	if (conv.meta.kind !== "user" || !conv.meta.sessionFile || conv.meta.title !== DEFAULT_CONV_TITLE) return false;
+	if (!transcriptTitle || transcriptTitle === DEFAULT_CONV_TITLE) return false;
+	conv.rename(transcriptTitle, now);
+	return true;
 }
 
 /** Flush the owning runtime and any cross-client peer holding the conversation. */

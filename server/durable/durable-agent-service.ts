@@ -188,7 +188,9 @@ export class DurableAgentService implements EngineService {
 		return 0;
 	}
 
-	applyPluginAgentTools(): void {}
+	applyPluginAgentTools(): void {
+		for (const session of this.sessions.values()) session.pushSettings();
+	}
 
 	applyPluginCommandCatalog(): void {}
 

@@ -18,6 +18,8 @@ import { focusComposer } from "../composer-bridge";
 import { useT } from "../i18n";
 import { requestNativeCliChat } from "../new-chat-request";
 import { useEscapeKey } from "../shortcut-stack";
+import { matchTerminalShortcut, saveTerminalDockPrefs, useTerminalDock, type TerminalDockSide } from "../terminal-dock";
+import { cycleTerminalTab, groupTerminalTabs, orderTerminalTabs, terminalTabKey } from "../terminal-tabs";
 import type { ClientMessage, CommandDef, NativeCliConfig, UiPluginInfo } from "../types";
 import type { buildUiSlots, UiSlotEntry } from "../ui-slots";
 import type { ChatState, Notice, useChat } from "../use-chat";
@@ -118,6 +120,7 @@ export function useWorkspaceNavigation({
 }) {
 	const t = useT();
 	const terminalOpenRequested = useRef(false);
+	const terminalDock = useTerminalDock();
 
 	const shellTerminalCount = chat.terminals.filter(
 		(item) =>
@@ -126,28 +129,37 @@ export function useWorkspaceNavigation({
 				item.conversationId === (chat.activeConversationId || chat.state?.conversationId || "")),
 	).length;
 
-	const createShell = useCallback(() => {
-		if (!chat.ready || shellTerminalCount !== 0) return false;
-		terminal.create({
-			id: randomUuid(),
-			conversationId: chat.activeConversationId || chat.state?.conversationId || "",
-			title: t("terminalTitle", { n: 1 }),
-			cwd: chat.state?.cwd ?? "",
-			cols: 80,
-			rows: 24,
-			running: true,
-			exitCode: null,
-		});
-		return true;
-	}, [
-		chat.activeConversationId,
-		chat.ready,
-		chat.state?.conversationId,
-		chat.state?.cwd,
-		shellTerminalCount,
-		t,
-		terminal,
-	]);
+	const createShell = useCallback(
+		(force = false) => {
+			if (!chat.ready || sharedReadOnly || (!force && shellTerminalCount !== 0)) return null;
+			const id = randomUuid();
+			const conversationId = chat.activeConversationId || chat.state?.conversationId || "";
+			terminal.create({
+				id,
+				conversationId,
+				title: t("terminalTitle", { n: shellTerminalCount + 1 }),
+				cwd: chat.state?.cwd ?? "",
+				cols: 80,
+				rows: 24,
+				running: true,
+				exitCode: null,
+			});
+			const key = terminalTabKey({ id, ownerKind: "client", conversationId });
+			saveTerminalDockPrefs({ activeTerminal: key });
+			terminal.select(id);
+			return key;
+		},
+		[
+			chat.activeConversationId,
+			chat.ready,
+			chat.state?.conversationId,
+			chat.state?.cwd,
+			sharedReadOnly,
+			shellTerminalCount,
+			t,
+			terminal,
+		],
+	);
 
 	useEffect(() => {
 		if (!terminalOpenRequested.current) return;
@@ -163,10 +175,12 @@ export function useWorkspaceNavigation({
 			const detail = (e as CustomEvent<{ title?: string; command?: string }>).detail;
 			const title = detail?.title || t("pluginCommandFallback");
 			const command = detail?.command;
-			if (!command || !chat.ready) return;
+			if (!command || !chat.ready || sharedReadOnly) return;
 			const def: CommandDef = { name: title, command, cwd: "${pwd}" };
 			const existing = chat.terminals.find((tm) => tm.title === title);
+			const conversationId = chat.activeConversationId || chat.state?.conversationId || "";
 			let targetId: string;
+			let targetKey: string;
 			if (existing) {
 				terminal.restart(existing.id);
 				send({
@@ -178,11 +192,12 @@ export function useWorkspaceNavigation({
 					rows: 24,
 				});
 				targetId = existing.id;
+				targetKey = terminalTabKey(existing);
 			} else {
 				targetId = randomUuid();
 				terminal.create({
 					id: targetId,
-					conversationId: chat.activeConversationId || chat.state?.conversationId || "",
+					conversationId,
 					title,
 					cwd: chat.state?.cwd ?? "",
 					cols: 80,
@@ -191,9 +206,13 @@ export function useWorkspaceNavigation({
 					exitCode: null,
 					command: def,
 				});
+				targetKey = terminalTabKey({ id: targetId, ownerKind: "client", conversationId });
 			}
 			terminal.select(targetId);
+			saveTerminalDockPrefs({ activeTerminal: targetKey });
 			setTermDrawerOpen(true);
+			setTermCollapsed(false);
+			setBottomTab(BOTTOM_TAB_TERMINAL);
 			setView("terminal");
 		};
 		window.addEventListener("pi-web-ui:plugin-run-command", onPluginRunCommand);
@@ -212,17 +231,22 @@ export function useWorkspaceNavigation({
 			window.removeEventListener("pi-web-ui:run-command", onPluginRunCommand);
 			window.removeEventListener("pi-web-ui:switch-conversation", onSwitchConversation);
 		};
-	}, [chat, terminal, send, setTermDrawerOpen, setView, t]);
+	}, [chat, terminal, send, sharedReadOnly, setTermDrawerOpen, setTermCollapsed, setBottomTab, setView, t]);
 
-	const openTerminalDrawer = useCallback(() => {
-		terminalOpenRequested.current = shellTerminalCount === 0;
-		if (terminalOpenRequested.current && createShell()) terminalOpenRequested.current = false;
+	const showTerminalDrawer = useCallback(() => {
+		if (sharedReadOnly) return;
 		setTermDrawerOpen(true);
 		setTermCollapsed(false);
 		setBottomTab(BOTTOM_TAB_TERMINAL);
 		setView("terminal");
 		setDrawer(null);
-	}, [shellTerminalCount, createShell, setTermDrawerOpen, setTermCollapsed, setBottomTab, setView, setDrawer]);
+	}, [sharedReadOnly, setTermDrawerOpen, setTermCollapsed, setBottomTab, setView, setDrawer]);
+
+	const openTerminalDrawer = useCallback(() => {
+		terminalOpenRequested.current = shellTerminalCount === 0;
+		if (createShell()) terminalOpenRequested.current = false;
+		showTerminalDrawer();
+	}, [shellTerminalCount, createShell, showTerminalDrawer]);
 
 	const openGitDrawer = useCallback(() => {
 		if (isMobile) setDrawer("right");
@@ -287,7 +311,7 @@ export function useWorkspaceNavigation({
 				return;
 			}
 			if (v === "chat") {
-				setTermDrawerOpen(false);
+				if (isMobile || terminalDock.side === "bottom") setTermDrawerOpen(false);
 			}
 			setView(v);
 			setDrawer(null);
@@ -302,6 +326,7 @@ export function useWorkspaceNavigation({
 			gitDrawerOpen,
 			closeDrawer,
 			isMobile,
+			terminalDock.side,
 			setNativeCliCreateCwd,
 			setDrawer,
 			setTermDrawerOpen,
@@ -372,14 +397,68 @@ export function useWorkspaceNavigation({
 				toggleZenMode();
 				return;
 			}
-			const isTermToggle = (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === "`" || e.key === "~");
-			const isGitToggle = (e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === "g";
-			if (isTermToggle) {
+			const terminalShortcut = matchTerminalShortcut(e);
+			if (terminalShortcut) {
+				const target = e.target;
+				if (
+					target instanceof Element &&
+					target.closest("input, textarea, [contenteditable='true'], .xterm-helper-textarea")
+				)
+					return;
 				e.preventDefault();
-				if (termDrawerOpen) closeDrawer("terminal");
-				else openTerminalDrawer();
+				if (terminalShortcut === "toggle") {
+					if (termDrawerOpen) closeDrawer("terminal");
+					else openTerminalDrawer();
+					return;
+				}
+				if (terminalShortcut === "new") {
+					if (sharedReadOnly) return;
+					const key = createShell(true);
+					terminalOpenRequested.current = !key;
+					showTerminalDrawer();
+					return;
+				}
+				const tabs = chat.terminals.filter(
+					(item) =>
+						!item.nativeCli &&
+						((item.ownerKind ?? "client") === "client" ||
+							item.conversationId === (chat.activeConversationId || chat.state?.conversationId || "")),
+				);
+				const keys = groupTerminalTabs(
+					orderTerminalTabs(
+						tabs.map((tab) => ({ ...tab, key: terminalTabKey(tab) })),
+						terminalDock.terminalTabOrder,
+					),
+				).map((tab) => tab.key);
+				if (terminalShortcut === "previous" || terminalShortcut === "next") {
+					const nextKey = cycleTerminalTab(keys, terminalDock.activeTerminal, terminalShortcut);
+					const next = tabs.find((tab) => terminalTabKey(tab) === nextKey);
+					if (!next) return;
+					saveTerminalDockPrefs({ activeTerminal: nextKey });
+					terminal.select(next.id);
+					showTerminalDrawer();
+					return;
+				}
+				const activeKey = terminalDock.activeTerminal;
+				const active = tabs.find((tab) => terminalTabKey(tab) === activeKey);
+				if (!active || sharedReadOnly) return;
+				if (active.running && !window.confirm(t("termCloseRunningConfirm", { name: active.title }))) return;
+				send({
+					type: "terminal_kill",
+					terminalId: active.id,
+					conversationId: active.conversationId,
+					ownerKind: active.ownerKind ?? "client",
+				});
+				terminal.close(active.id, active.ownerKind ?? "client", active.conversationId);
+				const remaining = keys.filter((key) => key !== activeKey);
+				const activeIndex = activeKey ? keys.indexOf(activeKey) : 0;
+				const nextKey = remaining[Math.min(activeIndex, remaining.length - 1)];
+				saveTerminalDockPrefs({ activeTerminal: nextKey });
+				const next = tabs.find((tab) => terminalTabKey(tab) === nextKey);
+				if (next) terminal.select(next.id);
 				return;
 			}
+			const isGitToggle = (e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === "g";
 			if (isGitToggle) {
 				e.preventDefault();
 				if (gitDrawerOpen) closeDrawer("git");
@@ -388,7 +467,25 @@ export function useWorkspaceNavigation({
 		};
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
-	}, [toggleZenMode, termDrawerOpen, gitDrawerOpen, openTerminalDrawer, openGitDrawer, closeDrawer]);
+	}, [
+		toggleZenMode,
+		termDrawerOpen,
+		gitDrawerOpen,
+		openTerminalDrawer,
+		openGitDrawer,
+		closeDrawer,
+		createShell,
+		showTerminalDrawer,
+		sharedReadOnly,
+		chat.terminals,
+		chat.activeConversationId,
+		chat.state?.conversationId,
+		terminalDock.activeTerminal,
+		terminalDock.terminalTabOrder,
+		terminal,
+		send,
+		t,
+	]);
 
 	const openNativeCliCreate = useCallback(
 		(projectCwd?: string) => {
@@ -412,6 +509,8 @@ export function useWorkspaceNavigation({
 						collapsed={termCollapsed}
 						onToggleCollapse={() => setTermCollapsed((v) => !v)}
 						onHide={() => closeDrawer("terminal")}
+						dockSide={isMobile ? "bottom" : terminalDock.side}
+						onDockSideChange={(side: TerminalDockSide) => saveTerminalDockPrefs({ side })}
 					/>
 				</Suspense>
 			),

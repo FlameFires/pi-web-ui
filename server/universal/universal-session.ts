@@ -27,6 +27,10 @@ import type {
 	UiModelConfigEntry,
 	WorktreeInfo,
 	SlashCommandInfo,
+	ToolBridgeEngineId,
+	ToolBridgeTransport,
+	UiQueuedQuestion,
+	QuestionAnswer,
 } from "../protocol.js";
 import { FilesService } from "../files-service.js";
 import { uploadLimitBytes } from "../payload-limits.js";
@@ -69,20 +73,21 @@ import { assertEngineWorkspaceSupported } from "../sandbox-engines.js";
 import { getWorktreeContext, removeWorktree } from "../worktree-service.js";
 import { MarkerService } from "../marker-service.js";
 import { stripMarkers } from "../markers/index.js";
-import { makePresentFilesTool } from "../present-files-tool.js";
-import { makeLspTool } from "../lsp-tool.js";
-import { makePatchTool } from "../patch-tool.js";
-import { makeAgentBotTool } from "../device-center/bot-creation-tool.js";
-import { makeBgTaskTool } from "../../packages/keel/src/adapters/tools/bg-task.js";
-import { effectiveDisabledAgentTools } from "../../packages/keel/src/tool-catalog.js";
-import { normalizeDisabledPluginTools } from "../../packages/keel/src/settings-normalize.js";
+import type { PageCallRequest, PageCallResult } from "../../packages/keel/src/browser-page-tool.js";
+import { buildKeelHostTools } from "../tool-bridge-host.js";
+import type { AskUserPort } from "../../packages/keel/src/adapters/tools/ask-question.js";
 import {
-	makeBrowserPageTool,
-	type PageCallRequest,
-	type PageCallResult,
-} from "../../packages/keel/src/browser-page-tool.js";
-import { makeBrowserScriptTool } from "../browser-script-tool.js";
-import { makeBrowserDesignTool } from "../browser-design-tool.js";
+	InteractionInbox,
+	createAskUserWaiter,
+	type AskUserWaiter,
+} from "../../packages/keel/src/domains/interactions/index.js";
+import type { QuestionResult } from "../../packages/keel/src/pending-question.js";
+import {
+	collectToolBridgeCandidates,
+	selectToolBridgeCandidates,
+	toolBridgeInventory,
+} from "../tool-bridge-inventory.js";
+import { isToolBridgeEngineId, resolveToolBridgeConfig } from "../tool-bridge-settings.js";
 import {
 	internalMcpRegistry,
 	isInternalMcpToolEligible,
@@ -159,6 +164,7 @@ interface ActiveUniversalTurn {
 	pendingToolCalls: number;
 	runId: string;
 	turnTimer: PluginTurnTimer;
+	abortController: AbortController;
 }
 
 /** 把一份完整状态拆成「出帧闸要的输入」：light 参与内容键，messages 单独走（全量带上 / 增量切片）。 */
@@ -243,9 +249,11 @@ export class UniversalSession implements DispatchSession {
 		{ resolve: (res: PageCallResult) => void; timer: NodeJS.Timeout }
 	>();
 	private pageCallSeq = 0;
+	private readonly askWaiter: AskUserWaiter;
+	private readonly questionCreatedAt = new Map<string, number>();
 	private readonly sessionDrafts = new Map<string, { text: string; ts: number }>();
 
-	private readonly engine: string;
+	private readonly engine: ToolBridgeEngineId;
 	private readonly backgroundTasks?: BackgroundTaskService;
 	private currentModel = "default";
 	private thinkingLevel = "medium";
@@ -299,7 +307,8 @@ export class UniversalSession implements DispatchSession {
 		this.cwd = opts.cwd;
 		this.dataDir = opts.dataDir ?? (opts.stateStore as any)?.dataDir ?? "";
 		this.agentDir = opts.agentDir ?? process.env.PI_CODING_AGENT_DIR ?? "";
-		this.engine = opts.engine ?? (opts.driver.id === "claude-code" ? "claude" : opts.driver.id);
+		const engine = opts.engine ?? (opts.driver.id === "claude-code" ? "claude" : opts.driver.id);
+		this.engine = isToolBridgeEngineId(engine) ? engine : "claude";
 		this.backgroundTasks = opts.backgroundTasks;
 		this.sinks.add(opts.send);
 		this.store = opts.store;
@@ -317,6 +326,24 @@ export class UniversalSession implements DispatchSession {
 		this.onRunEvent = opts.onRunEvent;
 		this.onConversationChanged = opts.onConversationChanged;
 		this.internalMcpUrl = opts.internalMcpUrl;
+		this.askWaiter = createAskUserWaiter({
+			inbox: new InteractionInbox(() => {}),
+			transport: { send: (msg) => this.send(msg), isClosed: () => this.disposed },
+			nextId: () => `q-${this.clientId}-${randomUUID()}`,
+			onChanged: () => {
+				const pending = this.askWaiter.list();
+				const ids = new Set(pending.map((item) => item.id));
+				for (const item of pending) {
+					if (!this.questionCreatedAt.has(item.id)) this.questionCreatedAt.set(item.id, Date.now());
+				}
+				for (const id of this.questionCreatedAt.keys()) {
+					if (!ids.has(id)) this.questionCreatedAt.delete(id);
+				}
+				this.pushQuestionQueue();
+				this.emitConversations();
+				this.flushSnapshot();
+			},
+		});
 		this.sandboxes = new SandboxManager(this.dataDir);
 		assertEngineWorkspaceSupported(this.sandboxes, this.cwd, this.engine);
 		void this.refreshWorktreeInfo();
@@ -764,6 +791,7 @@ export class UniversalSession implements DispatchSession {
 		void this.pushProjects();
 		// 新 sink 没有基线，第一帧本来就是全量；不必（也不该）拿 `force` 把全场都顶成整包。
 		this.flushSnapshot();
+		this.pushQuestionQueue();
 	}
 
 	detachSink(send: (msg: ServerMessage) => void): void {
@@ -772,6 +800,59 @@ export class UniversalSession implements DispatchSession {
 
 	sinkCount(): number {
 		return this.sinks.size;
+	}
+
+	private askUserForConversation(conversationId: string): AskUserPort {
+		return {
+			askUser: async (questions, signal): Promise<QuestionResult> => {
+				if (this.sinks.size === 0) return { cancelled: true, reason: "No attached client" };
+				if (this.stateStore?.getSettingsSnapshot(this.clientId)?.questionnaireEnabled === false)
+					return { cancelled: true, reason: "Questionnaire disabled" };
+				const timeoutSeconds = this.stateStore?.getSettingsSnapshot(this.clientId)?.questionTimeoutSeconds ?? 0;
+				if (timeoutSeconds <= 0) return this.askWaiter.askUser(questions, signal, conversationId);
+				const controller = new AbortController();
+				const timer = setTimeout(() => controller.abort(), timeoutSeconds * 1000);
+				timer.unref?.();
+				try {
+					const result = await this.askWaiter.askUser(
+						questions,
+						AbortSignal.any([signal, controller.signal]),
+						conversationId,
+					);
+					return controller.signal.aborted ? { status: "timed_out", timed_out: true } : result;
+				} finally {
+					clearTimeout(timer);
+				}
+			},
+		};
+	}
+
+	private pushQuestionQueue(): void {
+		if (this.disposed) return;
+		const questions: UiQueuedQuestion[] = this.askWaiter.list().map((item) => {
+			const conv = this.conversations.get(item.conversationId);
+			return {
+				...item,
+				owner: this.clientId,
+				createdAt: this.questionCreatedAt.get(item.id) ?? Date.now(),
+				audience: "user",
+				...(conv?.cwd ? { cwd: conv.cwd } : {}),
+			};
+		});
+		this.send({ type: "question_queue", questions });
+	}
+
+	resolveQuestion(id: string, answers: QuestionAnswer[], cancelled?: boolean, cancelReason?: string): boolean {
+		return this.askWaiter.answer(id, answers, cancelled, cancelReason);
+	}
+
+	async answerQuestion(
+		id: string,
+		answers: QuestionAnswer[],
+		cancelled?: boolean,
+		cancelReason?: string,
+	): Promise<void> {
+		this.resolveQuestion(id, answers, cancelled, cancelReason);
 	}
 
 	private send(msg: ServerMessage): void {
@@ -835,6 +916,7 @@ export class UniversalSession implements DispatchSession {
 			activeTurn && activeTurn.pendingToolResults.length > 0
 				? [...conv.messages, ...activeTurn.pendingToolResults]
 				: [...conv.messages];
+		const pendingQuestion = this.askWaiter.pendingForSnapshot(conv.id)[0];
 		const state: UiState = {
 			clientId: this.clientId,
 			cwd: this.cwd,
@@ -874,6 +956,9 @@ export class UniversalSession implements DispatchSession {
 			worktree: this.worktreeInfo,
 			workspaceRoots: this.stateStore?.getWorkspaceRoots(this.clientId, this.cwd) ?? [],
 			actionSuggestions: this.markerSvc.getActionSuggestions(conv.id) ?? null,
+			pendingQuestion: pendingQuestion
+				? { ...pendingQuestion, conversationId: conv.id, conversationTitle: conv.title }
+				: null,
 			subagentHandoffs: this.subagentHandoffs.length > 0 ? [...this.subagentHandoffs] : undefined,
 			piConfigured: true,
 			piAgentInstalled: true,
@@ -1093,6 +1178,7 @@ export class UniversalSession implements DispatchSession {
 				clientId: this.clientId,
 				sessionId: targetConv.driverSessionId,
 			}),
+			abortController: new AbortController(),
 		};
 		this.activeTurns.set(targetConv.id, turn);
 		startTurnTiming(targetConv);
@@ -1275,6 +1361,7 @@ export class UniversalSession implements DispatchSession {
 				// An engine prompt has no durable rule store behind it, so the answer is always
 				// one-shot: "always allow for this conversation" would be a lie (scopeless).
 				supportsApproval: true,
+				onAskUserQuestions: (questions, signal) => this.askUserForConversation(conv.id).askUser(questions, signal),
 				onApprovalRequest: (requestId, toolName, params, options) => {
 					this.requestApproval(requestId, toolName, params, driver, {
 						idPrefix: `ua-${conv.id}-`,
@@ -1291,13 +1378,14 @@ export class UniversalSession implements DispatchSession {
 				const guardedSink = this.guardSink(sink, isCurrent);
 				driver.setSystemPromptAppendix?.(this.markerSvc.buildGuidance().trim());
 				const mcpUrl = this.internalMcpUrl?.();
-				const internalMcpEnabled = this.stateStore?.getSettingsSnapshot(this.clientId)?.internalMcpEnabled !== false;
-				if (internalMcpEnabled && mcpUrl && driver.capabilities.mcpTransport === "http") {
+				const bridgeConfig = resolveToolBridgeConfig(this.stateStore?.getSettingsSnapshot(this.clientId), this.engine);
+				if (bridgeConfig.enabled && mcpUrl && driver.capabilities.mcpTransport === "http") {
 					internalMcpToken = internalMcpRegistry.register({
 						clientId: this.clientId,
 						conversationId: conv.id,
 						cwd: turn.cwd,
 						listTools: () => this.buildInternalMcpTools(conv.id),
+						signal: turn.abortController.signal,
 					});
 					driver.setInternalMcp?.({ url: mcpUrl, token: internalMcpToken });
 				} else {
@@ -1345,6 +1433,7 @@ export class UniversalSession implements DispatchSession {
 
 	private finalizeTurn(turn: ActiveUniversalTurn, meta?: AgentTurnMeta): void {
 		if (this.activeTurns.get(turn.conv.id) !== turn) return;
+		this.askWaiter.cancelConversation(turn.conv.id, "Turn ended");
 		turn.turnTimer.end();
 		turn.turnTimer.clear();
 		this.onRunEvent?.({
@@ -1590,6 +1679,8 @@ export class UniversalSession implements DispatchSession {
 		const turn = this.activeTurns.get(conversationId);
 		if (!turn) return;
 		this.denyPendingApprovals("aborted", conversationId);
+		turn.abortController.abort();
+		this.askWaiter.cancelConversation(conversationId, "Generation stopped");
 		const aborting = Promise.resolve().then(async () => {
 			turn.followUpQueue.length = 0;
 			this.finalizeTurn(turn);
@@ -1881,6 +1972,7 @@ export class UniversalSession implements DispatchSession {
 			await this.stopSubagent(id);
 		}
 		if (this.activeTurns.has(id)) await this.abortConversation(id);
+		this.askWaiter.cancelConversation(id, "Conversation dismissed");
 		const driver = this.conversationDrivers.get(id);
 		if (driver && driver !== this.driver) {
 			try {
@@ -2139,6 +2231,9 @@ export class UniversalSession implements DispatchSession {
 		// rowKind：只有真的已进 `sendSessionList` 历史行的会话才标 `hasHistoryRow: true`，
 		// 新建空白对话还没有历史行，由 `conversationRowKind` 判为 `open` 在左栏自占一行。
 		const subagentParentIds = new Set(listed.map((c) => c.subagentParentId).filter((id): id is string => Boolean(id)));
+		const questionsByConversation = new Map(
+			this.askWaiter.list().map((question) => [question.conversationId, question]),
+		);
 		const convs: ConversationSummary[] = listed.map((c) => ({
 			id: c.id,
 			title: c.title,
@@ -2148,6 +2243,13 @@ export class UniversalSession implements DispatchSession {
 			isSubagent: Boolean(c.isSubagent),
 			pinned: Boolean(c.pinned),
 			sessionId: c.id,
+			...(questionsByConversation.has(c.id)
+				? {
+						hasQuestion: true,
+						questionId: questionsByConversation.get(c.id)!.id,
+						questionTitle: questionsByConversation.get(c.id)!.questions[0]?.question,
+					}
+				: {}),
 			modified: c.updatedAt,
 			rowKind: conversationRowKind({
 				isStreaming: Boolean(this.activeTurns.has(c.id) || c.subagentStreaming),
@@ -2693,62 +2795,57 @@ export class UniversalSession implements DispatchSession {
 		entry.resolve(ok ? { ok: true, result } : { ok: false, error: error?.trim() || "page_request failed" });
 	}
 
+	private toolBridgeCandidates(cwd = this.cwd, conversationId = this.activeConvId) {
+		const hostTools = buildKeelHostTools({
+			cwd,
+			ownerId: this.clientId,
+			conversationId,
+			...(this.driver.capabilities.nativeAskUser ? {} : { askUser: this.askUserForConversation(conversationId) }),
+			getLang: () => this.lang as ServerLang,
+			pageCall: (req, signal, convId) => this.pageCall(req, signal, convId ?? conversationId),
+			terminals: this.terminals,
+			background: () =>
+				this.backgroundTasks
+					? ({
+							listJobs: () =>
+								this.backgroundTasks!.rows(this.clientId).map((r) => ({
+									id: r.taskId ?? String(r.pid ?? 0),
+									pid: r.pid ?? 0,
+									command: r.command ?? r.name ?? r.taskId ?? "",
+									since: r.since,
+									logPath: r.logPath ?? "",
+								})),
+							killJob: (id: string) => ({ ok: Boolean(this.backgroundTasks!.killJob(this.clientId, id)) }),
+						} as unknown as import("../../packages/keel/src/contracts/background.js").BackgroundPort)
+					: undefined,
+		});
+		return collectToolBridgeCandidates(hostTools, [this.pluginToolsProvider?.(cwd) ?? []]);
+	}
+
 	private buildInternalMcpTools(conversationId = this.activeConvId): InternalMcpToolDef[] {
-		const snap = this.stateStore?.getSettingsSnapshot(this.clientId);
-		const disabledAgent = new Set(effectiveDisabledAgentTools(snap ?? {}));
-		const disabledPlugin = new Set(normalizeDisabledPluginTools(snap?.disabledPluginTools));
-		const lang = (): ServerLang => this.lang as ServerLang;
-		const pageClient = {
-			pageCall: (req: PageCallRequest, sig: { aborted?: boolean }, convId?: string) =>
-				this.pageCall(req, sig, convId ?? conversationId),
-		};
-		const rawPluginTools = (this.pluginToolsProvider?.(this.cwd) ?? []).filter((t): t is ToolDefinition =>
-			Boolean(t && typeof t === "object" && typeof (t as { name?: unknown }).name === "string"),
-		);
-		const defs: ToolDefinition[] = [
-			...this.getTerminalTools(),
-			makeBrowserPageTool(pageClient, conversationId),
-			makeBrowserScriptTool(pageClient, conversationId),
-			makeBrowserDesignTool(pageClient, conversationId),
-			makePresentFilesTool(this.cwd, { getLang: lang }),
-			makeLspTool({ cwd: this.cwd, ownerId: this.clientId, lang }),
-			makePatchTool({ cwd: this.cwd, ownerId: this.clientId, lang }),
-			makeAgentBotTool(),
-			makeBgTaskTool({
-				background: () =>
-					this.backgroundTasks
-						? ({
-								listJobs: () =>
-									this.backgroundTasks!.rows(this.clientId).map((r) => ({
-										id: r.taskId ?? String(r.pid ?? ""),
-										pid: r.pid ?? 0,
-										command: r.command ?? r.name ?? r.taskId ?? "",
-										since: r.since,
-										logPath: r.logPath ?? "",
-									})),
-								killJob: (id: string) => ({ ok: Boolean(this.backgroundTasks!.killJob(this.clientId, id)) }),
-							} as unknown as import("../../packages/keel/src/contracts/background.js").BackgroundPort)
-						: undefined,
-			}),
-			...rawPluginTools,
-		];
-		const seen = new Set<string>();
+		const cwd = this.conversations.get(conversationId)?.cwd ?? this.cwd;
+		const config = resolveToolBridgeConfig(this.stateStore?.getSettingsSnapshot(this.clientId), this.engine);
+		const selected = selectToolBridgeCandidates(this.toolBridgeCandidates(cwd, conversationId), config);
 		const out: InternalMcpToolDef[] = [];
-		for (const tool of defs) {
-			if (!isInternalMcpToolEligible(tool.name)) continue;
-			if (disabledAgent.has(tool.name) || disabledPlugin.has(tool.name)) continue;
-			if (seen.has(tool.name)) continue;
-			seen.add(tool.name);
+		for (const candidate of selected) {
+			const tool = candidate.raw as ToolDefinition;
+			if (!tool || !isInternalMcpToolEligible(tool.name)) continue;
+			if (tool.name === "ask_user_question" && this.driver.capabilities.nativeAskUser) continue;
+			if (
+				tool.name === "ask_user_question" &&
+				this.stateStore?.getSettingsSnapshot(this.clientId)?.questionnaireEnabled === false
+			)
+				continue;
 			out.push({
 				name: tool.name,
 				description: tool.description ?? tool.label ?? tool.name,
 				inputSchema: (tool.parameters as Record<string, unknown>) ?? { type: "object", properties: {} },
-				execute: async (args) => {
+				execute: async (args, signal) => {
 					try {
 						const res = (await tool.execute(
 							`mcp_${Date.now()}`,
 							args as never,
-							undefined as any,
+							signal,
 							undefined as any,
 							undefined as any,
 						)) as { content?: Array<{ type: string; text?: string }> };
@@ -3153,6 +3250,9 @@ export class UniversalSession implements DispatchSession {
 
 	pushSettings(): void {
 		const s = this.stateStore?.getSettings(this.clientId);
+		const bridgeConfig = resolveToolBridgeConfig(s, this.engine);
+		const bridgeTransport: ToolBridgeTransport =
+			this.engine === "durable" ? "in-process" : this.driver.capabilities.mcpTransport === "http" ? "http-mcp" : "none";
 		const settings: UiSettingsState = {
 			...normalizeQuickAskSettings(s ?? {}),
 			...normalizeBotDraftSettings(s ?? {}),
@@ -3162,9 +3262,9 @@ export class UniversalSession implements DispatchSession {
 			customSystemPrompt: s?.customSystemPrompt ?? "",
 			disabledSkills: s?.disabledSkills ?? [],
 			disabledExtensions: s?.disabledExtensions ?? [],
-			disabledAgentTools: [...(s?.disabledAgentTools ?? [])],
+			disabledAgentTools: [...bridgeConfig.disabledHostTools],
 			toolOnDemandTools: [],
-			disabledPluginTools: [...(s?.disabledPluginTools ?? [])],
+			disabledPluginTools: [...bridgeConfig.disabledPluginTools],
 			nativeCliInheritModel: { ...s?.nativeCliInheritModel },
 			terminalToolsEnabled: s?.terminalToolsEnabled ?? true,
 			terminalBash: s?.terminalBash ?? true,
@@ -3174,14 +3274,16 @@ export class UniversalSession implements DispatchSession {
 			readDirEnabled: true,
 			bgAutoCleanupMin: s?.bgAutoCleanupMin ?? 0,
 			toolLazyLoading: false,
-			internalMcpEnabled: s?.internalMcpEnabled !== false,
+			internalMcpEnabled: bridgeConfig.enabled,
 			codemodeMode: "on",
 			codemodeInlineBudget: 3000,
 			retryMaxAttempts: 0,
 			softCapTokens: 0,
 			softCapByModel: {},
 			autoCompactionInstructions: "",
-			questionnaireEnabled: false,
+			questionnaireEnabled: s?.questionnaireEnabled ?? true,
+			questionPresentation: s?.questionPresentation ?? "queue",
+			questionTimeoutSeconds: s?.questionTimeoutSeconds ?? 0,
 			toolApprovalEnabled: true,
 			approvalPolicy: { allowAll: false, categories: [] },
 			approvalRules: [],
@@ -3221,6 +3323,13 @@ export class UniversalSession implements DispatchSession {
 			promptOverrides: s?.promptOverrides ?? {},
 			promptDisabled: [...(s?.promptDisabled ?? [])],
 			toolPromptOverrides: s?.toolPromptOverrides ?? {},
+			toolBridge: {
+				engine: this.engine,
+				...bridgeConfig,
+				tools: toolBridgeInventory(this.toolBridgeCandidates()),
+				supported: bridgeTransport !== "none" && Boolean(this.internalMcpUrl),
+				transport: bridgeTransport,
+			},
 			effectiveSystemPrompt: "",
 			promptSourceDefaults: {},
 			toolsSchema: "",
@@ -3255,7 +3364,42 @@ export class UniversalSession implements DispatchSession {
 			this.markerSvc.setDisabledMarkers(partial.disabledMarkers.filter((x): x is string => typeof x === "string"));
 		}
 		if (this.stateStore) {
-			commitSettingsPatch(this.stateStore, this.clientId, partial as SettingsCommitInput);
+			const commitPartial: Record<string, unknown> = { ...partial };
+			const rawBridgePatch = partial.toolBridge;
+			if (rawBridgePatch !== undefined) {
+				if (!rawBridgePatch || typeof rawBridgePatch !== "object" || Array.isArray(rawBridgePatch)) {
+					throw new Error("Invalid tool bridge settings");
+				}
+				if ((rawBridgePatch as { engine?: unknown }).engine !== this.engine) {
+					throw new Error("Tool bridge engine mismatch");
+				}
+			}
+			const bridgePatch = rawBridgePatch as { engine?: unknown } | undefined;
+			if (bridgePatch === undefined) {
+				const hasLegacyBridgePatch =
+					partial.internalMcpEnabled !== undefined ||
+					partial.disabledAgentTools !== undefined ||
+					partial.disabledPluginTools !== undefined;
+				if (hasLegacyBridgePatch) {
+					commitPartial.toolBridge = {
+						engine: this.engine,
+						...(partial.internalMcpEnabled !== undefined ? { enabled: partial.internalMcpEnabled } : {}),
+						...(partial.disabledAgentTools !== undefined ? { disabledHostTools: partial.disabledAgentTools } : {}),
+						...(partial.disabledPluginTools !== undefined ? { disabledPluginTools: partial.disabledPluginTools } : {}),
+					};
+					delete commitPartial.internalMcpEnabled;
+					delete commitPartial.disabledAgentTools;
+					delete commitPartial.disabledPluginTools;
+				}
+			}
+			commitSettingsPatch(this.stateStore, this.clientId, commitPartial as SettingsCommitInput, {
+				engine: this.engine,
+			});
+		}
+		if (partial.questionnaireEnabled === false) {
+			for (const item of this.askWaiter.list()) {
+				this.askWaiter.cancelConversation(item.conversationId, "Questionnaire disabled");
+			}
 		}
 		this.pushSettings();
 	}
@@ -4206,6 +4350,9 @@ export class UniversalSession implements DispatchSession {
 
 	dispose(): void {
 		this.disposed = true;
+		for (const item of this.askWaiter.list()) {
+			this.askWaiter.cancelConversation(item.conversationId, "Session disposed");
+		}
 		this.denyPendingApprovals("disposed");
 		for (const entry of this.pendingPageCalls.values()) {
 			clearTimeout(entry.timer);

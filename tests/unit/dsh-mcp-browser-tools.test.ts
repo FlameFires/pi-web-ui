@@ -77,10 +77,39 @@ describe("DSH MCP & browser tool injection", () => {
 		expect(prepare).toHaveBeenCalledWith(dir);
 		expect(syncTools).toHaveBeenCalledTimes(1);
 		const syncedNames = (syncTools.mock.calls[0]?.[0] as { name: string }[]).map((t) => t.name);
+		expect(syncedNames).toContain("terminal");
 		expect(syncedNames).toContain("browser_page");
 		expect(syncedNames).toContain("browser_script");
 		expect(syncedNames).toContain("browser_design");
 		expect(syncedNames).toContain("mcp__demo__ping");
+
+		const settingsFrame = [...sent].reverse().find((m) => m.type === "settings_state") as
+			| {
+					type: "settings_state";
+					settings: { toolBridge?: { tools: Array<{ name: string; source: string }> } };
+			  }
+			| undefined;
+		expect(settingsFrame?.settings.toolBridge?.tools).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ name: "browser_page", source: "host" }),
+				expect.objectContaining({ name: "read", source: "engine" }),
+			]),
+		);
+		expect(settingsFrame?.settings.toolBridge?.tools.some((tool) => tool.name === "mcp__demo__ping")).toBe(false);
+
+		syncTools.mockClear();
+		await cs.setSettings({ disabledPluginTools: ["mcp__demo__ping"] });
+		expect((syncTools.mock.calls[0]?.[0] as { name: string }[]).map((tool) => tool.name)).toContain("mcp__demo__ping");
+		const disabledSettingsFrame = [...sent].reverse().find((m) => m.type === "settings_state") as
+			| {
+					type: "settings_state";
+					settings: { toolBridge?: { tools: Array<{ name: string }> } };
+			  }
+			| undefined;
+		expect(disabledSettingsFrame?.settings.toolBridge?.tools.some((tool) => tool.name === "mcp__demo__ping")).toBe(
+			false,
+		);
+		await cs.setSettings({ disabledPluginTools: [] });
 
 		// browser_page 调用经 page_request / resolvePageCall 往返
 		const callPromise = (
@@ -109,13 +138,17 @@ describe("DSH MCP & browser tool injection", () => {
 		await new Promise((r) => setTimeout(r, 10));
 		expect(syncTools).toHaveBeenCalledTimes(1);
 
-		// 关闭 internalMcpEnabled 后清空注入工具，重新开启后恢复
+		// 关闭工具桥后仍保留外部 MCP，但不再注入宿主与插件工具
 		syncTools.mockClear();
-		await cs.setSettings({ internalMcpEnabled: false });
-		expect(syncTools).toHaveBeenCalledWith([]);
+		await cs.setSettings({ toolBridge: { engine: "dsh", enabled: false } });
+		const bridgeOffNames = (syncTools.mock.calls[0]?.[0] as { name: string }[]).map((tool) => tool.name);
+		expect(bridgeOffNames).toContain("mcp__demo__ping");
+		expect(bridgeOffNames).not.toContain("browser_page");
 		syncTools.mockClear();
-		await cs.setSettings({ internalMcpEnabled: true });
-		expect((syncTools.mock.calls[0]?.[0] as { name: string }[]).map((t) => t.name)).toContain("mcp__demo__ping");
+		await cs.setSettings({ toolBridge: { engine: "dsh", enabled: true } });
+		const bridgeOnNames = (syncTools.mock.calls[0]?.[0] as { name: string }[]).map((tool) => tool.name);
+		expect(bridgeOnNames).toContain("mcp__demo__ping");
+		expect(bridgeOnNames).toContain("browser_page");
 
 		await service.disposeAll();
 		expect(release).toHaveBeenCalledTimes(1);

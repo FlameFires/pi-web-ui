@@ -33,7 +33,18 @@ npm install -g keel-agent@latest
 keel .
 ```
 
-`keel`, `pwu`, `piwebui`, and `pi-web-ui` are equivalent commands; all subcommands and options work with each. Use `keel [directory]` to start in a project directory.
+`keel` is the primary command. `pwu`, `piwebui`, and `pi-web-ui` are compatibility aliases; all commands and options work with each. Use `keel [directory]` or `keel start [directory]` to start in a project directory.
+
+```bash
+keel status                 # Show the installed service and live status
+keel stop                   # Stop the installed service
+keel restart                # Restart the installed service
+keel upgrade                # Upgrade the global installation
+keel upgrade --dry-run      # Show the resolved version and download sources
+keel upgrade --version 0.127.1
+```
+
+`keel server start|stop|restart|status` remains available for existing scripts, and the old `update` command is an alias for `upgrade`. Version resolution always uses the official npm registry; package downloads fall back through your configured registry and supported mirrors. Run `upgrade` from a directory containing `package.json`.
 
 Open `http://127.0.0.1:8787` if the browser does not open automatically.
 In workspace settings, configure a model provider and its credentials, select a model, and send your first task.

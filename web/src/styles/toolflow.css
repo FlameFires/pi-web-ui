@@ -193,3 +193,13 @@
 	opacity: 0.9;
 	color: var(--accent);
 }
+
+.tool-bridge-settings .toolflow-search {
+	margin-bottom: 10px;
+}
+
+.tool-bridge-settings .toolflow-chead .ops {
+	margin-left: auto;
+	display: flex;
+	gap: 6px;
+}

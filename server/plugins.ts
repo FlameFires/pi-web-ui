@@ -10,6 +10,7 @@ import {
 } from "./plugin-assets.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { ttsService, type TtsClient, type TtsEngine } from "./tts-service.js";
+import { sttService, type SttClient, type SttEngine } from "./stt-service.js";
 import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { cpSync, existsSync, lstatSync, readFileSync, readdirSync, watch as fsWatch } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -427,6 +428,7 @@ export interface PluginHost {
 		getAll(): Record<string, string>;
 	};
 	tts: TtsClient & { registerEngine(engine: TtsEngine): () => void };
+	stt: SttClient & { registerEngine(engine: SttEngine): () => void };
 	ensureDeps(specs: string[], opts?: { onProgress?: (msg: string) => void }): Promise<boolean>;
 	route(
 		method: "GET" | "POST" | "PUT" | "DELETE" | "OPTIONS",
@@ -4004,6 +4006,12 @@ export class PluginManager {
 				listEngines: () => ttsService.listEngines(),
 				listVoices: (engine, options) => ttsService.listVoices(engine, options),
 				synthesize: (request) => ttsService.synthesize(request),
+			},
+			stt: {
+				registerEngine: (engine) => effects.add(`stt:${engine.id}`, sttService.registerEngine(info.id, engine)),
+				listEngines: () => sttService.listEngines(),
+				listModels: (engine, options) => sttService.listModels(engine, options),
+				transcribe: (request) => sttService.transcribe(request),
 			},
 			provide: (name, service) => host.services.provide(name, service),
 			get: (name) => host.services.get(name),

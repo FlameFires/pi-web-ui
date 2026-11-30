@@ -125,12 +125,12 @@ export function useSettingsNav({
 					},
 				]
 			: []),
-		...(isDsh ? [{ id: "question" as const, icon: <FiHelpCircle />, label: t("settingsQuestionnaire") }] : []),
+		...(!isPi ? [{ id: "question" as const, icon: <FiHelpCircle />, label: t("settingsQuestionnaire") }] : []),
 		{
 			id: "tools" as const,
 			icon: <FiTool />,
-			label: t("settingsTools"),
-			count: disabledToolsCount + (settings.disabledMarkers?.length ?? 0) || undefined,
+			label: isPi ? t("settingsTools") : t("toolBridgeTitle"),
+			count: disabledToolsCount + (isPi ? (settings.disabledMarkers?.length ?? 0) : 0) || undefined,
 		},
 		...(isPi
 			? [

@@ -1176,10 +1176,21 @@ export type CanvasNodeRole =
 	| "cron"
 	| "webhook"
 	| "transform"
+	| "speech"
 	| "pstack"
 	| "skill";
 export type CanvasNodeStatus =
 	"idle" | "queued" | "running" | "waiting_approval" | "done" | "error" | "paused" | "skipped" | "cancelled";
+
+export interface CanvasMediaRef {
+	kind: "audio";
+	path: string;
+	mime: string;
+	bytes: number;
+	sha256: string;
+	durationMs?: number;
+	text?: string;
+}
 
 export interface CanvasArtifact {
 	runId: string;
@@ -1187,6 +1198,7 @@ export interface CanvasArtifact {
 	summary: string;
 	text?: string;
 	files?: string[];
+	media?: CanvasMediaRef;
 	patchPath?: string;
 	baseCommit?: string;
 	workspace?: {
@@ -1200,6 +1212,101 @@ export interface CanvasArtifact {
 	createdAt: number;
 }
 
+export type CanvasRunSource = "manual" | "schedule" | "webhook" | "watch" | "poll";
+
+export interface CanvasRunInput {
+	source: CanvasRunSource;
+	triggerId?: string;
+	dedupeKey?: string;
+	at: number;
+	text?: string;
+	data?: Record<string, string | number | boolean>;
+	files?: Array<{ path: string; bytes?: number; mime?: string }>;
+	eventId?: string;
+}
+
+export type CanvasTriggerKind = "webhook" | "watch" | "poll";
+export type CanvasTriggerProbe = "http-status" | "http-json" | "file-exists" | "file-size-gte";
+
+export interface CanvasTriggerRunRecord {
+	at: number;
+	ok: boolean;
+	runId?: string;
+	durationMs: number;
+	error?: string;
+}
+
+export interface CanvasTriggerRuntime {
+	initialized: boolean;
+	lastCheckAt?: number;
+	lastFireAt?: number;
+	lastRunId?: string;
+	lastFingerprint?: string;
+	lastError?: string;
+	nextAttemptAt?: number;
+	consecutiveFailures: number;
+	fired: number;
+	skipped: number;
+	seen: Array<{ key: string; at: number; runId?: string }>;
+	baseline: string[];
+	history: CanvasTriggerRunRecord[];
+}
+
+export interface CanvasTriggerSource {
+	id: string;
+	graphId: string;
+	name: string;
+	kind: CanvasTriggerKind;
+	enabled: boolean;
+	cwd: string;
+	hook?: {
+		method: "POST" | "GET";
+		tokenHash: string;
+		maxBodyBytes: number;
+	};
+	watch?: {
+		dir: string;
+		pattern: string;
+		recursive: boolean;
+		stableMs: number;
+		contentHash: boolean;
+	};
+	poll?: {
+		probe: CanvasTriggerProbe;
+		url?: string;
+		path?: string;
+		expect?: string;
+	};
+	checkEverySec: number;
+	minGapMs: number;
+	coalesce: "queue" | "drop" | "latest";
+	retry: { attempts: number; backoffSec: number[] };
+	createdAt: number;
+	updatedAt: number;
+	runtime: CanvasTriggerRuntime;
+}
+
+export type CanvasTriggerView = Omit<CanvasTriggerSource, "hook" | "runtime"> & {
+	hook?: { method: "POST" | "GET"; maxBodyBytes: number; configured: boolean };
+	runtime: Omit<CanvasTriggerRuntime, "seen" | "baseline">;
+};
+
+export interface CanvasTriggerDraft {
+	id?: string;
+	graphId: string;
+	name: string;
+	kind: CanvasTriggerKind;
+	enabled: boolean;
+	cwd: string;
+	hook?: { method: "POST" | "GET"; maxBodyBytes: number; token?: string };
+	watch?: CanvasTriggerSource["watch"];
+	poll?: CanvasTriggerSource["poll"];
+	checkEverySec: number;
+	minGapMs: number;
+	coalesce: CanvasTriggerSource["coalesce"];
+	retry?: CanvasTriggerSource["retry"];
+}
+
 export interface CanvasRun {
 	id: string;
 	graphRev: number;
@@ -1207,6 +1314,7 @@ export interface CanvasRun {
 	finishedAt?: number;
 	scope: "all" | "node";
 	nodeId?: string;
+	input?: CanvasRunInput;
 	error?: string;
 }
 export type CanvasEdgeType =
@@ -1338,6 +1446,12 @@ export type ClientMessage =
 	| { type: "canvas_card_delete"; id: string }
 	| { type: "canvas_get_log"; graphId: string; nodeId: string }
 	| { type: "canvas_clear_log"; graphId: string; nodeId: string }
+	| { type: "canvas_trigger_list"; requestId: string; graphId?: string }
+	| { type: "canvas_trigger_save"; requestId: string; trigger: CanvasTriggerDraft }
+	| { type: "canvas_trigger_toggle"; requestId: string; id: string; enabled: boolean }
+	| { type: "canvas_trigger_delete"; requestId: string; id: string }
+	| { type: "canvas_trigger_regenerate_token"; requestId: string; id: string }
+	| { type: "canvas_trigger_run"; requestId: string; id: string }
 	| { type: "set_locale"; locale: string }
 	| { type: "get_commands" }
 	| {
@@ -1650,6 +1764,7 @@ export type ClientMessage =
 			promptOverrides?: Record<string, string>;
 			promptDisabled?: string[];
 			toolPromptOverrides?: Record<string, UiToolPromptOverride>;
+			toolBridge?: ToolBridgeSettingsPatch;
 			disabledSkills?: string[];
 			disabledExtensions?: string[];
 			disabledAgentTools?: string[];
@@ -2141,11 +2256,15 @@ export interface ProjectSummary {
 
 export interface UiQuestionOption {
 	label: string;
+	description?: string;
+	preview?: string;
 }
 
 export interface UiQuestion {
 	id: string;
 	question: string;
+	header?: string;
+	detail?: string;
 	options?: UiQuestionOption[];
 	multiSelect?: boolean;
 }
@@ -3148,6 +3267,38 @@ export interface UiToolPromptOverride {
 	promptGuidelines?: string[];
 }
 
+export interface UiBridgedToolInfo {
+	name: string;
+	label?: string;
+	description?: string;
+	source: "host" | "plugin" | "engine";
+	pluginId?: string;
+}
+
+export type ToolBridgeEngineId = Exclude<EngineId, "pi">;
+export type ToolBridgeTransport = "http-mcp" | "in-process" | "dsh-rpc" | "none";
+
+export interface UiToolBridgeConfig {
+	enabled: boolean;
+	disabledHostTools: string[];
+	disabledPluginTools: string[];
+}
+
+export interface UiToolBridgeState extends UiToolBridgeConfig {
+	engine: ToolBridgeEngineId;
+	tools: UiBridgedToolInfo[];
+	supported: boolean;
+	transport: ToolBridgeTransport;
+	blockedReason?: string;
+}
+
+export interface ToolBridgeSettingsPatch {
+	engine: ToolBridgeEngineId;
+	enabled?: boolean;
+	disabledHostTools?: string[];
+	disabledPluginTools?: string[];
+}
+
 export interface QuickAskAttachment {
 	id: string;
 	kind: "file" | "directory" | "conversation";
@@ -3189,6 +3340,7 @@ export interface UiSettingsState {
 	promptOverrides: Record<string, string>;
 	promptDisabled: string[];
 	toolPromptOverrides: Record<string, UiToolPromptOverride>;
+	toolBridge?: UiToolBridgeState;
 	disabledSkills: string[];
 	disabledExtensions: string[];
 	disabledAgentTools: string[];
@@ -3340,6 +3492,23 @@ export type ServerMessage =
 	| {
 			type: "canvas_cards_state";
 			cards: CanvasCustomCard[];
+	  }
+	| {
+			type: "canvas_trigger_result";
+			requestId: string;
+			ok: boolean;
+			triggers?: CanvasTriggerView[];
+			trigger?: CanvasTriggerView;
+			token?: string;
+			runId?: string;
+			queued?: boolean;
+			duplicate?: boolean;
+			error?: string;
+			messageI18n?: CanvasMessage;
+	  }
+	| {
+			type: "canvas_trigger_state";
+			triggers: CanvasTriggerView[];
 	  }
 	| {
 			type: "canvas_error";

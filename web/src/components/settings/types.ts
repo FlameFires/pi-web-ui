@@ -10,6 +10,7 @@ import type {
 	RemoteSkillSummary,
 	SchedulerTaskView,
 	ServerMessage,
+	ToolBridgeSettingsPatch,
 	UiAgentPreset,
 	UiLayoutPrefs,
 	UiPluginCatalogEntry,
@@ -166,6 +167,7 @@ export interface SettingsPatch extends QuickAskPatch, BotDraftPatch {
 	promptOverrides?: Record<string, string>;
 	promptDisabled?: string[];
 	toolPromptOverrides?: Record<string, UiToolPromptOverride>;
+	toolBridge?: ToolBridgeSettingsPatch;
 	disabledSkills?: string[];
 	disabledExtensions?: string[];
 	disabledPlugins?: string[];

@@ -32,13 +32,11 @@ describe("设置面板多引擎动态自适应（分区条件隐藏与模型中�
 		expect(SETTINGS_SRC).toContain('const isDsh = engine === "dsh";');
 		expect(SETTINGS_SRC).toContain('const isClaude = engine === "claude";');
 		expect(SETTINGS_SRC).toContain('const isCodex = engine === "codex";');
-		expect(SETTINGS_SRC).toContain("const isPi = !isDsh && !isClaude && !isCodex;");
+		expect(SETTINGS_SRC).toContain('const isPi = engine === "pi";');
 	});
 
 	it("默认激活分区根据引擎自适应，避免切到不可见分区（Claude/DSH 默认进 models，Pi 默认进 prompt）", () => {
-		expect(SETTINGS_SRC).toContain(
-			'const defaultTab: SettingsTab = isClaude || isCodex || isDsh ? "models" : "prompt";',
-		);
+		expect(SETTINGS_SRC).toContain('const defaultTab: SettingsTab = isPi ? "prompt" : "models";');
 	});
 
 	it("具备导航纠偏机制：当切换引擎导致当前 tab 不在可用列表时，自动纠回首个可用分区", () => {

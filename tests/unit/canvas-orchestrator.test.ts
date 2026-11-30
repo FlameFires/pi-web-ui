@@ -419,10 +419,12 @@ describe("Canvas Orchestrator", () => {
 		expect(orchestrator.getNodeLog(graph.id, "out").some((e) => e.kind === "handoff")).toBe(true);
 
 		await orchestrator.runNode(graph, "cro");
-		expect(graph.nodes.find((n) => n.id === "cro")?.error).toContain("Unsupported canvas executor");
+		expect(graph.nodes.find((n) => n.id === "cro")?.status).toBe("done");
+		expect(graph.nodes.find((n) => n.id === "cro")?.lastOutputSummary).toContain("Scheduled trigger");
 
 		await orchestrator.runNode(graph, "wh");
-		expect(graph.nodes.find((n) => n.id === "wh")?.error).toContain("Unsupported canvas executor");
+		expect(graph.nodes.find((n) => n.id === "wh")?.status).toBe("done");
+		expect(graph.nodes.find((n) => n.id === "wh")?.lastOutputSummary).toContain("Webhook trigger");
 		orchestrator.stopAll(graph.id);
 	});
 

@@ -3,6 +3,7 @@ import type { ViewName } from "../components/BarItem";
 import { useSwipeDrawer } from "../use-swipe-drawer";
 import { useT } from "../i18n";
 import { openPageDesktop, pageDeviceId } from "../device-access";
+import { readTerminalDockPrefs, saveTerminalDockPrefs } from "../terminal-dock";
 import {
 	BOTTOM_TAB_TERMINAL,
 	RIGHT_TAB_SCM,
@@ -16,10 +17,23 @@ import {
 /** 管理左右侧栏宽度/折叠、底栏终端抽屉、右栏标签与移动端滑动抽屉。 */
 export function usePanelLayout(view: ViewName, setView: (v: ViewName) => void) {
 	const t = useT();
-	const [termDrawerOpen, setTermDrawerOpen] = useState(false);
-	const [termCollapsed, setTermCollapsed] = useState(false);
-	const [bottomTab, setBottomTab] = useState<string>(BOTTOM_TAB_TERMINAL);
+	const initialTerminalDock = readTerminalDockPrefs();
+	const [termDrawerOpen, setTermDrawerOpen] = useState(initialTerminalDock.open);
+	const [termCollapsed, setTermCollapsed] = useState(initialTerminalDock.collapsed);
+	const [bottomTab, setBottomTab] = useState(initialTerminalDock.activeTab ?? BOTTOM_TAB_TERMINAL);
 	const [rightTab, setRightTab] = useState<string>(readRightDockTab);
+
+	useEffect(() => {
+		saveTerminalDockPrefs({ open: termDrawerOpen });
+	}, [termDrawerOpen]);
+
+	useEffect(() => {
+		saveTerminalDockPrefs({ collapsed: termCollapsed });
+	}, [termCollapsed]);
+
+	useEffect(() => {
+		saveTerminalDockPrefs({ activeTab: bottomTab });
+	}, [bottomTab]);
 
 	const [leftWidth, setLeftWidth] = useState(() => readPanelWidth("left"));
 	const [rightWidth, setRightWidth] = useState(() => readPanelWidth("right"));

@@ -22,6 +22,7 @@ describe("settings single-source parity", () => {
 			unknownGarbage: 123,
 			_promptPluginDevConfigured: true,
 			internalMcpEnabled: false,
+			toolBridge: { engine: "dsh", enabled: true, disabledHostTools: [], disabledPluginTools: [] },
 			chatUploadMaxMb: 12,
 			workspaceUploadMaxMb: 50,
 			folderUploadMaxMb: 16,
@@ -33,6 +34,7 @@ describe("settings single-source parity", () => {
 		const picked = pickSetSettingsPayload(raw);
 		expect(picked).toEqual({
 			internalMcpEnabled: false,
+			toolBridge: { engine: "dsh", enabled: true, disabledHostTools: [], disabledPluginTools: [] },
 			chatUploadMaxMb: 12,
 			workspaceUploadMaxMb: 50,
 			folderUploadMaxMb: 16,

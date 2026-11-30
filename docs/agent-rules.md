@@ -21,6 +21,7 @@
 - **Token Cookie 校验前必须解码**：`pi_web_token` 经 `encodeURIComponent` 存储，服务端读取必须先 `decodeCookieToken` 再校验（`server/auth-cookie.ts`）。
 - **未登录页口令表单必须原生 POST**（`POST /__pi/auth`，`server/auth-login.ts`）：账号域 `autocomplete="username"` + 密码域 `autocomplete="current-password"` + 真实表单提交（禁 JS `preventDefault()` 拼 `?token=` 跳转），否则浏览器密码管理器不会询问保存密码；回跳地址一律过 `sanitizeNextPath`（禁开放重定向、剔 `token`）（守卫：`tests/unit/auth-login.test.ts` · `tests/unit/unauthorized-page.test.ts`）。
 - **工作区严禁使用家目录根**：禁止设置 `$HOME` 为工作区根，防止递归扫描坏挂载造成事件循环卡死。
+- **画布 Webhook 只有一条精确免认证路径**：`GET|POST /api/canvas/hooks/:triggerId` 在全局口令闸门前自行验签，token 只落 SHA-256；body ≤64 KiB、幂等重放返回原 runId。禁止把 `/api/canvas/**` 整体放行，管理 WS 与媒体下载必须走主认证（守卫：`tests/unit/canvas-hooks-route.test.ts`、`tests/unit/incoming-webhook-auth.test.ts`）。
 - **远期定时器必须使用 `armDelay` 分片**：Node.js 中 `setTimeout` 超过 2^31-1 毫秒（约 24.8 天）会整型溢出被截断为 1ms 从而引发死循环。超过 6 小时任务必须分片（守卫：`plugin-cron-overflow-test.mjs`）。
 - **文本解码与行号统计规范**：预览与附件统一使用 `decodeText`（UTF-8 → GBK → latin1）；`countLines` 不计末尾空行，前端需 pop 末尾空串。详见 [`architecture-attachments.md`](architecture-attachments.md)。
 
@@ -41,6 +42,7 @@
 - **bash / powershell 的默认超时单源在 `server/bash-timeout.ts`**：模型漏传 `timeout` 时按 `DEFAULT_BASH_TIMEOUT_SEC`（120s，`PI_WEB_BASH_TIMEOUT_SEC` 可改）执行，过大值夹到 `MAX_BASH_TIMEOUT_SEC`（1 小时）—— 不得退回「无超时」只等会话看门狗（默认 20 分钟）收尸。三条执行路径（`bash-tool.ts` 本地/SSH、`terminals.ts` 终端接管、`agent-service.ts` 的 powershell）必须都过 `withDefaultBashTimeout()`，禁止各处另写数值或把 `0` 当「不限」（SDK 对 0/负数直接抛 `Invalid timeout`）（守卫：`tests/unit/bash-timeout.test.ts`）。
 - **Schema 只写字段名与类型**：导出的 JSON Schema 里不放 `minItems` / `maxItems` / `minimum` / `maximum` / `minLength` / `anyOf` 这类装饰约束，也不给自解释的字段写 `description`；约束校验搬到 handler（`readArguments` 一类），候选值写 `enum`，每个参数能填什么写在该参数的**唯一**一句签名里（`communicate`、`browser_page` 的 `action`/`op` 就是范例）。少数确实不自解释的字段（`read.offset`、`bash.persist`、`edit.soft`、`present_files.items[].focus`、`skill.name`）才留一句短说明。SDK 自带但文案归我们的 `write` / `grep` / `find` 用 `withSlimPrompt()` 在 `server/tool-prompts.ts` 里换文案与 schema，实现仍走 SDK（守卫：`tests/unit/tool-schema-slim.test.ts`，它同时比对字段名与 SDK 内置定义，SDK 增删参数会直接报红）。
 - **工具关闭只有一个漏斗**：`disabledAgentTools`（开关）与 `toolOnDemandTools`（按需列表）都由 `effectiveDisabledAgentTools()` 取并集，只做减法、不产生第二条门控路径；禁止为新开关另写一套 `setActiveTools` 过滤（守卫：`tests/unit/tool-manager.test.ts`「按需列表」用例）。
+- **非 pi 工具桥统一单源**：Claude/Codex/DSH/Agy/Durable 共用 `tool-bridge-settings.ts` 的按引擎配置与 `tool-bridge-inventory.ts` 的候选筛选；宿主工具只能从 `tool-bridge-host.ts` 构造。外部 MCP 服务器不进入桥接清单，`read/write/edit/bash` 默认保持引擎原生，禁止静默覆盖或另写一套全局禁用名单。
 - **新增工具三处联动**：新增可开关工具必须同时登记到 `tool-manager.ts`（`AGENT_TOOL_CATALOG` 事实源）、`agent-service.ts`（`customTools` 列表）以及 `tests/unit/tool-registration.test.ts`；内置工具覆盖必须走 `tool-overrides.ts`。
 - **逐工具文案可编辑机制**：用户自定义文案仅作为偏好存入 `toolPromptOverrides`，新增可配置维度必须同步打补丁逻辑、wire 协议与设置页编辑器三处（守卫：`tests/unit/tool-prompt-overrides.test.ts`）。
 
@@ -112,6 +114,7 @@
 - **发布出去的 npm 包必须自带 bin 可执行位**：`npm publish <目录>` 内部会重新 `npm pack`，而 Windows 打包机上 fs 没有 x 位，tarball 里的 `bin/` 只有 0644；npm 的 bin 链接只在**新建符号链接**时补 x 位（`bin-links` 的 `fixBin`），链接已存在、目标文件被重新解压时会跳过——用户就 `Permission denied`（`#922`）。所以发布一律走 `npm run release:npm`（= `scripts/pack-npm.mjs`：`npm pack` → 按条目改写 tarball 头的 mode → 复查「声明的 bin 存在 + 有 shebang + 0755」），候选包同样走 `npm run pack:npm`；不要裸 `npm publish`，也不要指望在源码树里 `chmod`（Windows 上不生效、Linux 上又会把权限位交给安装器运气）。单源 `scripts/lib/npm-tarball.mjs`，文档 [`release.md`](release.md)（守卫：`tests/unit/npm-tarball-modes.test.ts`）。
 
 - **环境变量必须登记单源清单 `server/env-registry.ts`**：代码里出现的每个 `PI_*` 都要在 `ENV_SPECS` 归入 `public` / `internal` / `plugin` / `build` / `test` / `deprecated` 之一——「变量到底有多少、哪些是配置」由这张表回答，不再靠 grep 数数。规则：①`public` 必须同时写进 `docs/env-vars.md`（Hub 用 `doc: docs/device-center.md`）；②`env-vars.md` 是唯一表（文档只有中文单版本）；③`deprecated` 不许留在主表（不宣传待删开关，如鉴权三兄弟 `PI_WEB_REQUIRE_AUTH` / `PI_WEB_INSECURE_NO_AUTH` / `PI_WEB_ALLOW_INSECURE_NO_AUTH`）；④`docOnly`（文档承诺、代码未实现）由守卫**反向**盯住，实现后必须摘标记。新增读取点而不登记 = 红（守卫：`tests/unit/env-registry.test.ts`）。
+- **画布事件源与语音节点必须守住单一入口**：事件源存储只走 `openVersionedDoc`，运行只走 `CanvasTriggerRunner`；watch/poll 不注册第二套定时器。STT 只能走 `sttService`/`host.stt` 注册表，TTS 只能走 `ttsService`，禁止伪造 Express req/res 调插件路由或静默换引擎；取消后不得写媒体或派发下游（守卫：`tests/unit/canvas-trigger-store.test.ts`、`tests/unit/canvas-triggers-run.test.ts`、`tests/unit/canvas-speech-node.test.ts`、`tests/unit/stt-service.test.ts`）。
 
 ## 五、其余边界（只在别处维护，见链接）
 

@@ -488,9 +488,20 @@ export class DshRuntime {
 		id: string,
 		answers: { id: string; selected: string[]; custom?: string }[],
 		cancelled?: boolean,
+		cancelReason?: string,
 	): Promise<unknown> {
 		await this.start();
-		return this._request("question/answer", { id, answers, ...(cancelled ? { cancelled: true } : {}) });
+		return this._request("question/answer", {
+			id,
+			answers,
+			...(cancelled ? { cancelled: true } : {}),
+			...(cancelReason ? { cancelReason } : {}),
+		});
+	}
+
+	async configureQuestion(timeoutMs: number): Promise<unknown> {
+		await this.start();
+		return this._request("question/config", { timeoutMs });
 	}
 
 	async syncTools(

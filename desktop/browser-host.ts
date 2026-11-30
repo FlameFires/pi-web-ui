@@ -10,6 +10,7 @@ import {
 	shell,
 	WebContentsView,
 	type IpcMainInvokeEvent,
+	type Input,
 	type Session,
 	type WebContents,
 } from "electron";
@@ -287,6 +288,8 @@ export class DesktopBrowserHost {
 	private disposed = false;
 	private fileGrants = new Set<string>();
 	private shortcutContents = new WeakSet<WebContents>();
+	private lastAgentShortcut = "";
+	private lastAgentShortcutAt = 0;
 	/** 主题覆盖在外壳 / 面板上的注入 key：换样式先撤旧的，不叠层 */
 	private readonly themeKeys = new WeakMap<WebContents, string>();
 	/** 自定义新标签页 / 主题的自动化入口（`browser_design` 工具经 page-call 走进来） */
@@ -1192,12 +1195,54 @@ export class DesktopBrowserHost {
 		return false;
 	}
 
+	forwardAgentShortcut(input: Input): boolean {
+		if (
+			input.type !== "keyDown" ||
+			!(input.control || input.meta) ||
+			input.alt ||
+			input.shift ||
+			input.isAutoRepeat ||
+			this.mode === "browser" ||
+			this.overlay ||
+			!this.agent ||
+			this.agent.webContents.isDestroyed()
+		)
+			return false;
+		const key = input.key.toLowerCase();
+		if (key !== "j" && key !== "w" && key !== "pageup" && key !== "pagedown") return false;
+		const signature = [input.key, input.code, input.control, input.meta, input.shift, input.alt].join(":");
+		const now = Date.now();
+		if (signature === this.lastAgentShortcut && now - this.lastAgentShortcutAt < 50) return true;
+		this.lastAgentShortcut = signature;
+		this.lastAgentShortcutAt = now;
+		const init = JSON.stringify({
+			key: input.key,
+			code: input.code,
+			ctrlKey: input.control,
+			metaKey: input.meta,
+			shiftKey: input.shift,
+			altKey: input.alt,
+			bubbles: true,
+			cancelable: true,
+		});
+		void this.agent.webContents
+			.executeJavaScript(
+				`(() => { const target = document.activeElement || document.body; target?.dispatchEvent(new KeyboardEvent("keydown", ${init})); })()`,
+			)
+			.catch(() => {});
+		return true;
+	}
+
 	private attachShortcuts(contents: WebContents): void {
 		if (this.shortcutContents.has(contents)) return;
 		this.shortcutContents.add(contents);
 		contents.on("before-input-event", (event, input) => {
 			if (input.type !== "keyDown" || !(input.control || input.meta)) return;
 			const key = input.key.toLowerCase();
+			if (contents === this.agent?.webContents && this.forwardAgentShortcut(input)) {
+				event.preventDefault();
+				return;
+			}
 			if (key === "l" || key === "k") {
 				event.preventDefault();
 				this.window.webContents.focus();

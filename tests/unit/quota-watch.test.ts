@@ -243,7 +243,7 @@ describe("deepseek provider", () => {
 });
 
 describe("opencode provider", () => {
-	it("go/status 的三档用量计换算成剩余百分比 + 重置时间", async () => {
+	it("inference/go/v1/usage 的三档已用百分比换算成剩余百分比 + 重置时间", async () => {
 		const home = makeHome();
 		writeJson(join(home, ".pi", "agent", "provider-keys.json"), {
 			"opencode-go": { activeKeyName: "pi", keys: [{ name: "pi", apiKey: "oc_sk_test" }] },
@@ -251,43 +251,70 @@ describe("opencode provider", () => {
 		writeJson(join(home, ".local", "share", "opencode", "auth.json"), {
 			"opencode-go": { type: "api", key: "sk-local" },
 		});
-		const { host } = fakeHost({
-			"opencode.ai/console/api/go/status": () => ({
-				product: "go",
-				access: {
-					endsAt: "2026-12-02T09:23:11.000Z",
-					meters: {
-						fiveHour: {
-							startsAt: "2026-11-09T06:45:28.000Z",
-							resetsAt: "2026-11-09T11:45:28.000Z",
-							limitMicroCents: "1200000000",
-							usedMicroCents: "10122818",
-						},
-						week: {
-							startsAt: "2026-11-09T00:00:00.000Z",
-							resetsAt: "2026-11-16T00:00:00.000Z",
-							limitMicroCents: "3000000000",
-							usedMicroCents: "10122818",
-						},
-						month: {
-							resetsAt: "2026-12-02T09:23:11.000Z",
-							limitMicroCents: "6000000000",
-							usedMicroCents: "71660699",
-						},
-					},
+		const { host, calls } = fakeHost({
+			"opencode.ai/inference/go/v1/usage": () => ({
+				usage: {
+					rolling: { status: "ok", percent: 2, resetsAt: "2026-11-29T20:31:45.000Z" },
+					weekly: { status: "ok", percent: 52, resetsAt: "2026-11-30T00:00:00.000Z" },
+					monthly: { status: "ok", percent: 97, resetsAt: "2026-12-02T09:23:11.000Z" },
 				},
 			}),
 		});
 		const result = await opencode.collect({ host, settings: {}, home });
 		expect(result.status).toBe("ok");
-		expect(result.plan).toContain("Go");
+		expect(result.plan).toBe("Go · 12-02 续期");
 		expect(result.windows.map((w: any) => w.id)).toEqual(["five-hour", "weekly", "monthly"]);
-		// 1 - 10122818/1200000000 ≈ 99.16%，1 - 71660699/6000000000 ≈ 98.81%
-		expect(result.windows[0].remainingPercent).toBeCloseTo(99.16, 1);
-		expect(result.windows[2].remainingPercent).toBeCloseTo(98.81, 1);
-		expect(result.windows[0].resetAt).toBe("2026-11-09T11:45:28.000Z");
+		expect(result.windows.map((w: any) => w.remainingPercent)).toEqual([98, 48, 3]);
+		expect(result.windows[0].usedPercent).toBe(2);
+		expect(result.windows[0].resetAt).toBe("2026-11-29T20:31:45.000Z");
+		expect(calls[0].url).toBe("https://opencode.ai/inference/go/v1/usage");
+		expect(calls[0].init.headers.Authorization).toBe("Bearer oc_sk_test");
 		// 本机登录态列表照样附上
 		expect(result.extra.map((e: any) => e.label)).toContain("opencode-go");
+	});
+
+	it("遵循 PI_CODING_AGENT_DIR，便携版不会漏掉自定义目录里的 Key", async () => {
+		const home = makeHome();
+		const agentDir = join(home, "portable-agent");
+		writeJson(join(agentDir, "auth.json"), { "opencode-go": { type: "api_key", key: "oc_sk_portable" } });
+		vi.stubEnv("PI_CODING_AGENT_DIR", agentDir);
+		try {
+			const { host, calls } = fakeHost({
+				"opencode.ai/inference/go/v1/usage": () => ({
+					usage: { rolling: { status: "ok", percent: 10, resetsAt: "2099-01-01T00:00:00.000Z" } },
+				}),
+			});
+			const result = await opencode.collect({ host, settings: {}, home });
+			expect(result.status).toBe("ok");
+			expect(result.windows[0].remainingPercent).toBe(90);
+			expect(calls[0].init.headers.Authorization).toBe("Bearer oc_sk_portable");
+		} finally {
+			vi.unstubAllEnvs();
+		}
+	});
+
+	it("403 明确提示没有 Go 订阅权限，不误报成 Key 过期", async () => {
+		const { host } = fakeHost({
+			"opencode.ai/inference/go/v1/usage": () => ({
+				ok: true,
+				status: 403,
+				text: JSON.stringify({
+					type: "error",
+					error: { type: "EntitlementError", message: "Go subscription required." },
+				}),
+			}),
+		});
+		const result = await opencode.collect({ host, settings: { opencodeKey: "oc_sk_test" }, home: makeHome() });
+		expect(result.status).toBe("unsupported");
+		expect(result.error).toBe("Go subscription required.");
+		expect(result.hint).toContain("没有 Go 订阅权限");
+	});
+
+	it("成功回包但没有额度窗口时明确报错，不伪装成免费账号", async () => {
+		const { host } = fakeHost({ "opencode.ai/inference/go/v1/usage": () => ({ usage: {} }) });
+		const result = await opencode.collect({ host, settings: { opencodeKey: "oc_sk_test" }, home: makeHome() });
+		expect(result.status).toBe("error");
+		expect(result.error).toContain("usage");
 	});
 
 	it("没有 Key 也没有本机登录态时 signed-out，有登录态无 Key 时只读本地", async () => {

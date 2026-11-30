@@ -252,6 +252,8 @@ export function createDispatchHandlers(runtime: DispatchRuntime): DispatchAssemb
 	const conversationDispatch = createConversationDispatchHandlers({
 		registry: runtime.registry,
 		transport: runtime.options.transport,
+		persistSessionTitle: runtime.options.persistSessionTitle,
+		refreshSessionsFor: (cwd) => runtime.optionalFrames()?.refreshSessionsFor?.(cwd),
 		cwd: () => runtime.cwd,
 		...(runtime.options.viewOf ? { viewOf: runtime.options.viewOf } : {}),
 		onActivated: (id) => runtime.publisher.switchConversation(id),

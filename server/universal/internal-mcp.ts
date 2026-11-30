@@ -6,7 +6,7 @@ export interface InternalMcpToolDef {
 	name: string;
 	description: string;
 	inputSchema: Record<string, unknown>;
-	execute: (args: Record<string, unknown>) => Promise<{ output?: string; error?: string }>;
+	execute: (args: Record<string, unknown>, signal?: AbortSignal) => Promise<{ output?: string; error?: string }>;
 }
 
 export interface InternalMcpContext {
@@ -14,6 +14,7 @@ export interface InternalMcpContext {
 	conversationId: string;
 	cwd: string;
 	listTools: () => InternalMcpToolDef[];
+	signal?: AbortSignal;
 }
 
 export interface JsonRpcResponse {
@@ -163,7 +164,7 @@ export class InternalMcpRegistry {
 				};
 			}
 			try {
-				const res = await tool.execute(args);
+				const res = await tool.execute(args, ctx.signal);
 				return {
 					status: 200,
 					body: {

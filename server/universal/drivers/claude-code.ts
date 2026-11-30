@@ -7,7 +7,8 @@ import { join } from "node:path";
 import { probeEngineCliVersion, resolveEngineCliLaunch } from "../../engine-cli.js";
 import { killPidTree } from "../../process-utils.js";
 import { BaseAgentDriver, type AgentCapabilities, type AgentEventSink, type AgentTurnMeta } from "../driver-base.js";
-import type { PromptAttachment, SlashCommandInfo } from "../../protocol.js";
+import type { PromptAttachment, SlashCommandInfo, UiQuestion } from "../../protocol.js";
+import type { QuestionResult } from "../../pending-question.js";
 import {
 	resolveProviderCredential,
 	listCustomModelsFromConfig,
@@ -31,6 +32,76 @@ const CLAUDE_PERMISSION_MODES = ["acceptEdits", "auto", "manual", "dontAsk", "pl
 const FORK_PROBE_GRACE_MS = 1_500;
 /** Hard cap for the fork handshake: past this the caller gets "" and forks without an engine id. */
 const FORK_TIMEOUT_MS = 15_000;
+
+function parseClaudeQuestions(input: Record<string, unknown>): UiQuestion[] {
+	const raw = input.questions;
+	if (!Array.isArray(raw) || raw.length === 0 || raw.length > 4)
+		throw new Error("AskUserQuestion requires 1-4 questions");
+	return raw.map((item, index) => {
+		if (!item || typeof item !== "object") throw new Error("Malformed AskUserQuestion input");
+		const question = item as Record<string, unknown>;
+		if (typeof question.question !== "string" || !question.question.trim())
+			throw new Error("Question text is required");
+		const options = Array.isArray(question.options)
+			? question.options.map((option) => {
+					if (!option || typeof option !== "object") throw new Error("Malformed question option");
+					const value = option as Record<string, unknown>;
+					if (typeof value.label !== "string" || !value.label) throw new Error("Option label is required");
+					return {
+						label: value.label,
+						...(typeof value.description === "string" ? { description: value.description } : {}),
+						...(typeof value.preview === "string" ? { preview: value.preview } : {}),
+					};
+				})
+			: undefined;
+		return {
+			id: `claude-q${index}`,
+			question: question.question,
+			...(typeof question.header === "string" ? { header: question.header } : {}),
+			...(typeof question.detail === "string" ? { detail: question.detail } : {}),
+			...(options ? { options } : {}),
+			...(question.multiSelect === true ? { multiSelect: true } : {}),
+		};
+	});
+}
+
+function claudeQuestionResponse(
+	input: Record<string, unknown>,
+	questions: UiQuestion[],
+	result: QuestionResult,
+): Record<string, unknown> {
+	if (
+		result === null ||
+		(typeof result === "object" && !Array.isArray(result) && ("cancelled" in result || "timed_out" in result))
+	) {
+		const reason =
+			typeof result === "object" && result && "reason" in result && typeof result.reason === "string"
+				? result.reason
+				: "User cancelled the question.";
+		return { behavior: "deny", message: reason };
+	}
+	const answers = result as Array<{ id: string; selected: string[]; custom?: string }>;
+	const nativeAnswers: Record<string, string | string[]> = {};
+	const annotations: Record<string, { notes?: string }> = {};
+	for (const [index, question] of questions.entries()) {
+		const answer = answers.find((item) => item.id === question.id);
+		if (!answer) continue;
+		const nativeQuestion = (input.questions as Array<{ question: string }>)[index]!.question;
+		if (answer.selected.length > 0)
+			nativeAnswers[nativeQuestion] = question.multiSelect ? answer.selected : answer.selected[0]!;
+		else if (answer.custom?.trim()) nativeAnswers[nativeQuestion] = answer.custom.trim();
+		if (answer.selected.length > 0 && answer.custom?.trim())
+			annotations[nativeQuestion] = { notes: answer.custom.trim() };
+	}
+	return {
+		behavior: "allow",
+		updatedInput: {
+			...input,
+			answers: nativeAnswers,
+			...(Object.keys(annotations).length > 0 ? { annotations } : {}),
+		},
+	};
+}
 
 /**
  * Default mode. Stays `bypassPermissions` on purpose: that is what the engine did before the
@@ -157,7 +228,8 @@ export class ClaudeCodeDriver extends BaseAgentDriver {
 		supportsToolPromptOverride: false,
 		supportsModelSwitch: true,
 		supportsThinkingLevels: true,
-		supportsAskUser: false,
+		supportsAskUser: true,
+		nativeAskUser: true,
 		mcpTransport: "http",
 		systemPromptChannel: "append-flag",
 	};
@@ -186,6 +258,10 @@ export class ClaudeCodeDriver extends BaseAgentDriver {
 	private activeStdin: Writable | null = null;
 	/** control_request id currently waiting for a human answer. */
 	private pendingRequestId: string | null = null;
+	private readonly questionRequests = new Map<
+		string,
+		{ controller: AbortController; input: Record<string, unknown>; questions: UiQuestion[] }
+	>();
 	private systemPromptAppendix = "";
 	private internalMcp: import("../driver-base.js").InternalMcpEndpoint | null = null;
 
@@ -500,6 +576,8 @@ export class ClaudeCodeDriver extends BaseAgentDriver {
 				cleanup();
 				this.activeStdin = null;
 				this.pendingRequestId = null;
+				for (const entry of this.questionRequests.values()) entry.controller.abort();
+				this.questionRequests.clear();
 				if (mySeq !== this.turnSeq) {
 					resolve();
 					return;
@@ -557,9 +635,39 @@ export class ClaudeCodeDriver extends BaseAgentDriver {
 			return;
 		}
 
-		this.pendingRequestId = requestId;
 		const toolName = String(request.tool_name ?? "tool");
 		const params = request.input && typeof request.input === "object" ? (request.input as Record<string, unknown>) : {};
+		if (toolName === "AskUserQuestion") {
+			if (this.questionRequests.has(requestId) || typeof sink.onAskUserQuestions !== "function") {
+				this.writeControlResponse(requestId, { behavior: "deny", message: "Question channel unavailable" });
+				return;
+			}
+			let questions: UiQuestion[];
+			try {
+				questions = parseClaudeQuestions(params);
+			} catch (err) {
+				this.writeControlResponse(requestId, { behavior: "deny", message: (err as Error).message });
+				return;
+			}
+			const controller = new AbortController();
+			const entry = { controller, input: params, questions };
+			this.questionRequests.set(requestId, entry);
+			void sink.onAskUserQuestions(questions, controller.signal).then(
+				(result) => {
+					if (this.questionRequests.get(requestId) !== entry) return;
+					this.questionRequests.delete(requestId);
+					this.writeControlResponse(requestId, claudeQuestionResponse(params, questions, result));
+				},
+				() => {
+					if (this.questionRequests.get(requestId) !== entry) return;
+					this.questionRequests.delete(requestId);
+					this.writeControlResponse(requestId, { behavior: "deny", message: "Question failed" });
+				},
+			);
+			return;
+		}
+
+		this.pendingRequestId = requestId;
 		const suggestions = Array.isArray(request.permission_suggestions) ? request.permission_suggestions : undefined;
 
 		if (sink.supportsApproval !== true || typeof sink.onApprovalRequest !== "function") {
@@ -614,6 +722,15 @@ export class ClaudeCodeDriver extends BaseAgentDriver {
 
 		if (type === "control_request") {
 			this.handleControlRequest(event, sink);
+			return;
+		}
+		if (type === "control_cancel_request") {
+			const requestId = typeof event.request_id === "string" ? event.request_id : "";
+			const entry = this.questionRequests.get(requestId);
+			if (entry) {
+				this.questionRequests.delete(requestId);
+				entry.controller.abort();
+			}
 			return;
 		}
 
@@ -754,6 +871,8 @@ export class ClaudeCodeDriver extends BaseAgentDriver {
 	}
 
 	async abort(): Promise<void> {
+		for (const entry of this.questionRequests.values()) entry.controller.abort();
+		this.questionRequests.clear();
 		this.turnSeq++;
 		this.aborted = true;
 		const proc = this.activeProcess;

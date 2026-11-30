@@ -305,6 +305,66 @@ export const REQUEST_REPLIES: Partial<Record<ClientMessage["type"], RequestReply
 			requestId,
 		}),
 	},
+	canvas_trigger_list: {
+		correlation: "requestId",
+		idKind: "string",
+		reply: (_msg, reason, requestId) => ({
+			type: "canvas_trigger_result",
+			requestId,
+			ok: false,
+			error: failureText(reason),
+		}),
+	},
+	canvas_trigger_save: {
+		correlation: "requestId",
+		idKind: "string",
+		reply: (_msg, reason, requestId) => ({
+			type: "canvas_trigger_result",
+			requestId,
+			ok: false,
+			error: failureText(reason),
+		}),
+	},
+	canvas_trigger_toggle: {
+		correlation: "requestId",
+		idKind: "string",
+		reply: (_msg, reason, requestId) => ({
+			type: "canvas_trigger_result",
+			requestId,
+			ok: false,
+			error: failureText(reason),
+		}),
+	},
+	canvas_trigger_delete: {
+		correlation: "requestId",
+		idKind: "string",
+		reply: (_msg, reason, requestId) => ({
+			type: "canvas_trigger_result",
+			requestId,
+			ok: false,
+			error: failureText(reason),
+		}),
+	},
+	canvas_trigger_regenerate_token: {
+		correlation: "requestId",
+		idKind: "string",
+		reply: (_msg, reason, requestId) => ({
+			type: "canvas_trigger_result",
+			requestId,
+			ok: false,
+			error: failureText(reason),
+		}),
+	},
+	canvas_trigger_run: {
+		correlation: "requestId",
+		idKind: "string",
+		reply: (_msg, reason, requestId) => ({
+			type: "canvas_trigger_result",
+			requestId,
+			ok: false,
+			error: failureText(reason),
+		}),
+	},
 
 	// —— 预设 ——
 	preset_export: {

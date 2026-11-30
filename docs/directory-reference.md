@@ -12,7 +12,8 @@ pi-web-ui/
 ├── server/                     # 后端（Node ESM，编译到 dist/server/）
 ├── shared/                     # 服务端与桌面壳共用的纯工具（锁协议 / 隐藏控制台开关；两边各编译一份到 dist/shared/）
 ├── web/                        # 前端（React + Vite，编译到 web/dist/）
-├── bin/keel.mjs           # CLI：前台启动 / server install|uninstall|start|stop|restart|status
+├── bin/keel.mjs           # CLI：前台启动 / start / stop / restart / status / upgrade / server install|uninstall
+│   └── lib/cli-upgrade.mjs # CLI 自升级：官方 registry 定版与 integrity 校验、镜像下载回退、dry-run
 ├── desktop/                    # Electron 桌面壳（sidecar：随机空闲口起 dist/server + BrowserWindow）
 │   ├── main.ts                 # 主进程：ready → 选空闲口 → spawn server(ELECTRON_RUN_AS_NODE) → loadURL
 │   ├── runtime-store.ts        # 双层模型 P0：只读决定跑 userData 运行时还是包内自带（协议闸门/隔离/回落）
@@ -34,7 +35,7 @@ pi-web-ui/
 │   │                           #   ⚠ 需 Chrome 的浏览器 E2E **不入 run-smoke**，手动 `node tests/<name>.mjs` 跑（缺 Chrome 自动 SKIP）：
 │   │                           #     context-menu-ui-test（右键菜单槽位）/ ui-layout-ui-test（布局页 ↔ 界面一致性）/ plugin-settings-page-test（插件设置页）/ plugin-settings-select-ui-test（插件设置下拉）/ plugin-topbar-ui-test（顶栏条目 + 面板内后台卸载）/ elsewhere-click-takeover-ui-test（「另一处」行左键两段确认过户）
 │   └── scratch/                # 一次性调试脚本（gitignore，不入库）
-├── scripts/check-protocol-sync.mjs  # 守护 types.ts shim 单源机制 + protocol.ts 纯类型约束
+├── scripts/check-protocol-sync.mjs  # 守护 packages/keel 协议真源、server/web 两层 type-only shim 与协议版本纪律
 ├── scripts/bench-remote-scan.mjs # SFTP 远程扫描基准（mock SSH 宽树：层级 × 每层目录数）
 ├── scripts/make-light-theme.mjs # 主题生成器（从 styles.css 的 :root 变量清单生成纯调色板）
 ├── scripts/build-desktop-runtime.mjs  # 双层模型 P1：打 core tar.zst + 写 runtime-<p>-<a>.json + ed25519 签名（--keygen 出密钥）
@@ -73,6 +74,7 @@ server/
 ├── index.ts                # 入口：express 静态 + /ws 端点、消息分发、心跳、优雅停机
 ├── protocol.ts             # ★ 唯一事实源：wire 协议类型（client↔server 消息）
 ├── protocol-version.ts     # wire 协议版本（新旧端互斥时顶掉旧 tab）
+├── stt-service.ts          # ★ STT 引擎注册表：插件注册/注销、按引擎串行、音频与结果限额、取消
 ├── agent-service.ts        # 核心：ClientSession（每客户端一个会话组，可并行多个对话）+ AgentService
 ├── serialize.ts            # SDK 消息 → UiMessage 序列化
 ├── message-window.ts       # 历史消息服务端按需加载：尾部窗口（条数 + 字符预算）+ load_earlier_messages 往前翻页；挂在每连接 send 漏斗上，四引擎通吃
@@ -94,6 +96,9 @@ server/
 ├── i18n.ts                 # 服务端语言协商 + 翻译表注册（resolveServerLang/pick/bilingual/getServerBlock）
 ├── locales.ts              # 可下载语言包（核心只含 zh/en，其余语言走语言包 serverStrings 节）
 ├── tool-manager.ts         # ★ Agent 工具统一开关：AGENT_TOOL_CATALOG ＋ tool_manage 出入口（setAgentToolEnabled/applyAgentToolsGating），持久化只有 disabledAgentTools
+├── tool-bridge-settings.ts # 非 pi 引擎工具桥配置：按引擎持久化、旧全局字段迁移回退、外部 MCP 名单剥离
+├── tool-bridge-inventory.ts # 共享桥接候选库存：宿主/插件/外部 MCP/引擎原生分类、去重与按配置筛选
+├── tool-bridge-host.ts     # Universal 与 DSH 共用的 keel 宿主工具构造器（terminal、浏览器、present_files、lsp、patch 等）
 ├── tool-approval.ts        # 人机协同拦截与改写执行（HITL：Edit & Run），门禁在 ClientSession.askApproval
 ├── approval-rules.ts       # ★ 审批规则库与匹配引擎（ApprovalRulesStore：<dataDir>/approval-rules.json，多工具/多字段/多模式规则；ask/deny/allow 三种动作；纯函数评估）
 ├── compact-context-tool.ts # ★ 主动压缩上下文工具（compact_context）：模型自己写压缩正文（必填 summary，长度/分节门禁），回合后生效，不再另发摘要请求
@@ -193,6 +198,21 @@ server/
 │                           #   dsh-sessions / dsh-usage（底栏统计纯映射）/ preset-clones（file: 克隆）/ probe-*.mjs /
 │                           #   runtime/{launcher.mjs, goal-rpc.mjs（问卷 answerer + 技能钩子挂 agent scope）, custom-prompt.mjs, cordis.yml, override.patch.yml, runtime-root.mjs}
 └── markers/                # 标记子系统（配 marker-service.ts）：index / marker / registry / store / builtins
+```
+
+## server/canvas/
+
+```text
+server/canvas/
+├── canvas-trigger-store.ts       # ★ 版本化事件源真值、token 哈希、去重/历史/重试/启停
+├── canvas-triggers.ts            # ★ 事件唯一运行入口：重读图、幂等认领、每图 FIFO 与排空
+├── canvas-trigger-poller.ts      # boot 执行者：watch 目录轮询与 poll 条件上升沿
+├── canvas-hooks.ts               # 精确 Webhook 路由、自验 token、64 KiB 载荷与幂等输入
+├── canvas-trigger-dispatch.ts    # 触发器管理 WS 请求与脱敏广播
+├── canvas-speech.ts              # speech(stt/tts) 确定性执行、音频输入解析与产物引用
+├── canvas-media.ts               # ★ 音频落盘、SHA-256、MIME 与媒体根路径边界
+├── canvas-media-routes.ts        # 认证后的画布音频下载路由
+└── canvas-run-input.ts           # 事件输入的结构化文本投影
 ```
 
 ## web/src/
@@ -331,6 +351,7 @@ web/src/
 | `PlanBoard.tsx`                                                                           | 结构化任务计划看板（配 plan-manager.ts）                                                                                                                                                                                                             |
 | `BgTasksModal.tsx`                                                                        | 后台任务弹窗：AI 启动的监听端口进程列表                                                                                                                                                                                                              |
 | `SchedulerPanel.tsx`                                                                      | 定时任务面板（配 scheduler-tasks.ts）                                                                                                                                                                                                                |
+| `TriggersPanel.tsx`                                                                       | 画布事件源面板：Webhook/watch/poll 配置、启停、令牌、运行记录与手动测试                                                                                                                                                                              |
 | `ModelThinking.tsx`                                                                       | 模型 + 思考强度下拉（按服务商筛选 + 顶部搜索）                                                                                                                                                                                                       |
 | `GlobalSearchModal.tsx`                                                                   | 全局搜索弹窗（Ctrl+K）：搜历史对话/最近项目/工作区文件名；结果行右键菜单走 `contextmenu.search`                                                                                                                                                      |
 | `ProjectPicker.tsx`                                                                       | 项目选择器                                                                                                                                                                                                                                           |

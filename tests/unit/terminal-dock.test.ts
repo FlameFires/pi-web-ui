@@ -6,6 +6,7 @@ import {
 	normalizeTerminalDockPrefs,
 	readTerminalDockPrefs,
 	saveTerminalDockPrefs,
+	terminalDockSideAtPoint,
 } from "../../web/src/terminal-dock";
 
 afterEach(() => {
@@ -28,6 +29,8 @@ describe("终端停靠偏好", () => {
 				collapsed: true,
 				sizes: { bottom: 10, left: 300, right: 99_999 },
 				activeTab: "plugin:notes",
+				terminalTabOrder: ["client::a", "conversation:c1:b", "client::a", 3],
+				activeTerminal: "conversation:c1:b",
 			}),
 		).toEqual({
 			version: 1,
@@ -36,6 +39,8 @@ describe("终端停靠偏好", () => {
 			collapsed: true,
 			sizes: { bottom: 412, left: 300, right: 1200 },
 			activeTab: "plugin:notes",
+			terminalTabOrder: ["client::a", "conversation:c1:b"],
+			activeTerminal: "conversation:c1:b",
 		});
 	});
 
@@ -45,6 +50,18 @@ describe("终端停靠偏好", () => {
 			side: "left",
 			sizes: { bottom: DEFAULT_TERMINAL_DOCK_PREFS.sizes.bottom, left: 480 },
 		});
+	});
+});
+
+describe("终端拖放停靠判定", () => {
+	const rect = { left: 100, top: 50, width: 1000, height: 800 };
+
+	it("按工作区边缘与下部选择目标，中间留白不误落", () => {
+		expect(terminalDockSideAtPoint(150, 200, rect)).toBe("left");
+		expect(terminalDockSideAtPoint(950, 200, rect)).toBe("right");
+		expect(terminalDockSideAtPoint(600, 700, rect)).toBe("bottom");
+		expect(terminalDockSideAtPoint(600, 300, rect)).toBeNull();
+		expect(terminalDockSideAtPoint(50, 200, rect)).toBeNull();
 	});
 });
 

@@ -9,6 +9,7 @@ const SETTINGS_SRC = readFileSync(
 	join(__dirname, "..", "..", "web", "src", "components", "settings", "ToolsTab.tsx"),
 	"utf8",
 );
+const MODAL_SRC = readFileSync(join(__dirname, "..", "..", "web", "src", "components", "SettingsModal.tsx"), "utf8");
 
 const LOOP_RENDERED = new Set<string>([...TERMINAL_TOOL_NAMES, CONVERSATION_TOOL_NAME]);
 
@@ -27,6 +28,13 @@ describe("设置「工具」页覆盖率", () => {
 	it("设置页从统一库存派生分类，不自己手写工具清单", () => {
 		expect(SETTINGS_SRC, "设置页没接统一库存/分类单源").toContain("buildFlowCategories(");
 		expect(SETTINGS_SRC, "设置页定义了分类却没有渲染").toContain("toolFlowCats");
+	});
+
+	it("所有非 pi 引擎共用统一工具桥接页，pi 保留原生工具页", () => {
+		expect(MODAL_SRC).toContain('const isPi = engine === "pi";');
+		expect(MODAL_SRC).toContain("<ToolBridgeSettings");
+		expect(MODAL_SRC).toContain("settings.toolBridge");
+		expect(MODAL_SRC).toContain('tab === "tools" && isPi');
 	});
 
 	it("「其他」组按目录 group 归组，一个都不少也不多", () => {

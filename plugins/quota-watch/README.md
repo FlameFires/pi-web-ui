@@ -16,7 +16,7 @@
 | Claude Code           | `~/.claude/.credentials.json`                   | `api.anthropic.com/api/oauth/usage`  | 5 小时 / 每周 / 分模型窗口        |
 | Codex（ChatGPT 订阅） | `~/.codex/auth.json`                            | `chatgpt.com/backend-api/wham/usage` | 主 / 次窗口 + 赠送额度            |
 | DeepSeek              | 设置里填 API Key，或环境变量 `DEEPSEEK_API_KEY` | `api.deepseek.com/user/balance`      | 账户余额（赠送 / 充值拆分）       |
-| OpenCode（Go 订阅）   | 本机 pi 已存的 opencode 凭据，或设置里填 Key    | `opencode.ai/console/api/go/status`  | 5 小时 / 每周 / 每月剩余额度      |
+| OpenCode（Go 订阅）   | 本机 pi 已存的 opencode 凭据，或设置里填 Key    | `opencode.ai/inference/go/v1/usage`  | 5 小时 / 每周 / 每月剩余额度      |
 | Antigravity（agy）    | `~/.gemini/oauth_creds.json`（agy 登录态）      | `cloudcode-pa.googleapis.com`        | 各型号额度池的剩余额度 + 重置时间 |
 
 「自动探测」的含义：你只要在对应 CLI / IDE 里登录过，插件就能查到，**不需要再填任何东西**。
@@ -42,10 +42,10 @@
   `used_percent`、`limit_window_seconds`、`reset_at`，以及 `credits`。
 - **DeepSeek**：只有余额接口，没有订阅窗口，所以卡片只展示余额数字（附赠送 / 充值拆分），不画进度条 ——
   余额的「百分比」没有语义。
-- **OpenCode**：`console/api/go/status` 返回订阅三档用量计（`access.meters` 的 `fiveHour` / `week` / `month`，
-  微美分 `usedMicroCents / limitMicroCents`），插件换算成剩余百分比 + `resetsAt` 倒计时。
-  免费模型（Iceman Contributor Free 等）在 Go 表里是 Unlimited，不占订阅窗口 —— 显示的永远是账号维度的剩余额度。
-  没有订阅窗口的账号降级为只展示本机登录态列表。
+- **OpenCode**：`inference/go/v1/usage` 返回订阅三档已用百分比（`usage.rolling` / `weekly` / `monthly` 的
+  `percent` 与 `resetsAt`），插件用 `100 - percent` 换成剩余百分比与倒计时。该端点使用调用 Go 模型时的同一把 Key；
+  旧 `console/api/go/status` 已不再接受推理 Key。免费模型不占订阅窗口，显示的永远是账号维度的剩余额度。
+  没有 Go 订阅权限时接口返回 403，插件会明确提示，而不是伪装成免费账号。
 - **Antigravity（agy）**：走 IDE 与 CLI 共用的 Cloud Code 接口（`loadCodeAssist` 给档位与 prompt 额度，
   `fetchAvailableModels` 给每个型号的 `quotaInfo.remainingFraction` / `resetTime`），与 `antigravity-usage` 同源。
   同一份「剩余 + 重置时间」的型号共用一条额度池，插件按池聚成一行（`Claude / Gemini / GPT-OSS`），

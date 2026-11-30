@@ -71,8 +71,11 @@ export interface ClientRuntimeOptions extends GoalHostPorts {
 	/** 宿主侧的会话级权限条目读写（`server/core-preset-adapter.ts`）；缺省 = `setPermissionPreset` 同步抛。 */
 	presetTranscript?: () => PresetTranscriptPort | undefined;
 	/** 删会话文件前的路径谓词（缺省 fail-closed：一律拒绝）。 */ isAllowedPath?(path: string): boolean;
-	/** 把归一后的标题落进会话文件头（缺省只改内存）。 */
-	persistSessionTitle?(sessionFile: string, title: string): Promise<void> | void;
+	/** 把归一后的标题追加进对话转录（缺省只改内存）；返回 SDK 最终落盘的标题。 */
+	persistSessionTitle?(
+		sessionFile: string,
+		title: string,
+	): Promise<{ title: string } | void> | { title: string } | void;
 	/** 终端管理器来源（缺省 = 终端能力未接）。 */ terminalManagerFor?(conversationId: string): unknown;
 	/** 当前语言（notice/工具文案用）。 */ getLang?(): string;
 	/** 前端回包：审批。返回 true = 真的结算了这一条。 */

@@ -8,6 +8,7 @@ export interface AgentCapabilities {
 	supportsModelSwitch?: boolean;
 	supportsThinkingLevels?: boolean;
 	supportsAskUser?: boolean;
+	nativeAskUser?: boolean;
 	supportsSubagents?: boolean;
 	mcpTransport?: "http" | "stdio" | "none";
 	systemPromptChannel?: "append-flag" | "turn-prefix" | "none";
@@ -48,11 +49,10 @@ export interface AgentEventSink {
 
 	onToolEnd(callId: string, result: { output?: string; error?: string }): void;
 
-	onAskUser?(
-		questionId: string,
-		question: string,
-		options?: Array<{ id: string; label: string; description?: string }>,
-	): Promise<{ selected: string[]; custom?: string }>;
+	onAskUserQuestions?(
+		questions: import("../protocol.js").UiQuestion[],
+		signal: AbortSignal,
+	): Promise<import("../pending-question.js").QuestionResult>;
 
 	onTurnComplete(meta?: AgentTurnMeta): void;
 

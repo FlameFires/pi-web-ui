@@ -163,6 +163,7 @@ describe("DSH runtime isolation", () => {
 			goalPrefs: { reviewModel: null, maxRounds: 2, locked: false },
 			stateStore: {
 				get: () => ({ locale: "zh" }),
+				getSettingsSnapshot: () => ({}),
 				getProjectModel: (_clientId: string, project: string) => projectModels.get(project),
 				getDefaultModel: () => undefined,
 				saveProjectModel: (_clientId: string, project: string, model: string) => projectModels.set(project, model),
@@ -458,14 +459,59 @@ describe("DSH runtime isolation", () => {
 		session.enqueuePendingQuestion(second.entry, { id: "q-b", questions: [], conversationId: convB.id });
 		expect(session.pendingQuestion?.id).toBe("q-a");
 		expect(session.pendingQuestionQueue).toHaveLength(1);
+		expect(session.emit).toHaveBeenCalledWith({
+			type: "question_queue",
+			questions: expect.arrayContaining([
+				expect.objectContaining({ id: "q-a", owner: "dsh-isolation-test" }),
+				expect.objectContaining({ id: "q-b", owner: "dsh-isolation-test" }),
+			]),
+		});
 
 		await session.answerQuestion("q-a", [], true);
 		expect(first.entry.runtime.answerQuestion).toHaveBeenCalledWith("q-a", [], true);
 		expect(session.pendingQuestion?.id).toBe("q-b");
+		expect(session.emit).toHaveBeenCalledWith({ type: "question_retracted", id: "q-a", owner: "dsh-isolation-test" });
 		expect(second.entry.runtime.answerQuestion).not.toHaveBeenCalled();
 
 		await session.answerQuestion("q-b", [], true);
 		expect(second.entry.runtime.answerQuestion).toHaveBeenCalledWith("q-b", [], true);
+		expect(session.pendingQuestion).toBeNull();
+	});
+
+	it("运行时超时会撤回宿主问题并推进队列", () => {
+		const session = makeSession(dir);
+		const first = addEntry(session, dir);
+		const second = addEntry(session, dir, "deepseek-v4-pro");
+		const convA = addConversation(session, dir, "a", first.entry);
+		const convB = addConversation(session, dir, "b", second.entry);
+		session.enqueuePendingQuestion(first.entry, { id: "q-a", questions: [], conversationId: convA.id });
+		session.enqueuePendingQuestion(second.entry, { id: "q-b", questions: [], conversationId: convB.id });
+
+		session.handleQuestionResolved({ id: "q-a", status: "timed_out" });
+		expect(session.pendingQuestion?.id).toBe("q-b");
+		expect(session.emit).toHaveBeenCalledWith({
+			type: "question_retracted",
+			id: "q-a",
+			owner: "dsh-isolation-test",
+		});
+	});
+
+	it("回答失败保留当前问题，取消附言透传来源 runtime", async () => {
+		const session = makeSession(dir);
+		const entry = addEntry(session, dir).entry;
+		const conv = addConversation(session, dir, "a", entry);
+		session.enqueuePendingQuestion(entry, { id: "q-a", questions: [], conversationId: conv.id });
+		entry.runtime.answerQuestion.mockRejectedValueOnce(new Error("rpc failed"));
+		await session.answerQuestion("q-a", [], true);
+		expect(session.pendingQuestion?.id).toBe("q-a");
+		expect(session.emit).not.toHaveBeenCalledWith({
+			type: "question_retracted",
+			id: "q-a",
+			owner: "dsh-isolation-test",
+		});
+
+		await session.answerQuestion("q-a", [], true, "先不做");
+		expect(entry.runtime.answerQuestion).toHaveBeenLastCalledWith("q-a", [], true, "先不做");
 		expect(session.pendingQuestion).toBeNull();
 	});
 

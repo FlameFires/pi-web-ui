@@ -112,7 +112,9 @@ events.jsonl    追加式生命周期流水（有字节上限，截断后只留�
 
 子代理用 `conversation(action="consult")` 请示直接父对话；父对话通过 `answer` 作答或 `escalate` 交给用户。`ask_user_question` 始终等待用户，父代理不得代答。`wait_all` 遇到尚未交付给当前父对话的请示提前返回 `needs_input`，同一请求不反复唤醒。父代理不可处理时升级用户，已有自动唤醒预算继续生效。
 
-`questionTimeoutSeconds` 对新建子代理问卷及请示默认 240 秒，0 为不限时；主对话保持原等待策略。服务端负责期限和取消，超时返回明确结果，不自动采用推荐选项。升级不重置期限，浏览器倒计时不触发取消。问卷结束不等于执行会话结束，也不会提前释放并发名额。
+`questionTimeoutSeconds` 对新建子代理问卷及请示默认 240 秒，0 为不限时；pi 主对话保持原等待策略，非 pi 引擎的模型问卷使用同一设置。服务端负责期限和取消，超时返回明确结果，不自动采用推荐选项。升级不重置期限，浏览器倒计时不触发取消。问卷结束不等于执行会话结束，也不会提前释放并发名额。
+
+Claude Code、Codex、Agy 与 Durable 共用 Universal 会话里的 `AskUserWaiter`，但问卷生产端按引擎能力分流：Claude 使用原生 `AskUserQuestion` 的 `can_use_tool` 控制通道，Codex 使用 `app-server` 的原生 `request_user_input`，Agy 使用 `acp --stdio` 的表单 `elicitation/create`；三者不再向 internal MCP 重复声明 `ask_user_question`。Durable 把宿主问卷工具注册进自己的 registry。四引擎都投影 `pendingQuestion`、推送 `question_queue`、回答后发 `question_retracted`，停止/关闭/禁用设置会结算对应会话的等待。Universal 的待答状态可在同进程重连恢复，不承诺服务进程重启后恢复。
 
 ## 引擎与原生 CLI 的共用检测
 
@@ -124,16 +126,16 @@ events.jsonl    追加式生命周期流水（有字节上限，截断后只留�
 
 `codex` 通过 `server/universal/drivers/codex.ts` 接入通用底座，使用本机安装的 `@openai/codex` CLI。安装后先在终端运行 `codex login`；认证与服务商配置沿用 `~/.codex/`（或 `CODEX_HOME`），设置页的 Pi/Claude 服务商密钥不会注入 Codex。模型与推理强度按会话选择，默认模型跟随 CLI 配置。
 
-驱动将 `codex exec --json` 的线程、正文、思考、工具和用量事件转换为通用事件，线程 ID 随会话持久化以便续接。执行使用工作区写入沙盒，不绕过 Codex 的安全限制。Codex 不提供宿主工具审批、历史编辑或分叉；通用底座按能力声明隐藏这些入口。停止请求必须终止对应子进程并完成有界清理。
+驱动通过 `codex app-server --stdio` 接入线程、正文、思考、工具和用量事件，并开启 Default 模式的原生 `request_user_input`；线程 ID 随会话持久化以便续接。执行使用工作区写入沙盒，不绕过 Codex 的安全限制。Codex 不提供宿主工具审批、历史编辑或分叉；通用底座按能力声明隐藏这些入口。停止请求先中断对应 turn、结算待答问卷，再终止子进程并完成有界清理。
 
 ## Claude Code / Codex 原版接入约定
 
-**事实源**：`server/universal/drivers/claude-code.ts`、`drivers/codex.ts`、`server/universal/engine-mcp.ts`、`universal-attachments.ts`（`materializeUploads` / `describeCliAttachment`）。回归：`tests/unit/claude-driver-launch.test.ts`、`codex-driver.test.ts`、`universal-commands.test.ts`（第 4 组）、`universal-attachments.test.ts`。
+**事实源**：`server/universal/drivers/claude-code.ts`、`drivers/codex.ts`、`drivers/codex-app-server.ts`、`drivers/agy-acp-driver.ts`、`server/universal/engine-mcp.ts`、`universal-attachments.ts`（`materializeUploads` / `describeCliAttachment`）。回归：`tests/unit/claude-driver-launch.test.ts`、`codex-driver.test.ts`、`universal-commands.test.ts`（第 4 组）、`universal-attachments.test.ts`。
 
 - **执行即原版 CLI**：两个引擎都只启动本机 `claude` / `codex`，工具、登录、会话存储、CLAUDE.md/AGENTS.md、CLI 自己的 MCP 与技能全部由 CLI 负责；底座不模拟 CLI 能力。
-- **图片**：Claude 走 `-p --input-format stream-json`，图片作为原生 `image` 块（>5MB 或非 png/jpeg/webp/gif 时落盘为文件交给 CLI 读取）；Codex 走 `--image`。
+- **图片**：Claude 走 `-p --input-format stream-json`，图片作为原生 `image` 块（>5MB 或非 png/jpeg/webp/gif 时落盘为文件交给 CLI 读取）；Codex 通过 `turn/start` 的 `localImage` 输入传递。
 - **上传文件**：浏览器上传的 `fileData` 由底座先存入 `<dataDir>/uploads/<clientId>/`（与 Pi 共用清理策略），再以绝对路径告诉 CLI；禁止只传文件名。
-- **MCP**：pi 配置的已启用服务器（`<agentDir>/mcp.json` + `<cwd>/.pi/mcp.json`，项目覆盖全局）**叠加**在 CLI 自身配置之上：Claude 用 0600 临时文件 `--mcp-config`（轮次结束删除，不用 `--strict-mcp-config`），Codex 用 `-c mcp_servers.*`，HTTP 头值经 `env_http_headers` 走环境变量以免出现在命令行；因驱动以 `--ask-for-approval never` 运行，桥接的服务器一律带 `default_tools_approval_mode="approve"`（否则 Codex 拒绝调用："requires approval, but approval policy is never"），与 Claude 的 `--dangerously-skip-permissions` 同级。pi 侧 OAuth 令牌不随之传递。
+- **MCP**：pi 配置的已启用服务器（`<agentDir>/mcp.json` + `<cwd>/.pi/mcp.json`，项目覆盖全局）**叠加**在 CLI 自身配置之上：Claude 用 0600 临时文件 `--mcp-config`（轮次结束删除，不用 `--strict-mcp-config`），Codex 用 `-c mcp_servers.*`，HTTP 头值经 `env_http_headers` 走环境变量以免出现在命令行；因 Codex 以 `approvalPolicy: "never"` 运行，桥接的服务器一律带 `default_tools_approval_mode="approve"`（否则 Codex 拒绝调用："requires approval, but approval policy is never"），与 Claude 的 `--dangerously-skip-permissions` 同级。pi 侧 OAuth 令牌不随之传递。
 - **模型**：Claude 列表为 CLI 别名（`default` 不传 `--model`，跟随 CLI 配置；`opus`/`sonnet`/`haiku`）加 models.json 中兼容的自定义服务商；已下线的 `claude-3-*` 存档自动迁移为 `default`。会话构造时必须把当前模型同步给驱动。
 - **斜杠命令**：Claude 的命令清单取自 CLI `system/init` 事件的 `slash_commands`，原样透传给 CLI（含 `/compact`、技能）；pi 自管 UI 状态的命令（`/new`、`/model`、`/name` 等）保留在 pi。通用底座不得伪造压缩（只裁剪界面消息而 CLI 上下文不变）；不支持原生压缩的引擎只提示。
 - **会话 ID**：`createSession()` 不得返回占位 ID；真实 ID 来自 CLI 事件并经 `onSessionStarted` 回写，否则后续 `--resume` 会被 CLI 拒绝。
@@ -198,7 +200,7 @@ events.jsonl    追加式生命周期流水（有字节上限，截断后只留�
 
 ### 待答问卷进快照（重连恢复对话框）
 
-`question_pending` 是即时通道：只推给「提问那一刻在线」的连接，刷新页面 / WS 重连 / 新标签页都收不到那条历史消息，而服务端还在阻塞等人回答——面板会凭空消失（`QuestionDialog` 没有别的入口）。因此待答问卷同时挂在快照上（`UiState.pendingQuestion`，标准引擎按对话过滤：`pendingQuestionForSnapshot()` 只带当前对话的那张，切回原对话会重推快照；DSH 的提问桥是 runtime 级的，不分对话）。前端 `use-chat.ts` 收到 `snapshot` / `snapshot_delta` 时用纯函数 `web/src/pending-question.ts` 的 `resolvePendingQuestion` 决定面板去留：快照有待答问卷就恢复（已答过的 id 跳过——回答消息与在途快照会交错），但只有「由快照恢复出来的」面板才接受快照收起（避免一张回答之前的旧快照把刚由即时通道弹出的面板闪掉）。单测 `tests/unit/pending-question.test.ts`。
+`question_pending` 是即时通道：只推给「提问那一刻在线」的连接，刷新页面 / WS 重连 / 新标签页都收不到那条历史消息，而服务端还在阻塞等人回答——面板会凭空消失（`QuestionDialog` 没有别的入口）。因此待答问卷同时挂在快照上（`UiState.pendingQuestion`，标准引擎按对话过滤：`pendingQuestionForSnapshot()` 只带当前对话的那张，切回原会话会重推快照；DSH 也按当前会话投影，异会话与跨 runtime 排队项由 `question_queue` 承载）。前端 `use-chat.ts` 收到 `snapshot` / `snapshot_delta` 时用纯函数 `web/src/pending-question.ts` 的 `resolvePendingQuestion` 决定面板去留：快照有待答问卷就恢复（已答过的 id 跳过——回答消息与在途快照会交错），但只有「由快照恢复出来的」面板才接受快照收起（避免一张回答之前的旧快照把刚由即时通道弹出的面板闪掉）。单测 `tests/unit/pending-question.test.ts`。
 
 ### AI 生成 SCM 提交信息
 

@@ -1,8 +1,6 @@
-import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { StringDecoder } from "node:string_decoder";
 import {
 	BaseAgentDriver,
 	type AgentCapabilities,
@@ -11,10 +9,12 @@ import {
 	type DriverModelInfo,
 } from "../driver-base.js";
 import { CliModelDiscoveryStore, type DiscoveredCliModel } from "../cli-model-discovery.js";
-import type { PromptAttachment } from "../../protocol.js";
+import type { PromptAttachment, UiQuestion } from "../../protocol.js";
+import type { QuestionResult } from "../../pending-question.js";
 import { probeEngineCliVersion, resolveEngineCliLaunch } from "../../engine-cli.js";
-import { spawnChildPiped, type SpawnedChild } from "../../spawn-child.js";
+import { spawnChildPiped } from "../../spawn-child.js";
 import { decodeInlineImage, describeCliAttachment } from "../universal-attachments.js";
+import { CodexAppServer, type CodexServerRequest } from "./codex-app-server.js";
 import { collectEnabledMcpServers, toCodexMcpOverrides, withInternalMcpServer } from "../engine-mcp.js";
 import {
 	isModelProtocolSupportedByEngine,
@@ -41,9 +41,8 @@ export async function probeCodex(
 		: result;
 }
 
-/** Text content of a completed `mcp_tool_call` item (`result.content[].text`), if any. */
 function mcpResultText(item: any): string | undefined {
-	if (item?.type !== "mcp_tool_call" || !Array.isArray(item.result?.content)) return undefined;
+	if (!["mcpToolCall", "mcp_tool_call"].includes(item?.type) || !Array.isArray(item.result?.content)) return undefined;
 	const text = item.result.content
 		.map((part: any) => (part?.type === "text" && typeof part.text === "string" ? part.text : ""))
 		.filter(Boolean)
@@ -51,9 +50,42 @@ function mcpResultText(item: any): string | undefined {
 	return text || undefined;
 }
 
+function codexQuestions(raw: unknown): UiQuestion[] {
+	if (!Array.isArray(raw)) return [];
+	return raw.map((value, index) => {
+		const question = value && typeof value === "object" ? (value as Record<string, any>) : {};
+		const options = Array.isArray(question.options)
+			? question.options.map((option: any) => ({
+					label: String(option?.label ?? ""),
+					...(typeof option?.description === "string" ? { description: option.description } : {}),
+				}))
+			: undefined;
+		return {
+			id: typeof question.id === "string" && question.id ? question.id : `codex-question-${index}`,
+			question: typeof question.question === "string" ? question.question : "",
+			...(typeof question.header === "string" ? { header: question.header } : {}),
+			...(options ? { options } : {}),
+		};
+	});
+}
+
+function codexQuestionAnswers(questions: UiQuestion[], result: QuestionResult): Record<string, { answers: string[] }> {
+	if (result === null || (typeof result === "object" && !Array.isArray(result))) return {};
+	const answers: Record<string, { answers: string[] }> = {};
+	for (const question of questions) {
+		const answer = result.find((entry) => entry.id === question.id);
+		if (!answer) continue;
+		const selected = answer.selected.filter((label) => typeof label === "string");
+		if (answer.custom?.trim()) selected.push(`user_note: ${answer.custom.trim()}`);
+		answers[question.id] = { answers: selected };
+	}
+	return answers;
+}
+
 interface ActiveRun {
-	child: ChildProcessWithoutNullStreams;
-	stop: SpawnedChild["stop"];
+	server: CodexAppServer;
+	threadId: string;
+	turnId: string;
 	done: Promise<void>;
 	cancelled: boolean;
 	stopped?: Promise<void>;
@@ -171,7 +203,8 @@ export class CodexDriver extends BaseAgentDriver {
 		supportsToolPromptOverride: false,
 		supportsModelSwitch: true,
 		supportsThinkingLevels: true,
-		supportsAskUser: false,
+		supportsAskUser: true,
+		nativeAskUser: true,
 		supportsSubagents: true,
 		mcpTransport: "http",
 		systemPromptChannel: "turn-prefix",
@@ -304,7 +337,7 @@ export class CodexDriver extends BaseAgentDriver {
 		if (this.active) throw new Error("Codex is already running");
 		const cwd = this.cwd;
 		let imageDir: string | undefined;
-		const imageArgs: string[] = [];
+		const imagePaths: string[] = [];
 		let input = !this.sessionId && this.systemPromptAppendix ? `${this.systemPromptAppendix}\n\n${prompt}` : prompt;
 		try {
 			for (const att of attachments ?? []) {
@@ -313,9 +346,9 @@ export class CodexDriver extends BaseAgentDriver {
 					if (!image) throw new Error("Unsupported Codex image format");
 					if (image.data.length > 28 * 1024 * 1024) throw new Error("Codex image exceeds size limit");
 					imageDir ??= mkdtempSync(join(tmpdir(), "pi-codex-images-"));
-					const path = join(imageDir, `${imageArgs.length}.${image.mimeType.split("/")[1]}`);
+					const path = join(imageDir, `${imagePaths.length}.${image.mimeType.split("/")[1]}`);
 					writeFileSync(path, Buffer.from(image.data, "base64"), { mode: 0o600 });
-					imageArgs.push("--image", path);
+					imagePaths.push(path);
 					continue;
 				}
 				const note = describeCliAttachment(att);
@@ -330,202 +363,283 @@ export class CodexDriver extends BaseAgentDriver {
 			const launch = resolveEngineCliLaunch("codex", { executablePath: this.options.executablePath, cwd });
 			const customEnv: Record<string, string> = { ...mcp.env };
 			const customConfigArgs: string[] = [];
+			let targetProvider: string | undefined;
 			let targetModel = this.model;
 			if (this.model !== "default" && this.model.includes("/")) {
 				const slash = this.model.indexOf("/");
-				const targetProvider = this.model.slice(0, slash);
+				const providerId = this.model.slice(0, slash);
 				targetModel = this.model.slice(slash + 1);
-				const safeKey = targetProvider.replace(/[^a-zA-Z0-9_-]/g, "_") || "custom";
+				targetProvider = providerId.replace(/[^a-zA-Z0-9_-]/g, "_") || "custom";
 				const cred = this.options.agentDir
-					? resolveProviderCredential(this.options.agentDir, targetProvider)
-					: { providerId: targetProvider };
+					? resolveProviderCredential(this.options.agentDir, providerId)
+					: { providerId };
 				const providerRow = this.options.agentDir
-					? readModelsJson(this.options.agentDir).providers[targetProvider]
+					? readModelsJson(this.options.agentDir).providers[providerId]
 					: undefined;
 				const api = typeof providerRow?.api === "string" ? providerRow.api : undefined;
-				const protocol = resolveModelProtocol(api, targetProvider, targetModel);
-				if (!isProtocolSupportedByEngine("codex", api, targetProvider, targetModel)) {
+				const protocol = resolveModelProtocol(api, providerId, targetModel);
+				if (!isProtocolSupportedByEngine("codex", api, providerId, targetModel)) {
 					throw new Error(
 						`Codex CLI only supports openai-responses models (${this.model} uses ${protocol}). Switch to an openai-responses model or "default".`,
 					);
 				}
+				const providerKey = targetProvider;
 				customConfigArgs.push(
 					"-c",
-					`model_provider=${JSON.stringify(safeKey)}`,
+					`model_provider=${JSON.stringify(providerKey)}`,
 					"-c",
-					`model_providers.${safeKey}.name=${JSON.stringify(targetProvider)}`,
+					`model_providers.${providerKey}.name=${JSON.stringify(providerId)}`,
 					"-c",
-					`model_providers.${safeKey}.wire_api="responses"`,
+					`model_providers.${providerKey}.wire_api="responses"`,
 				);
 				if (cred.baseUrl) {
-					customConfigArgs.push("-c", `model_providers.${safeKey}.base_url=${JSON.stringify(cred.baseUrl)}`);
+					customConfigArgs.push("-c", `model_providers.${providerKey}.base_url=${JSON.stringify(cred.baseUrl)}`);
 				}
 				if (cred.apiKey) {
-					customConfigArgs.push("-c", `model_providers.${safeKey}.env_key="PI_CODEX_API_KEY"`);
+					customConfigArgs.push("-c", `model_providers.${providerKey}.env_key="PI_CODEX_API_KEY"`);
 					customEnv.PI_CODEX_API_KEY = cred.apiKey;
 				}
 			}
 			const args = [
 				...launch.args,
-				"--ask-for-approval",
-				"never",
-				"exec",
-				"--json",
-				"--skip-git-repo-check",
-				"--sandbox",
-				"workspace-write",
-				"--color",
-				"never",
+				"app-server",
+				"--stdio",
+				"-c",
+				"features.default_mode_request_user_input=true",
 				"-c",
 				`model_reasoning_effort=${JSON.stringify(this.effort)}`,
 				...customConfigArgs,
 				...mcp.args,
 			];
-			if (targetModel !== "default") args.push("--model", targetModel);
-			if (this.sessionId) args.push("resume", this.sessionId);
-			args.push(...imageArgs, "-");
 			const spawned = spawnChildPiped({
 				cmd: launch.file,
 				args,
 				cwd,
 				env: customEnv,
 			});
-			const child = spawned.child;
 			let finish!: () => void;
 			const run: ActiveRun = {
-				child,
-				stop: spawned.stop,
+				server: undefined as unknown as CodexAppServer,
+				threadId: this.sessionId,
+				turnId: "",
 				cancelled: false,
 				done: new Promise<void>((resolve) => {
 					finish = resolve;
 				}),
 			};
 			this.active = run;
-			const decoder = new StringDecoder("utf8");
-			let pending = "",
-				stderr = "",
-				error: Error | undefined,
-				lastReconnectError: string | undefined,
-				completed = false,
-				settled = false;
+			let settled = false;
 			let usage: AgentTurnUsage | undefined;
-			const texts = new Map<string, string>();
+			const streamedText = new Map<string, string>();
+			const streamedThinkingSummary = new Map<string, string>();
+			const streamedThinkingContent = new Map<string, string>();
 			const tools = new Set<string>();
-			const parse = (line: string) => {
-				if (!line.trim() || run.cancelled) return;
-				let event: any;
-				try {
-					event = JSON.parse(line);
-				} catch {
-					throw new Error("Invalid Codex JSON event");
-				}
-				if (event.type === "thread.started" && typeof event.thread_id === "string") {
-					this.sessionId = event.thread_id;
-					sink.onSessionStarted?.(event.thread_id);
-				} else if (event.type === "turn.completed") {
-					completed = true;
-					const u = event.usage ?? {};
-					const cached = u.cached_input_tokens ?? 0;
-					usage = {
-						inputTokens: Math.max(0, (u.input_tokens ?? 0) - cached),
-						cacheReadTokens: cached,
-						outputTokens: u.output_tokens ?? 0,
-					};
-				} else if (event.type === "turn.failed") error = new Error(event.error?.message || "Codex turn failed");
-				else if (event.type === "error") {
-					const msg = typeof event.message === "string" ? event.message : "";
-					if (/^Reconnecting\.\.\./i.test(msg)) {
-						lastReconnectError = msg;
-					} else {
-						error = new Error(msg || "Codex error");
-					}
-				} else if (event.type?.startsWith("item.") && event.item) {
-					const item = event.item,
-						id = String(item.id);
-					if (item.type === "agent_message" || item.type === "reasoning") {
-						const text = typeof item.text === "string" ? item.text : "";
-						const previous = texts.get(id) ?? "";
+			const endedTools = new Set<string>();
+			const noteSession = (sessionId: unknown) => {
+				if (typeof sessionId !== "string" || !sessionId || this.sessionId === sessionId) return;
+				this.sessionId = sessionId;
+				run.threadId = sessionId;
+				sink.onSessionStarted?.(sessionId);
+			};
+			const emitItemText = (item: Record<string, any>, completed: boolean) => {
+				if (!completed) return;
+				const id = String(item.id ?? "");
+				if (item.type === "agentMessage" || item.type === "agent_message") {
+					const text = typeof item.text === "string" ? item.text : "";
+					const previous = streamedText.get(id) ?? "";
+					const delta = text.startsWith(previous) ? text.slice(previous.length) : text;
+					streamedText.set(id, previous + delta);
+					if (delta) sink.onTextDelta(delta);
+				} else if (item.type === "reasoning") {
+					for (const [field, streamed] of [
+						["summary", streamedThinkingSummary],
+						["content", streamedThinkingContent],
+					] as const) {
+						const text = (Array.isArray(item[field]) ? item[field] : []).join("\n");
+						const previous = streamed.get(id) ?? "";
 						const delta = text.startsWith(previous) ? text.slice(previous.length) : text;
-						texts.set(id, text);
-						if (delta) {
-							if (item.type === "reasoning") sink.onThinkingDelta(delta);
-							else sink.onTextDelta(delta);
-						}
-					} else if (
-						["command_execution", "file_change", "mcp_tool_call", "web_search", "todo_list"].includes(item.type)
-					) {
-						if (!tools.has(id)) {
-							tools.add(id);
-							sink.onToolStart(
-								id,
-								item.type,
-								item.type === "command_execution" ? { command: item.command } : { ...item },
-							);
-						}
-						if (event.type === "item.completed")
-							sink.onToolEnd(id, {
-								output: item.aggregated_output ?? mcpResultText(item) ?? JSON.stringify(item),
-								...(item.status === "failed" ||
-								item.error ||
-								(typeof item.exit_code === "number" && item.exit_code !== 0)
-									? { error: item.error?.message || `Codex ${item.type} failed (${item.exit_code ?? item.status})` }
-									: {}),
-							});
+						streamed.set(id, previous + delta);
+						if (delta) sink.onThinkingDelta(delta);
 					}
 				}
 			};
-			const fail = (err: unknown) => {
-				error = err instanceof Error ? err : new Error(String(err));
-				void this.stopRun(run);
+			const endTool = (id: string, result: { output?: string; error?: string }) => {
+				if (endedTools.has(id)) return;
+				endedTools.add(id);
+				sink.onToolEnd(id, result);
 			};
-			child.stdout?.on("data", (chunk: Buffer) => {
-				try {
-					pending += decoder.write(chunk);
-					if (pending.length > 8 * 1024 * 1024) throw new Error("Codex output event exceeds limit");
-					let newline: number;
-					while ((newline = pending.indexOf("\n")) >= 0) {
-						const line = pending.slice(0, newline);
-						pending = pending.slice(newline + 1);
-						parse(line);
-					}
-				} catch (err) {
-					fail(err);
+			const handleItem = (item: Record<string, any>, completed: boolean) => {
+				emitItemText(item, completed);
+				const id = String(item.id ?? "");
+				const type = String(item.type ?? "");
+				const toolType = type.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase());
+				if (
+					![
+						"commandExecution",
+						"fileChange",
+						"mcpToolCall",
+						"webSearch",
+						"todoList",
+						"dynamicToolCall",
+						"collabAgentToolCall",
+					].includes(toolType)
+				)
+					return;
+				if (!tools.has(id)) {
+					tools.add(id);
+					sink.onToolStart(id, type, toolType === "commandExecution" ? { command: item.command } : { ...item });
 				}
-			});
-			child.stderr?.on("data", (chunk: Buffer) => {
-				stderr = (stderr + chunk.toString()).slice(-8000);
-			});
-			child.stdin?.on("error", (err) => {
-				if (!run.cancelled) error = err;
-			});
-			const settle = (code: number | null) => {
+				if (completed) {
+					const error = item.error?.message ?? (typeof item.error === "string" ? item.error : undefined);
+					endTool(id, {
+						output: item.aggregatedOutput ?? item.aggregated_output ?? mcpResultText(item) ?? JSON.stringify(item),
+						...(item.status === "failed" ||
+						item.success === false ||
+						error ||
+						(typeof item.exitCode === "number" && item.exitCode !== 0) ||
+						(typeof item.exit_code === "number" && item.exit_code !== 0)
+							? { error: error ?? `Codex ${type} failed (${item.exitCode ?? item.exit_code ?? item.status})` }
+							: {}),
+					});
+				}
+			};
+			const finishTurn = (error?: Error) => {
 				if (settled) return;
 				settled = true;
-				try {
-					pending += decoder.end();
-					if (pending.trim() && !run.cancelled) parse(pending);
-					if (this.active === run) this.active = undefined;
-					if (run.cancelled) {
-						if (error) sink.onError(error);
-					} else if (error || code !== 0 || !completed)
-						sink.onError(
-							error ?? new Error(lastReconnectError || stderr.trim() || `Codex exited before completion (${code})`),
-						);
-					else sink.onTurnComplete({ usage });
-				} catch (err) {
-					sink.onError(err instanceof Error ? err : String(err));
-				} finally {
-					if (this.active === run) this.active = undefined;
-					finish();
-				}
+				if (this.active === run) this.active = undefined;
+				if (run.cancelled) finish();
+				else if (error) sink.onError(error);
+				else sink.onTurnComplete(usage ? { usage } : undefined);
+				finish();
 			};
-			child.on("error", (err) => {
-				error = err;
-				settle(null);
-			});
-			child.on("close", settle);
-			child.stdin?.end(input);
-			await run.done;
+			const handleRequest = async (request: CodexServerRequest): Promise<unknown> => {
+				if (request.method !== "item/tool/requestUserInput")
+					throw new Error(`Unsupported Codex server request: ${request.method}`);
+				const params = request.params;
+				if (!run.turnId && typeof params.turnId === "string") run.turnId = params.turnId;
+				if (!run.threadId && typeof params.threadId === "string") run.threadId = params.threadId;
+				const questions = codexQuestions(params.questions);
+				const itemId =
+					typeof params.itemId === "string" && params.itemId ? params.itemId : `request-user-input-${request.id}`;
+				if (!tools.has(itemId)) {
+					tools.add(itemId);
+					sink.onToolStart(itemId, "request_user_input", { questions: params.questions ?? [] });
+				}
+				const controller = run.server.createQuestionController();
+				let result: QuestionResult = null;
+				if (typeof sink.onAskUserQuestions === "function" && questions.length > 0 && !controller.signal.aborted) {
+					result = await new Promise<QuestionResult>((resolve) => {
+						const done = (value: QuestionResult) => {
+							controller.signal.removeEventListener("abort", abort);
+							resolve(value);
+						};
+						const abort = () => done(null);
+						controller.signal.addEventListener("abort", abort, { once: true });
+						void sink.onAskUserQuestions!(questions, controller.signal).then(done, () => done(null));
+					});
+				}
+				const answers = codexQuestionAnswers(questions, result);
+				run.server.finishQuestionController(controller);
+				endTool(itemId, { output: JSON.stringify({ answers }) });
+				return { answers };
+			};
+			const server = new CodexAppServer(
+				spawned.child,
+				spawned,
+				({ method, params }) => {
+					if (run.cancelled || settled) return;
+					if (method === "thread/started") noteSession(params.thread?.id);
+					else if (method === "turn/started") {
+						run.turnId = String(params.turn?.id ?? "");
+					} else if (method === "thread/tokenUsage/updated") {
+						if (params.turnId && run.turnId && params.turnId !== run.turnId) return;
+						const tokenUsage = params.tokenUsage;
+						const last = tokenUsage?.last ?? {};
+						usage = {
+							inputTokens: Math.max(0, (last.inputTokens ?? 0) - (last.cachedInputTokens ?? 0)),
+							cacheReadTokens: last.cachedInputTokens ?? 0,
+							outputTokens: last.outputTokens ?? 0,
+							...(last.cacheWriteInputTokens ? { cacheWriteTokens: last.cacheWriteInputTokens } : {}),
+							...(typeof tokenUsage?.total?.totalTokens === "number"
+								? { contextTokens: tokenUsage.total.totalTokens }
+								: {}),
+							...(typeof tokenUsage?.modelContextWindow === "number"
+								? { contextWindow: tokenUsage.modelContextWindow }
+								: {}),
+						};
+					} else if (method === "turn/completed") {
+						const turn = params.turn ?? {};
+						if (turn.status === "failed") finishTurn(new Error(turn.error?.message ?? "Codex turn failed"));
+						else if (turn.status === "interrupted") finishTurn(new Error("Codex turn interrupted"));
+						else if (turn.status === "completed") finishTurn();
+					} else if (method === "error" && params.willRetry !== true) {
+						finishTurn(new Error(params.error?.message ?? "Codex error"));
+					} else if (method === "item/started" || method === "item/completed") {
+						if (params.item) handleItem(params.item, method === "item/completed");
+					} else if (method === "item/agentMessage/delta") {
+						const id = String(params.itemId ?? "");
+						const delta = typeof params.delta === "string" ? params.delta : "";
+						streamedText.set(id, (streamedText.get(id) ?? "") + delta);
+						if (delta) sink.onTextDelta(delta);
+					} else if (method === "item/reasoning/textDelta" || method === "item/reasoning/summaryTextDelta") {
+						const id = String(params.itemId ?? "");
+						const delta = typeof params.delta === "string" ? params.delta : "";
+						const streamed =
+							method === "item/reasoning/summaryTextDelta" ? streamedThinkingSummary : streamedThinkingContent;
+						streamed.set(id, (streamed.get(id) ?? "") + delta);
+						if (delta) sink.onThinkingDelta(delta);
+					} else if (method?.endsWith("/outputDelta") && typeof params.itemId === "string") {
+						const delta = typeof params.delta === "string" ? params.delta : "";
+						if (delta) sink.onToolUpdate?.(params.itemId, delta);
+					}
+				},
+				handleRequest,
+			);
+			run.server = server;
+			try {
+				await server.initialize();
+				const sandbox = {
+					type: "workspaceWrite",
+					writableRoots: [cwd],
+					networkAccess: true,
+					excludeTmpdirEnvVar: false,
+					excludeSlashTmp: false,
+				};
+				const threadParams = {
+					...(targetModel !== "default" ? { model: targetModel } : {}),
+					...(targetProvider ? { modelProvider: targetProvider } : {}),
+					cwd,
+					approvalPolicy: "never",
+					sandbox: "workspace-write",
+				};
+				const threadResult = this.sessionId
+					? await server.request("thread/resume", { ...threadParams, threadId: this.sessionId })
+					: await server.request("thread/start", threadParams);
+				run.threadId = String(threadResult.thread?.id ?? run.threadId);
+				noteSession(run.threadId);
+				const turnInput: Array<Record<string, unknown>> = [
+					{ type: "text", text: input, text_elements: [] },
+					...imagePaths.map((path) => ({ type: "localImage", path })),
+				];
+				const turnResult = await server.request("turn/start", {
+					threadId: run.threadId,
+					input: turnInput,
+					approvalPolicy: "never",
+					sandboxPolicy: sandbox,
+					effort: this.effort,
+				});
+				run.turnId = String(turnResult.turn?.id ?? "");
+				await Promise.race([
+					run.done,
+					server.closedPromise.then(() => {
+						if (!settled) finishTurn(server.closeError);
+					}),
+				]);
+			} catch (error) {
+				finishTurn(error instanceof Error ? error : new Error(String(error)));
+			} finally {
+				await this.stopRun(run);
+			}
 		} finally {
 			if (imageDir) rmSync(imageDir, { recursive: true, force: true });
 		}
@@ -533,35 +647,21 @@ export class CodexDriver extends BaseAgentDriver {
 
 	private stopRun(run: ActiveRun): Promise<void> {
 		if (run.stopped) return run.stopped;
-		run.cancelled = true;
 		run.stopped = (async () => {
-			if (run.child.pid) {
-				let timer: ReturnType<typeof setTimeout> | undefined;
-				try {
-					// 整棵树收口到单源 stop()；仍保留 3s 上限（超时就往下走，不等确认）。
-					await Promise.race([
-						run.stop({ timeoutMs: 3000 }).then(() => undefined),
-						new Promise<void>((resolve) => {
-							timer = setTimeout(resolve, 3000);
-						}),
-					]);
-				} finally {
-					if (timer) clearTimeout(timer);
-				}
-			} else run.child.kill();
-			await Promise.race([
-				run.done,
-				new Promise<void>((resolve) => {
-					const timer = setTimeout(resolve, 3000);
-					timer.unref();
-					run.done.then(() => clearTimeout(timer));
-				}),
-			]);
+			if (run.cancelled) {
+				await run.server.settleQuestions();
+				if (run.threadId && run.turnId) await run.server.interrupt(run.threadId, run.turnId);
+			}
+			await run.server.stop();
+			await run.done;
 		})();
 		return run.stopped;
 	}
 	async abort(): Promise<void> {
-		if (this.active) await this.stopRun(this.active);
+		if (!this.active) return;
+		const run = this.active;
+		run.cancelled = true;
+		await this.stopRun(run);
 	}
 	async dispose(): Promise<void> {
 		this.disposed = true;

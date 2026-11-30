@@ -6,9 +6,10 @@ import {
 	type PointerEvent as ReactPointerEvent,
 	type ReactNode,
 } from "react";
-import { FiChevronDown, FiChevronUp, FiX } from "react-icons/fi";
+import { FiChevronDown, FiChevronLeft, FiChevronRight, FiChevronUp, FiX } from "react-icons/fi";
 import { useT } from "../i18n";
 import { saveTerminalDockPrefs, useTerminalDock, type TerminalDockSide } from "../terminal-dock";
+import { TerminalDockControls } from "./TerminalDockControls";
 
 export interface BottomDockTab {
 	id: string;
@@ -37,6 +38,7 @@ export function BottomDock({
 	activeId,
 	onSelectTab,
 	side: sideProp,
+	onSideChange,
 }: {
 	open: boolean;
 	collapsed: boolean;
@@ -46,6 +48,7 @@ export function BottomDock({
 	activeId: string;
 	onSelectTab: (id: string) => void;
 	side?: TerminalDockSide;
+	onSideChange?: (side: TerminalDockSide) => void;
 }) {
 	const t = useT();
 	const dockPrefs = useTerminalDock();
@@ -55,6 +58,10 @@ export function BottomDock({
 	const [dragging, setDragging] = useState(false);
 	const multi = tabs.length > 1;
 	const active = tabs.find((tab) => tab.id === activeId) ?? tabs[0];
+
+	useEffect(() => {
+		if (tabs.length > 0 && !tabs.some((tab) => tab.id === activeId)) onSelectTab(tabs[0].id);
+	}, [tabs, activeId, onSelectTab]);
 
 	const maxSize = useCallback(() => {
 		if (side === "bottom") {
@@ -113,7 +120,7 @@ export function BottomDock({
 	return (
 		<section
 			ref={ref}
-			className={`term-drawer bottom-dock${open ? "" : " closed"}${open && collapsed ? " collapsed" : ""}${
+			className={`term-drawer bottom-dock dock-${side}${open ? "" : " closed"}${open && collapsed ? " collapsed" : ""}${
 				dragging ? " dragging" : ""
 			}`}
 			style={{ "--td-h": `${Math.round(size)}px` } as React.CSSProperties}
@@ -123,11 +130,22 @@ export function BottomDock({
 			<div
 				className="td-grip"
 				role="separator"
-				aria-orientation="horizontal"
+				aria-orientation={side === "bottom" ? "horizontal" : "vertical"}
 				title={t("termDrawerResizeTip")}
 				onPointerDown={onGripDown}
 				onDoubleClick={onGripDoubleClick}
 			/>
+			{open && collapsed && side !== "bottom" && (
+				<button
+					type="button"
+					className="icon-btn terminal-side-expand"
+					title={t("termDrawerExpand")}
+					aria-label={t("termDrawerExpand")}
+					onClick={onToggleCollapse}
+				>
+					{side === "left" ? <FiChevronRight /> : <FiChevronLeft />}
+				</button>
+			)}
 			{multi && (
 				<div className="bd-head">
 					<div className="bd-tabs" role="tablist">
@@ -146,6 +164,9 @@ export function BottomDock({
 						))}
 					</div>
 					<div className="bd-acts">
+						{onSideChange && active?.id !== "host:bottom-terminal" && (
+							<TerminalDockControls side={side} onSideChange={onSideChange} />
+						)}
 						<button
 							type="button"
 							className="icon-btn"

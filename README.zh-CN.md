@@ -33,7 +33,18 @@ npm install -g keel-agent@latest
 keel .
 ```
 
-`keel`、`pwu`、`piwebui`、`pi-web-ui` 是等价命令，所有子命令和选项通用。用 `keel [目录]` 即可在指定项目目录启动。
+主命令是 `keel`；`pwu`、`piwebui`、`pi-web-ui` 是兼容别名，所有子命令和选项通用。用 `keel [目录]` 或 `keel start [目录]` 即可在指定项目目录启动。
+
+```bash
+keel status                 # 查看已安装服务与运行状态
+keel stop                   # 停止已安装的服务
+keel restart                # 重启已安装的服务
+keel upgrade                # 升级全局安装
+keel upgrade --dry-run      # 查看解析出的版本与下载源
+keel upgrade --version 0.127.1
+```
+
+现有脚本使用的 `keel server start|stop|restart|status` 继续保留，旧 `update` 命令作为 `upgrade` 的别名。版本始终以官方 npm registry 为准，下载按已配置 registry 和受支持镜像依次回退。请在含 `package.json` 的目录中执行 `upgrade`。
 
 默认打开浏览器，地址为 `http://127.0.0.1:8787`。
 首次使用，在设置中配置模型提供商、凭据与模型，即可开始对话。

@@ -32,6 +32,7 @@ import type { ClientSettings } from "../settings-schema.js";
 import type { RemoteSdkOperationsFactory } from "../contracts/remote-ops.js";
 import type { SubagentRuntime } from "./subagent-runtime.js";
 import type { HostFaces } from "./host-faces.js";
+import { restoreTranscriptTitle } from "./host-frames.js";
 import type { ClientRuntime } from "./client-runtime.js";
 import type { PluginToolsBinder } from "./plugin-tools-binder.js";
 import type { PluginAgentToolFilter } from "../adapters/tools/plugin-agent-tools.js";
@@ -463,6 +464,7 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 				const runtime = deps.getRuntime();
 				const faces = deps.getFaces();
 				const sessionFile = opened.sessionFile ?? conv.meta.sessionFile;
+				restoreTranscriptTitle(conv, opened.title, runtime.options.clock.now());
 				// 上次压缩在进程死掉时没走完（#1042）：打开时提示一句，读完即删（只说一次）。
 				const interrupted = deps.compactionMarker?.consume(sessionFile ?? "");
 				if (interrupted && !deps.transport.isClosed()) {

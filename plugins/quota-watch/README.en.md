@@ -16,7 +16,7 @@ the browser only draws the card — credentials are never sent down, uploaded, o
 | Claude Code         | `~/.claude/.credentials.json`                                         | `api.anthropic.com/api/oauth/usage`  | 5-hour / weekly / per-model windows       |
 | Codex (ChatGPT sub) | `~/.codex/auth.json`                                                  | `chatgpt.com/backend-api/wham/usage` | primary / secondary window + bonus quota  |
 | DeepSeek            | API Key in settings, or the `DEEPSEEK_API_KEY` env var                | `api.deepseek.com/user/balance`      | Account balance (bonus / top-up split)    |
-| OpenCode (Go sub)   | The opencode credential local pi already stored, or a Key in settings | `opencode.ai/console/api/go/status`  | 5-hour / weekly / monthly remaining quota |
+| OpenCode (Go sub)   | The opencode credential local pi already stored, or a Key in settings | `opencode.ai/inference/go/v1/usage`  | 5-hour / weekly / monthly remaining quota |
 | Antigravity (agy)   | `~/.gemini/oauth_creds.json` (the agy login)                          | `cloudcode-pa.googleapis.com`        | Per-model quota pool remaining + reset    |
 
 "Auto-detected" means: as long as you've logged in through the corresponding CLI / IDE, the plugin can read it — **nothing else to fill in**.
@@ -42,10 +42,10 @@ These platforms use exactly these endpoints for their official CLI / IDE, and th
   plus `credits`.
 - **DeepSeek**: only a balance endpoint, no subscription window, so the card shows just the balance number (with a bonus / top-up split) and draws no progress bar —
   a "percentage" of a balance has no meaning.
-- **OpenCode**: `console/api/go/status` returns the three subscription usage meters (`fiveHour` / `week` / `month` of `access.meters`,
-  micro-cents `usedMicroCents / limitMicroCents`), which the plugin converts into a remaining percentage + a `resetsAt` countdown.
-  Free models (Iceman Contributor Free etc.) are Unlimited in the Go table and don't consume subscription windows —
-  the display is always the account-level remaining quota. Accounts without a subscription window degrade to showing only the local login-state list.
+- **OpenCode**: `inference/go/v1/usage` returns used percentages for `usage.rolling` / `weekly` / `monthly`
+  with `percent` and `resetsAt`; the plugin converts them to remaining percentages and countdowns. It uses the same key as Go model calls;
+  the old `console/api/go/status` endpoint no longer accepts inference keys. Free models do not consume subscription windows.
+  A key without Go access gets HTTP 403 and an explicit subscription hint instead of being treated as a free account.
 - **Antigravity (agy)**: goes through the Cloud Code API the IDE and CLI share (`loadCodeAssist` for the tier and prompt
   credits, `fetchAvailableModels` for each model's `quotaInfo.remainingFraction` / `resetTime`) — the same source
   `antigravity-usage` uses. Models that share one "remaining + reset" pair form a single quota pool and are shown as one

@@ -17,6 +17,7 @@ import {
 	normalizeToolOnDemandList,
 } from "./tool-manager.js";
 import { normalizeToolPromptOverrides } from "./tool-prompt-overrides.js";
+import { normalizeToolBridgeByEngine } from "./tool-bridge-settings.js";
 import {
 	DEFAULT_CLIENT_SETTINGS,
 	type ClientSettings,
@@ -762,6 +763,13 @@ export class ClientStateStore {
 			devNoCache: stored?.devNoCache,
 			autoReload: stored?.autoReload,
 			internalMcpEnabled: stored?.internalMcpEnabled,
+			toolBridgeByEngine: normalizeToolBridgeByEngine(stored?.toolBridgeByEngine, {
+				enabled: stored?.internalMcpEnabled !== false,
+				disabledHostTools: legacyToDisabled(stored ?? {}),
+				disabledPluginTools: normalizeDisabledPluginTools(
+					stored?.disabledPluginTools ?? (stored ? [] : DEFAULT_CLIENT_SETTINGS.disabledPluginTools),
+				),
+			}),
 			toolsWrap: stored?.toolsWrap ?? (stored ? true : DEFAULT_CLIENT_SETTINGS.toolsWrap),
 			toolImagesEnabled: stored?.toolImagesEnabled ?? true,
 			keepRecentMessages: normalizeKeepRecentMessages(stored?.keepRecentMessages),
@@ -883,6 +891,11 @@ export class ClientStateStore {
 			devNoCache: settings.devNoCache ?? cur.devNoCache,
 			autoReload: settings.autoReload ?? cur.autoReload,
 			internalMcpEnabled: settings.internalMcpEnabled ?? cur.internalMcpEnabled,
+			toolBridgeByEngine: normalizeToolBridgeByEngine(settings.toolBridgeByEngine ?? cur.toolBridgeByEngine, {
+				enabled: cur.internalMcpEnabled !== false,
+				disabledHostTools: normalizeDisabledAgentTools(cur.disabledAgentTools),
+				disabledPluginTools: normalizeDisabledPluginTools(cur.disabledPluginTools),
+			}),
 			toolsWrap: settings.toolsWrap ?? cur.toolsWrap ?? true,
 			toolImagesEnabled: settings.toolImagesEnabled ?? cur.toolImagesEnabled ?? true,
 			keepRecentMessages: normalizeKeepRecentMessages(

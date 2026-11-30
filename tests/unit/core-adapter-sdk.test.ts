@@ -138,6 +138,27 @@ describe("openTurnSession：新建会话", () => {
 		expect(opened.session).toBe(session);
 	});
 
+	it("把转录里的会话名交给 app 层恢复标题", async () => {
+		const cwd = await makeTempDir();
+		const agentDir = await makeTempDir();
+		const namedSession = {
+			...makeSession("/sessions/new.jsonl"),
+			sessionManager: { getSessionName: () => "持久化标题" },
+			agent: { state: { messages: [{ role: "user", content: "首条问题" }] } },
+		};
+		const { mod } = await importOpener({
+			createAgentSessionFromServices: vi.fn(async () => ({
+				session: namedSession,
+				extensionsResult: {},
+				warning: undefined,
+			})),
+		});
+
+		const opened = await mod.openTurnSession({ cwd, agentDir });
+
+		expect(opened.title).toBe("持久化标题");
+	});
+
 	it("没有转录文件时不返回 sessionFile 字段（不编一个假路径出来）", async () => {
 		const cwd = await makeTempDir();
 		const agentDir = await makeTempDir();

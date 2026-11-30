@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import type { Request } from "express";
 import { incomingWebhookToken, isSelfAuthenticatedWebhook } from "../../server/device-center/hub-webhooks.js";
+import { isCanvasHookRequest } from "../../server/canvas/canvas-hooks.js";
 
 /**
  * 入站 webhook 自带 token：主 Web app 的全局认证必须按这一条放行。
@@ -62,6 +63,20 @@ describe("incoming webhook auth wiring (single source)", () => {
 		expect(gate).toContain("isSelfAuthenticatedWebhook(req)");
 		// 不允许用更宽的路径判断替代单源判定：那会把整个 /api/rooms 变成免登录。
 		expect(gate).not.toMatch(/startsWith\("\/api\/rooms"\)/);
+	});
+
+	it("Canvas hooks use a separate exact-path guard and never widen /api/canvas auth", () => {
+		expect(isCanvasHookRequest({ method: "POST", path: "/api/canvas/hooks/hook-1" })).toBe(true);
+		expect(isCanvasHookRequest({ method: "GET", path: "/api/canvas/hooks/hook-1" })).toBe(true);
+		expect(isCanvasHookRequest({ method: "POST", path: "/api/canvas/hooks/hook-1/extra" })).toBe(false);
+		expect(isCanvasHookRequest({ method: "GET", path: "/api/canvas/media/g/r/a.wav" })).toBe(false);
+		const source = readFileSync(join(root, "server", "index.ts"), "utf8");
+		const gate = source.slice(source.indexOf("const ok = auth.ok;"), source.indexOf("const isHtml ="));
+		expect(gate).not.toContain("isCanvasHookRequest");
+		expect(source.indexOf("registerCanvasHookRoutes(app")).toBeLessThan(
+			source.indexOf("const preview = livePreviewCapability(req)"),
+		);
+		expect(source).toContain('limit: "64kb"');
 	});
 
 	it("Hub validates with the same extractor instead of a second copy", () => {

@@ -5,7 +5,7 @@ import "./lib/hide-console-windows.mjs";
 import { spawn, spawnSync } from "node:child_process";
 // shell / PowerShell 引号单源在 server/shell-quote.ts（生成件 bin/lib/shell-quote.mjs）。
 import { shellQuotePowerShell as psQuote, shellQuotePosix as shQuote } from "./lib/shell-quote.mjs";
-import { defaultDataDir, legacyDataDir, resolveDefaultDataDir } from "./lib/data-dir.mjs";
+import { legacyDataDir, resolveDefaultDataDir } from "./lib/data-dir.mjs";
 import { createConnection } from "node:net";
 import { get as httpGet } from "node:http";
 import { createInterface } from "node:readline/promises";
@@ -81,20 +81,24 @@ function isZhLang() {
 
 const ZH = isZhLang();
 
-const HELP_ZH = `pi-web-ui v${pkg.version} — web chat for the pi coding agent
+const HELP_ZH = `keel v${pkg.version} — web chat for the pi coding agent
 
-用法（pwu / piwebui / pi-web-ui 等价）:
-  pwu [目录]                             在指定目录启动（如 pwu .）；不能与 --cwd 同用
-  pi-web-ui                               启动服务器（前台，Ctrl+C 停止，自动打开浏览器）
-  pi-web-ui --engine dsh --port 9000 --cwd /path      启动并指定引擎 / 端口 / 工作目录 / 数据目录
-  pi-web-ui --no-browser                  启动但不自动打开浏览器
-  pi-web-ui server install [选项]         安装系统服务（开机自启）并启动
-  pi-web-ui server shortcut [选项]        在桌面创建「一键启动」图标（启动服务并打开浏览器）
-  pi-web-ui server uninstall [选项]       卸载系统服务（同时移除桌面图标）
-  pi-web-ui server start|stop|restart|status [选项]
-  pi-web-ui server quiesce [选项]          进入排空模式：拒绝新的对话/消息/编辑，存量运行继续跑完
-  pi-web-ui server unquiesce [选项]        解除排空模式，恢复接收新工作
-  pi-web-ui --version / --help
+用法（keel 为主命令；pwu / piwebui / pi-web-ui 为兼容别名）:
+  keel [目录]                             在指定目录启动（如 keel .）；不能与 --cwd 同用
+  keel start [目录] [选项]                前台启动（等价于不带子命令的 keel）
+  keel                                   启动服务器（前台，Ctrl+C 停止，自动打开浏览器）
+  keel --engine dsh --port 9000 --cwd /path      启动并指定引擎 / 端口 / 工作目录 / 数据目录
+  keel --no-browser                  启动但不自动打开浏览器
+  keel stop|restart|status [选项]       停止 / 重启 / 查看已安装服务（server 的短命令）
+  keel upgrade [--dry-run] [--version <版本>]  升级全局安装；官方 registry 定版，镜像下载回退
+  keel update                            upgrade 的兼容别名
+  keel server install [选项]         安装系统服务（开机自启）并启动
+  keel server shortcut [选项]        在桌面创建「一键启动」图标（启动服务并打开浏览器）
+  keel server uninstall [选项]       卸载系统服务（同时移除桌面图标）
+  keel server start|stop|restart|status [选项]  旧脚本兼容写法
+  keel server quiesce [选项]          进入排空模式：拒绝新的对话/消息/编辑，存量运行继续跑完
+  keel server unquiesce [选项]        解除排空模式，恢复接收新工作
+  keel --version / --help
 
 server 选项:
   --port <n>        端口（默认 8787，或 $PI_WEB_PORT）
@@ -113,10 +117,10 @@ server 选项:
 快捷方式: Windows → 桌面 .lnk · macOS → 桌面 .command 启动器 · Linux → 桌面 .desktop 图标
 
 界面插件（安装到 <data-dir>/plugins/，服务运行中刷新浏览器即生效）:
-  pi-web-ui plugin create <id>         生成最小可跑的插件骨架
-  pi-web-ui install <源>            从 GitHub 安装界面插件
-  pi-web-ui uninstall <id>          卸载已安装的界面插件
-  pi-web-ui plugins                 列出已安装的界面插件
+  keel plugin create <id>         生成最小可跑的插件骨架
+  keel install <源>            从 GitHub 安装界面插件
+  keel uninstall <id>          卸载已安装的界面插件
+  keel plugins                 列出已安装的界面插件
 
   源写法: owner/repo · https://github.com/owner/repo · 本地目录路径
           URL 带 /tree/<分支>/<子目录> 可指定分支与仓库内子目录；任意写法
@@ -131,12 +135,12 @@ server 选项:
                 --replace 配合 --catalog：整体替换列表（默认按 id 合并）
 
 FRP 内网穿透（将本地 pi-web-ui 服务端口通过 FRP 穿透转发到远程公网服务器）:
-  pi-web-ui frp                           进入交互式向导自动配置并部署 FRP
-  pi-web-ui frp deploy [选项]              自动部署远程 frps 与本地 frpc
-  pi-web-ui frp start|stop|restart|status 启动 / 停止 / 重启 / 查看本地客户端状态
-  pi-web-ui frp run                       前台运行本地 frpc 并输出实时日志
-  pi-web-ui frp install|uninstall         安装或卸载本地开机自启系统服务
-  pi-web-ui frp script [选项]              输出远程服务器一键部署 bash 脚本
+  keel frp                           进入交互式向导自动配置并部署 FRP
+  keel frp deploy [选项]              自动部署远程 frps 与本地 frpc
+  keel frp start|stop|restart|status 启动 / 停止 / 重启 / 查看本地客户端状态
+  keel frp run                       前台运行本地 frpc 并输出实时日志
+  keel frp install|uninstall         安装或卸载本地开机自启系统服务
+  keel frp script [选项]              输出远程服务器一键部署 bash 脚本
   选项: --server <host> 远程服务器 IP · --remote-port <n> 外网访问端口
         --local-port <n> 本地端口 · --server-port <n> FRP 端口
         --token <str> 鉴权密钥 · --ssh-user/--ssh-port/--ssh-key/--ssh-pass
@@ -148,20 +152,24 @@ FRP 内网穿透（将本地 pi-web-ui 服务端口通过 FRP 穿透转发到远
   其他平台需手动加入服务配置。
 `;
 
-const HELP_EN = `pi-web-ui v${pkg.version} — web chat for the pi coding agent
+const HELP_EN = `keel v${pkg.version} — web chat for the pi coding agent
 
-Usage (pwu / piwebui / pi-web-ui are equivalent):
-  pwu [directory]                        Start in a directory (e.g. pwu .); cannot combine with --cwd
-  pi-web-ui                               Start server (foreground, Ctrl+C to stop, auto-opens browser)
-  pi-web-ui --engine dsh --port 9000 --cwd /path      Start with engine/port/cwd/data-dir overrides
-  pi-web-ui --no-browser                   Start without auto-opening browser
-  pi-web-ui server install [options]       Install system service (autostart on boot) and launch it
-  pi-web-ui server shortcut [options]      Create desktop "one-click start" icon
-  pi-web-ui server uninstall [options]     Uninstall system service (also removes desktop icon)
-  pi-web-ui server start|stop|restart|status [options]
-  pi-web-ui server quiesce [options]       Drain mode: reject new chats/messages/edits; let current runs finish
-  pi-web-ui server unquiesce [options]     Exit drain mode, resume accepting new work
-  pi-web-ui --version / --help
+Usage (keel is primary; pwu / piwebui / pi-web-ui are compatibility aliases):
+  keel [directory]                        Start in a directory (e.g. keel .); cannot combine with --cwd
+  keel start [directory] [options]       Start in the foreground (same as keel without a subcommand)
+  keel                               Start server (foreground, Ctrl+C to stop, auto-opens browser)
+  keel --engine dsh --port 9000 --cwd /path      Start with engine/port/cwd/data-dir overrides
+  keel --no-browser                   Start without auto-opening browser
+  keel stop|restart|status [options]   Manage the installed service (short form of server ...)
+  keel upgrade [--dry-run] [--version <version>]  Upgrade the global install; official version, mirror downloads
+  keel update                            Compatibility alias for upgrade
+  keel server install [options]       Install system service (autostart on boot) and launch it
+  keel server shortcut [options]      Create desktop "one-click start" icon
+  keel server uninstall [options]     Uninstall system service (also removes desktop icon)
+  keel server start|stop|restart|status [options]  Compatibility forms for existing scripts
+  keel server quiesce [options]       Drain mode: reject new chats/messages/edits; let current runs finish
+  keel server unquiesce [options]     Exit drain mode, resume accepting new work
+  keel --version / --help
 
 Server options:
   --port <n>        Port (default 8787, or $PI_WEB_PORT)
@@ -180,10 +188,10 @@ Platforms: macOS → launchd user agent · Linux → systemd · Windows → Logo
 Shortcuts: Windows → desktop .lnk · macOS → desktop .command · Linux → desktop .desktop
 
 UI plugins (installed into <data-dir>/plugins/; refresh browser to activate while running):
-  pi-web-ui plugin create <id>        Scaffold a minimal runnable plugin
-  pi-web-ui install <source>          Install a UI plugin from GitHub
-  pi-web-ui uninstall <id>            Uninstall a UI plugin
-  pi-web-ui plugins                   List installed UI plugins
+  keel plugin create <id>        Scaffold a minimal runnable plugin
+  keel install <source>          Install a UI plugin from GitHub
+  keel uninstall <id>            Uninstall a UI plugin
+  keel plugins                   List installed UI plugins
 
   Source formats: owner/repo · https://github.com/owner/repo · local directory path
                   URL with /tree/<branch>/<subdir> to specify branch and sub-directory;
@@ -200,12 +208,12 @@ UI plugins (installed into <data-dir>/plugins/; refresh browser to activate whil
                    --replace     With --catalog: replace the whole list (default merges by id)
 
 FRP Reverse Proxy (forward local pi-web-ui port to public server via FRP):
-  pi-web-ui frp                           Interactive wizard to setup and deploy FRP
-  pi-web-ui frp deploy [options]          Auto-deploy remote frps and local frpc
-  pi-web-ui frp start|stop|restart|status Manage local client service and view status
-  pi-web-ui frp run                       Run frpc in foreground with live logs
-  pi-web-ui frp install|uninstall         Install or uninstall local autostart service
-  pi-web-ui frp script [options]          Generate standalone bash script for remote server
+  keel frp                           Interactive wizard to setup and deploy FRP
+  keel frp deploy [options]          Auto-deploy remote frps and local frpc
+  keel frp start|stop|restart|status Manage local client service and view status
+  keel frp run                       Run frpc in foreground with live logs
+  keel frp install|uninstall         Install or uninstall local autostart service
+  keel frp script [options]          Generate standalone bash script for remote server
   options: --server <host> Remote IP · --remote-port <n> Public access port
            --local-port <n> Local port · --server-port <n> FRP bind port
            --token <str> Auth token · --ssh-user/--ssh-port/--ssh-key/--ssh-pass
@@ -228,13 +236,13 @@ function checkNodeVersion() {
 		(v[0] === NODE_MIN[0] && v[1] === NODE_MIN[1] && v[2] < NODE_MIN[2]);
 	if (tooOld) {
 		const zh =
-			`✖ pi-web-ui 需要 Node.js >= ${NODE_MIN.join(".")}（当前 ${process.versions.node}）。\n` +
+			`✖ keel 需要 Node.js >= ${NODE_MIN.join(".")}（当前 ${process.versions.node}）。\n` +
 			`  pi SDK 的代码使用了 import attributes（with）语法，旧版 Node 无法解析。\n` +
-			`  请升级 Node：https://nodejs.org（或 nvm-windows / fnm）后重装：npm i -g pi-web-ui`;
+			`  请升级 Node：https://nodejs.org（或 nvm-windows / fnm）后重装：npm i -g keel-agent`;
 		const en =
-			`✖ pi-web-ui requires Node.js >= ${NODE_MIN.join(".")} (current: ${process.versions.node}).\n` +
+			`✖ keel requires Node.js >= ${NODE_MIN.join(".")} (current: ${process.versions.node}).\n` +
 			`  The pi SDK uses import attributes (\`with\` syntax) which older Node versions can't parse.\n` +
-			`  Upgrade Node: https://nodejs.org then reinstall: npm i -g pi-web-ui`;
+			`  Upgrade Node: https://nodejs.org then reinstall: npm i -g keel-agent`;
 		console.error(isZhLang() ? zh : en);
 		process.exit(1);
 	}
@@ -372,6 +380,42 @@ function parseFlags(argv) {
 		}
 	}
 	return { opts, positionals };
+}
+
+function resolveStartOptions(argv) {
+	const { opts, positionals } = parseFlags(argv);
+	if (positionals.length > 1)
+		fail(
+			ZH
+				? `未知命令: ${positionals.join(" ")}（--help 查看用法）`
+				: `Unknown command: ${positionals.join(" ")} (--help for usage)`,
+		);
+	if (positionals.length === 1) {
+		if (opts.cwd !== undefined) {
+			fail(ZH ? "目录参数不能与 --cwd 同时使用" : "Cannot combine a directory argument with --cwd");
+		}
+		const cwd = resolve(positionals[0]);
+		let isDirectory = false;
+		try {
+			isDirectory = statSync(cwd).isDirectory();
+		} catch {}
+		if (!isDirectory) {
+			if (/^[A-Za-z][A-Za-z0-9_-]*$/.test(positionals[0])) {
+				fail(
+					ZH
+						? `未知命令: ${positionals[0]}（--help 查看用法）；如需启动同名目录，请使用 ./${positionals[0]} 或 --cwd ${positionals[0]}`
+						: `Unknown command: ${positionals[0]} (--help for usage); to start a same-named directory, use ./${positionals[0]} or --cwd ${positionals[0]}`,
+				);
+			}
+			fail(
+				ZH
+					? `目录不存在或不可访问: ${positionals[0]}`
+					: `Directory does not exist or is inaccessible: ${positionals[0]}`,
+			);
+		}
+		opts.cwd = cwd;
+	}
+	return opts;
 }
 
 function openBrowser(url) {
@@ -707,7 +751,7 @@ function buildWinShortcutPs1(env, cwd, taskName, url, logPath, pidPath) {
 		.join("\r\n");
 	const node = realNode();
 	return [
-		"# Generated by: pi-web-ui server shortcut (rerun to change)",
+		"# Generated by: keel server shortcut (rerun to change)",
 		"# Runs hidden from the desktop shortcut: if the server is already up it",
 		"# opens the browser; the autostart service (if installed) is started;",
 		"# otherwise the server runs in the foreground of this hidden window and",
@@ -828,8 +872,8 @@ function installWinShortcut(opts) {
 	);
 	console.log(
 		ZH
-			? `   停止 : pi-web-ui server stop（快捷方式启动的实例也会一并停止）`
-			: `   Stop      : pi-web-ui server stop (also stops instances launched by the shortcut)`,
+			? `   停止 : keel server stop（快捷方式启动的实例也会一并停止）`
+			: `   Stop      : keel server stop (also stops instances launched by the shortcut)`,
 	);
 	console.log(ZH ? `   端口 : ${port}` : `   Port      : ${port}`);
 	console.log(ZH ? `   目录 : ${cwd}` : `   Directory : ${cwd}`);
@@ -841,7 +885,7 @@ function buildMacShortcut(label, plist, url, env) {
 		.join("\n");
 	const node = realNode();
 	return `#!/bin/bash
-# pi-web-ui 启动器 — generated by: pi-web-ui server shortcut
+# pi-web-ui 启动器 — generated by: keel server shortcut
 # 双击运行：确保服务在运行，然后打开浏览器。
 #   · 已安装 launchd 服务（登录自启）→ kickstart，图标主要用于「启动 + 打开」
 #   · 未安装服务 → 在本终端前台运行（关闭窗口即停止）
@@ -915,7 +959,7 @@ function buildLinuxStartScript(unitName, url) {
 	const log = join(homedir(), ".local", "share", "pi-web-ui", "pi-web-ui.log");
 	const node = realNode();
 	return `#!/bin/bash
-# pi-web-ui 启动器 — generated by: pi-web-ui server shortcut
+# pi-web-ui 启动器 — generated by: keel server shortcut
 # 双击运行：确保服务在运行，然后打开浏览器。
 #   · systemd 单元已安装 → systemctl start（系统单元需要授权，失败则前台运行）
 #   · 未安装 → 在本进程前台运行（终端关闭即停止）
@@ -1026,7 +1070,7 @@ function buildWinStartPs1(env, cwd, logPath, pidPath) {
 		.map(([k, v]) => `$env:${k} = ${psQuote(v)}`)
 		.join("\r\n");
 	return [
-		"# Generated by: pi-web-ui server install (rerun to change)",
+		"# Generated by: keel server install (rerun to change)",
 		"# Runs the server with no console window (wscript+VBS launcher) and",
 		"# restarts it if it crashes (watchdog, like launchd/systemd).",
 		sets,
@@ -1072,6 +1116,23 @@ function winPidImageName(pid) {
 	return (line.match(/^"([^"]+)"/) ?? [])[1] ?? null;
 }
 
+function winPidCommandLine(pid) {
+	const script = `Get-CimInstance Win32_Process -Filter "ProcessId = ${pid}" | Select-Object -ExpandProperty CommandLine`;
+	const res = spawnSync(winPowershell(), ["-NoProfile", "-NonInteractive", "-Command", script], {
+		windowsHide: true,
+		encoding: "utf8",
+	});
+	return res.status === 0 ? String(res.stdout ?? "").trim() : "";
+}
+
+function isWinServiceProcess(pid, name) {
+	const image = winPidImageName(pid);
+	if (image === null || !WIN_SERVICE_IMAGE_RE.test(image)) return false;
+	const commandLine = winPidCommandLine(pid);
+	if (!commandLine) return false;
+	return commandLine.includes(SERVER_ENTRY) || (name !== undefined && commandLine.includes(winPs1Path(name)));
+}
+
 /**
  * 停掉正持有这份数据目录的内核（本地 sidecar、旧版安装、别的 CLI 拉的那份都算）。
  *
@@ -1097,7 +1158,7 @@ function stopKernelHoldingDataDir(dataDir) {
 		return;
 	}
 	const image = winPidImageName(pid);
-	if (image === null || !WIN_SERVICE_IMAGE_RE.test(image)) {
+	if (!isWinServiceProcess(pid)) {
 		console.warn(
 			ZH
 				? `⚠ 数据目录被 PID ${pid}（${image ?? "未知"}）占用，不是内核进程，跳过强杀`
@@ -1151,22 +1212,14 @@ function winListeningPidsOnPort(port) {
 	return [...pids];
 }
 
-function killWinServicePid(pid) {
+function killWinServicePid(pid, name) {
 	if (!pidAlive(pid)) return true;
 	const image = winPidImageName(pid);
-	if (image === null) {
+	if (!isWinServiceProcess(pid, name)) {
 		console.warn(
 			ZH
-				? `⚠ 无法核实 PID ${pid} 的进程映像名（tasklist 不可用或进程已消失），跳过强制结束以防误杀`
-				: `⚠ Cannot verify the image name of PID ${pid} (tasklist unavailable or process gone), skipping force-kill to avoid killing an unrelated process`,
-		);
-		return false;
-	}
-	if (!WIN_SERVICE_IMAGE_RE.test(image)) {
-		console.warn(
-			ZH
-				? `⚠ PID ${pid} 现在是 ${image}，不是本服务的进程（PID 可能已被复用），跳过强制结束`
-				: `⚠ PID ${pid} is now ${image}, not a pi-web-ui process (PID may have been reused), skipping force-kill`,
+				? `⚠ 无法核实 PID ${pid} 属于当前 keel 服务（映像: ${image ?? "未知"}），跳过强制结束以防误杀`
+				: `⚠ Cannot verify that PID ${pid} belongs to this keel service (image: ${image ?? "unknown"}); skipping force-kill`,
 		);
 		return false;
 	}
@@ -1182,9 +1235,10 @@ function killWinServicePid(pid) {
 }
 
 function stopWinInstance(name, port = Number(process.env.PI_WEB_PORT || 8787)) {
+	stopStrayWindowsWatchdogs(name);
 	const pid = winReadPid(name);
 	if (pid) {
-		const gone = killWinServicePid(pid);
+		const gone = killWinServicePid(pid, name);
 		if (gone) rmSync(winPidFilePath(name), { force: true });
 	}
 	for (const lpid of winListeningPidsOnPort(port)) {
@@ -1200,7 +1254,7 @@ function buildPlist(label, cwd, env) {
 		.join("\n");
 	return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- Generated by: pi-web-ui server install (do not edit by hand — rerun to change) -->
+<!-- Generated by: keel server install (do not edit by hand — rerun to change) -->
 <plist version="1.0">
 <dict>
   <key>Label</key>
@@ -1254,7 +1308,7 @@ function buildUnit(cwd, env) {
 	const capabilities = lowPort
 		? "CapabilityBoundingSet=CAP_NET_BIND_SERVICE\nAmbientCapabilities=CAP_NET_BIND_SERVICE\n"
 		: "";
-	return `# Generated by: pi-web-ui server install (do not edit by hand — rerun to change)
+	return `# Generated by: keel server install (do not edit by hand — rerun to change)
 [Unit]
 Description=pi-web-ui — web chat for the pi coding agent
 After=network.target
@@ -1304,9 +1358,14 @@ function readInstalledServiceEnv(opts) {
 }
 
 function resolvedServicePort(opts) {
-	if (opts.port !== undefined) return String(opts.port);
-	if (process.env.PI_WEB_PORT) return String(process.env.PI_WEB_PORT);
-	return readInstalledServiceEnv(opts).port ?? "8787";
+	const port =
+		opts.port !== undefined
+			? String(opts.port)
+			: process.env.PI_WEB_PORT || readInstalledServiceEnv(opts).port || "8787";
+	if (!/^\d{1,5}$/.test(port) || Number(port) < 1 || Number(port) > 65535) {
+		fail(ZH ? `无效端口: ${port}` : `Invalid port: ${port}`);
+	}
+	return port;
 }
 
 function serviceName(opts) {
@@ -1405,13 +1464,13 @@ function installLaunchd(opts) {
 	console.log(ZH ? `   日志 : /tmp/keel.log  /tmp/keel.err` : `   Log       : /tmp/keel.log  /tmp/keel.err`);
 	console.log(
 		ZH
-			? `   管理 : pi-web-ui server status|restart|stop|uninstall`
-			: `   Manage    : pi-web-ui server status|restart|stop|uninstall`,
+			? `   管理 : keel server status|restart|stop|uninstall`
+			: `   Manage    : keel server status|restart|stop|uninstall`,
 	);
 	console.log(
 		ZH
-			? `   提示 : pi-web-ui server shortcut 可在桌面创建「一键启动」图标`
-			: `   Tip       : pi-web-ui server shortcut creates a “one-click launch” icon on the desktop`,
+			? `   提示 : keel server shortcut 可在桌面创建「一键启动」图标`
+			: `   Tip       : keel server shortcut creates a “one-click launch” icon on the desktop`,
 	);
 }
 
@@ -1455,13 +1514,13 @@ function installSystemd(opts) {
 	console.log(ZH ? `   日志 : journalctl -u ${name}.service -f` : `   Log       : journalctl -u ${name}.service -f`);
 	console.log(
 		ZH
-			? `   管理 : pi-web-ui server status|restart|stop|uninstall`
-			: `   Manage    : pi-web-ui server status|restart|stop|uninstall`,
+			? `   管理 : keel server status|restart|stop|uninstall`
+			: `   Manage    : keel server status|restart|stop|uninstall`,
 	);
 	console.log(
 		ZH
-			? `   提示 : pi-web-ui server shortcut 可在桌面创建「一键启动」图标`
-			: `   Tip       : pi-web-ui server shortcut creates a “one-click launch” icon on the desktop`,
+			? `   提示 : keel server shortcut 可在桌面创建「一键启动」图标`
+			: `   Tip       : keel server shortcut creates a “one-click launch” icon on the desktop`,
 	);
 }
 
@@ -1559,13 +1618,13 @@ function installWindows(opts) {
 	);
 	console.log(
 		ZH
-			? `   管理 : pi-web-ui server status|restart|stop|uninstall`
-			: `   Manage    : pi-web-ui server status|restart|stop|uninstall`,
+			? `   管理 : keel server status|restart|stop|uninstall`
+			: `   Manage    : keel server status|restart|stop|uninstall`,
 	);
 	console.log(
 		ZH
-			? `   提示 : pi-web-ui server shortcut 可在桌面创建「一键启动」图标`
-			: `   Tip       : pi-web-ui server shortcut creates a “one-click launch” icon on the desktop`,
+			? `   提示 : keel server shortcut 可在桌面创建「一键启动」图标`
+			: `   Tip       : keel server shortcut creates a “one-click launch” icon on the desktop`,
 	);
 }
 
@@ -1762,9 +1821,9 @@ async function setQuiesce(opts, on) {
 		on
 			? ZH
 				? "⏸  已进入排空模式（quiesce）：拒绝新的对话/消息/编辑，存量运行继续跑完。\n" +
-					"    跑完后用 pi-web-ui server unquiesce 恢复。"
+					"    跑完后用 keel server unquiesce 恢复。"
 				: "⏸  Quiesce mode active: new conversations/messages/edits rejected; existing runs continue to completion.\n" +
-					"    Use pi-web-ui server unquiesce to resume when done."
+					"    Use keel server unquiesce to resume when done."
 			: ZH
 				? "▶  已解除排空模式（unquiesce）：恢复接收新的对话/消息/编辑。"
 				: "▶  Unquiesced: now accepting new conversations/messages/edits.",
@@ -1792,8 +1851,8 @@ function controlService(action, opts) {
 			} else {
 				console.log(
 					ZH
-						? `${label}: 未安装（运行 pi-web-ui server install 安装）`
-						: `${label}: not installed (run pi-web-ui server install)`,
+						? `${label}: 未安装（运行 keel server install 安装）`
+						: `${label}: not installed (run keel server install)`,
 				);
 				if (isDefaultServiceName(name) && legacyLaunchdExists()) {
 					console.log(
@@ -1820,8 +1879,8 @@ function controlService(action, opts) {
 				if (!existsSync(plist)) {
 					fail(
 						ZH
-							? `找不到 ${plist}，请先运行 pi-web-ui server install`
-							: `Cannot find ${plist}, please run pi-web-ui server install first`,
+							? `找不到 ${plist}，请先运行 keel server install`
+							: `Cannot find ${plist}, please run keel server install first`,
 					);
 				}
 				run("launchctl", ["bootstrap", `gui/${uid()}`, plist]);
@@ -1831,7 +1890,6 @@ function controlService(action, opts) {
 		}
 
 		if (action === "restart") {
-			const plist = launchAgentPlist(name);
 			if (isDefaultServiceName(name) && !loaded() && legacyLaunchdExists()) {
 				const migratedOpts = readLegacyLaunchdOpts(opts);
 				installLaunchd(migratedOpts);
@@ -1839,9 +1897,7 @@ function controlService(action, opts) {
 			}
 			if (isDefaultServiceName(name)) uninstallLegacyLaunchd();
 			if (!loaded())
-				fail(
-					ZH ? `${label} 未加载，请先 pi-web-ui server start` : `${label} not loaded, run pi-web-ui server start first`,
-				);
+				fail(ZH ? `${label} 未加载，请先 keel server start` : `${label} not loaded, run keel server start first`);
 			run("launchctl", ["kickstart", "-k", target]);
 			console.log(ZH ? `✅ 已重启 ${label}` : `✅ Restarted ${label}`);
 			return;
@@ -1896,9 +1952,7 @@ function controlService(action, opts) {
 			}
 			if (!installed) {
 				console.log(
-					ZH
-						? `${name}: 未安装（运行 pi-web-ui server install 安装）`
-						: `${name}: not installed (run pi-web-ui server install)`,
+					ZH ? `${name}: 未安装（运行 keel server install 安装）` : `${name}: not installed (run keel server install)`,
 				);
 				if (instAlive)
 					console.log(ZH ? `   快捷方式实例 : 运行中 (PID ${pid})` : `   Shortcut  : running (PID ${pid})`);
@@ -1915,8 +1969,8 @@ function controlService(action, opts) {
 			} else {
 				console.log(
 					ZH
-						? `   运行状态 : 未运行（pi-web-ui server start 启动）`
-						: `   Status    : not running (pi-web-ui server start to launch)`,
+						? `   运行状态 : 未运行（keel server start 启动）`
+						: `   Status    : not running (keel server start to launch)`,
 				);
 			}
 			return;
@@ -1934,9 +1988,7 @@ function controlService(action, opts) {
 			}
 			if (!installed)
 				fail(
-					ZH
-						? `${name} 不存在，请先运行 pi-web-ui server install`
-						: `${name} does not exist, run pi-web-ui server install first`,
+					ZH ? `${name} 不存在，请先运行 keel server install` : `${name} does not exist, run keel server install first`,
 				);
 			const pid = winReadPid(name);
 			if (pid && pidAlive(pid)) {
@@ -1964,9 +2016,7 @@ function controlService(action, opts) {
 			}
 			if (!installed)
 				fail(
-					ZH
-						? `${name} 不存在，请先运行 pi-web-ui server install`
-						: `${name} does not exist, run pi-web-ui server install first`,
+					ZH ? `${name} 不存在，请先运行 keel server install` : `${name} does not exist, run keel server install first`,
 				);
 			stopWinInstance(name);
 			launchWinService(winVbsPath(name));
@@ -2026,13 +2076,13 @@ const PLUGIN_ID_RE = /^[A-Za-z0-9_-]+$/;
 
 const PLUGIN_HELP = ZH
 	? `用法:
-  pi-web-ui plugin create <id> [选项]  生成最小可跑的插件骨架
-  pi-web-ui install <源> [选项]     安装 GitHub 上的界面插件
-  pi-web-ui install --catalog <目录> [选项]  同步插件市场目录并逐条安装
-  pi-web-ui plugin create <id> [选项]    生成插件骨架（minimal|ui-slot|agent-tool|renderer）
-  pi-web-ui plugin upgrade-sdk [id] [选项]  刷新已装插件的 SDK 拷贝（sdk/ + client/sdk/；版本或文件对不上才拷）
-  pi-web-ui uninstall <id> [选项]   卸载已安装的界面插件
-  pi-web-ui plugins [选项]          列出已安装的界面插件
+  keel plugin create <id> [选项]  生成最小可跑的插件骨架
+  keel install <源> [选项]     安装 GitHub 上的界面插件
+  keel install --catalog <目录> [选项]  同步插件市场目录并逐条安装
+  keel plugin create <id> [选项]    生成插件骨架（minimal|ui-slot|agent-tool|renderer）
+  keel plugin upgrade-sdk [id] [选项]  刷新已装插件的 SDK 拷贝（sdk/ + client/sdk/；版本或文件对不上才拷）
+  keel uninstall <id> [选项]   卸载已安装的界面插件
+  keel plugins [选项]          列出已安装的界面插件
 
 源写法（任选其一）:
   owner/repo                                        简写
@@ -2071,13 +2121,13 @@ plugins 选项:
   --rollback <id>   回滚到最近一份更新前备份（<dataDir>/plugin-backups/）
 `
 	: `Usage:
-  pi-web-ui plugin create <id> [options]  generate a minimal runnable plugin skeleton
-  pi-web-ui install <source> [options]     install a UI plugin from GitHub
-  pi-web-ui install --catalog <catalog> [options]  sync plugin catalog and install each entry
-  pi-web-ui plugin create <id> [options]    generate plugin skeleton (minimal|ui-slot|agent-tool|renderer)
-  pi-web-ui plugin upgrade-sdk [id] [options]  refresh SDK copy in installed plugins (sdk/ + client/sdk/; only when version or files mismatch)
-  pi-web-ui uninstall <id> [options]   uninstall an installed UI plugin
-  pi-web-ui plugins [options]          list installed UI plugins
+  keel plugin create <id> [options]  generate a minimal runnable plugin skeleton
+  keel install <source> [options]     install a UI plugin from GitHub
+  keel install --catalog <catalog> [options]  sync plugin catalog and install each entry
+  keel plugin create <id> [options]    generate plugin skeleton (minimal|ui-slot|agent-tool|renderer)
+  keel plugin upgrade-sdk [id] [options]  refresh SDK copy in installed plugins (sdk/ + client/sdk/; only when version or files mismatch)
+  keel uninstall <id> [options]   uninstall an installed UI plugin
+  keel plugins [options]          list installed UI plugins
 
 Source formats (choose one):
   owner/repo                                        shorthand
@@ -3090,13 +3140,13 @@ function copyClientSdkInto(dir, sources) {
 function scaffoldDescription(template) {
 	switch (template) {
 		case "ui-slot":
-			return "输入框动作按钮示例（pi-web-ui plugin create --template ui-slot 生成的骨架）";
+			return "输入框动作按钮示例（keel plugin create --template ui-slot 生成的骨架）";
 		case "agent-tool":
-			return "AI 工具扩展示例（pi-web-ui plugin create --template agent-tool 生成的骨架）";
+			return "AI 工具扩展示例（keel plugin create --template agent-tool 生成的骨架）";
 		case "renderer":
-			return "围栏代码渲染器示例（pi-web-ui plugin create --template renderer 生成的骨架）";
+			return "围栏代码渲染器示例（keel plugin create --template renderer 生成的骨架）";
 		default:
-			return "最小可跑插件骨架（pi-web-ui plugin create 生成）";
+			return "最小可跑插件骨架（keel plugin create 生成）";
 	}
 }
 
@@ -3246,7 +3296,7 @@ function buildPluginScaffold(id, template, useSdk, withTest = false) {
 		);
 		clientJs =
 			`/**\n` +
-			` * ${id} —— fenced-code 渲染器（pi-web-ui plugin create 生成）。\n` +
+			` * ${id} —— fenced-code 渲染器（keel plugin create 生成）。\n` +
 			` * manifest 须写 "view": false + "renderers": ["${lang}"]；命中 ${lang} 围栏才懒加载。\n` +
 			` */\n` +
 			`export default {\n` +
@@ -3263,7 +3313,7 @@ function buildPluginScaffold(id, template, useSdk, withTest = false) {
 
 	const header = (file) =>
 		`/**\n` +
-		` * ${id} —— ${file}（pi-web-ui plugin create --template ${template} 生成）。\n` +
+		` * ${id} —— ${file}（keel plugin create --template ${template} 生成）。\n` +
 		` * 约定：服务端 ESM 默认导出 { activate(host) → cleanup? }；\n` +
 		` * 客户端 ESM 默认导出 { mount(container, ctx) → cleanup? }。\n` +
 		` */\n`;
@@ -3310,7 +3360,7 @@ function buildPluginScaffold(id, template, useSdk, withTest = false) {
 		"index.mjs": header("服务端入口") + (useSdk ? sdkServer : "") + indexJs.slice(indexJs.indexOf("export")),
 		"client/entry.mjs":
 			template === "renderer"
-				? `/**\n * ${id} —— 客户端渲染器（pi-web-ui plugin create --template renderer 生成）。\n */\n` +
+				? `/**\n * ${id} —— 客户端渲染器（keel plugin create --template renderer 生成）。\n */\n` +
 					clientJs.slice(clientJs.indexOf("export"))
 				: header("客户端视图") + (useSdk ? sdkClient : "") + clientJs.slice(clientJs.indexOf("export")),
 		"README.md": readme,
@@ -3318,7 +3368,7 @@ function buildPluginScaffold(id, template, useSdk, withTest = false) {
 	if (withTest && useSdk) {
 		out["index.test.mjs"] =
 			`/**\n` +
-			` * ${id} —— 最小单测（pi-web-ui plugin create --with-test 生成）。\n` +
+			` * ${id} —— 最小单测（keel plugin create --with-test 生成）。\n` +
 			` * 跑法（插件目录下）：node --test index.test.mjs（零依赖，node 内置 runner + assert）。\n` +
 			` */\n` +
 			`import { describe, it } from "node:test";\n` +
@@ -3478,8 +3528,8 @@ async function pluginUpgradeSdkCmd(argv) {
 	if (only && !existsSync(join(parentDir, only)))
 		fail(
 			ZH
-				? `未安装插件 "${only}"（pi-web-ui plugins 查看已装列表）`
-				: `Plugin not installed: "${only}" (pi-web-ui plugins to see installed list)`,
+				? `未安装插件 "${only}"（keel plugins 查看已装列表）`
+				: `Plugin not installed: "${only}" (keel plugins to see installed list)`,
 		);
 	let entries;
 	try {
@@ -3718,8 +3768,8 @@ async function pluginInstallCmd(argv) {
 		if (positionals.length !== 0)
 			fail(
 				ZH
-					? `用法: pi-web-ui install --catalog <目录> [--data-dir <dir>] [--force] [--build|--no-build] [--replace]\n${PLUGIN_HELP}`
-					: `Usage: pi-web-ui install --catalog <dir> [--data-dir <dir>] [--force] [--build|--no-build] [--replace]\n${PLUGIN_HELP}`,
+					? `用法: keel install --catalog <目录> [--data-dir <dir>] [--force] [--build|--no-build] [--replace]\n${PLUGIN_HELP}`
+					: `Usage: keel install --catalog <dir> [--data-dir <dir>] [--force] [--build|--no-build] [--replace]\n${PLUGIN_HELP}`,
 			);
 		if (opts.name)
 			fail(
@@ -3733,8 +3783,8 @@ async function pluginInstallCmd(argv) {
 	if (positionals.length !== 1)
 		fail(
 			ZH
-				? `用法: pi-web-ui install <源> [--name <id>] [--data-dir <dir>] [--force] [--build|--no-build]\n${PLUGIN_HELP}`
-				: `Usage: pi-web-ui install <source> [--name <id>] [--data-dir <dir>] [--force] [--build|--no-build]\n${PLUGIN_HELP}`,
+				? `用法: keel install <源> [--name <id>] [--data-dir <dir>] [--force] [--build|--no-build]\n${PLUGIN_HELP}`
+				: `Usage: keel install <source> [--name <id>] [--data-dir <dir>] [--force] [--build|--no-build]\n${PLUGIN_HELP}`,
 		);
 	try {
 		const { id, target, manifest } = await installOnePlugin({
@@ -3755,8 +3805,8 @@ async function pluginInstallCmd(argv) {
 		console.log(ZH ? `  位置: ${target}` : `  Location: ${target}`);
 		console.log(
 			ZH
-				? `  生效: 服务运行中刷新浏览器即可加载；未运行则下次启动生效。卸载: pi-web-ui uninstall ${id}`
-				: `  Effect: reload the browser to load while the service is running; if not running, takes effect on next start. Uninstall: pi-web-ui uninstall ${id}`,
+				? `  生效: 服务运行中刷新浏览器即可加载；未运行则下次启动生效。卸载: keel uninstall ${id}`
+				: `  Effect: reload the browser to load while the service is running; if not running, takes effect on next start. Uninstall: keel uninstall ${id}`,
 		);
 	} catch (err) {
 		fail(`${err?.message ?? err}`);
@@ -3776,8 +3826,8 @@ async function pluginUninstallCmd(argv) {
 	if (!existsSync(target))
 		fail(
 			ZH
-				? `未安装插件 "${id}"（pi-web-ui plugins 查看已装列表）`
-				: `Plugin not installed: "${id}" (pi-web-ui plugins to see installed list)`,
+				? `未安装插件 "${id}"（keel plugins 查看已装列表）`
+				: `Plugin not installed: "${id}" (keel plugins to see installed list)`,
 		);
 	const { removePlugin } = await import("../dist/server/plugin-removal.js");
 	let deferred;
@@ -3814,8 +3864,8 @@ function pluginListCmd(argv) {
 		if (!existsSync(target))
 			fail(
 				ZH
-					? `未安装插件 "${id}"（pi-web-ui plugins 查看已装列表）`
-					: `Plugin not installed: "${id}" (pi-web-ui plugins to see installed list)`,
+					? `未安装插件 "${id}"（keel plugins 查看已装列表）`
+					: `Plugin not installed: "${id}" (keel plugins to see installed list)`,
 			);
 		const ts = restorePluginBackup(dataDir, id);
 		if (!ts)
@@ -3854,8 +3904,8 @@ function pluginListCmd(argv) {
 	if (rows.length === 0) {
 		console.log(
 			ZH
-				? `尚未安装任何界面插件（目录: ${pluginsDir}）\n安装示例: pi-web-ui install owner/repo`
-				: `No UI plugins installed yet (directory: ${pluginsDir})\nInstall example: pi-web-ui install owner/repo`,
+				? `尚未安装任何界面插件（目录: ${pluginsDir}）\n安装示例: keel install owner/repo`
+				: `No UI plugins installed yet (directory: ${pluginsDir})\nInstall example: keel install owner/repo`,
 		);
 		return;
 	}
@@ -3903,8 +3953,8 @@ async function checkUpdatesCmd(dataDir) {
 			);
 			console.log(
 				ZH
-					? `     更新: pi-web-ui install ${r.source} --name ${r.id} --force`
-					: `     Update: pi-web-ui install ${r.source} --name ${r.id} --force`,
+					? `     更新: keel install ${r.source} --name ${r.id} --force`
+					: `     Update: keel install ${r.source} --name ${r.id} --force`,
 			);
 			any = true;
 		} else if (r.latestVersion || r.remoteSha) {
@@ -3942,6 +3992,7 @@ async function serverCmd(argv) {
 		return;
 	}
 	const action = positionals[0];
+	if (["start", "stop", "restart", "status"].includes(action)) resolvedServicePort(opts);
 	if (["install", "start", "restart"].includes(action) && !opts.print)
 		await (await import("./desktop-bootstrap.mjs")).ensureDesktopService();
 	if (positionals.length > 1)
@@ -4024,6 +4075,28 @@ async function serverCmd(argv) {
 	}
 }
 
+async function upgradeCmd(argv) {
+	const { parseUpgradeArgs, runCliUpgrade } = await import("./lib/cli-upgrade.mjs");
+	const options = parseUpgradeArgs(argv);
+	if (options.help) {
+		console.log(
+			ZH
+				? "用法: keel upgrade [--dry-run] [--version <版本>]\n" +
+						"  官方 npm registry 解析版本；下载按已配置 registry 与镜像依次回退。\n" +
+						"  当前目录必须含 package.json；update 是 upgrade 的兼容别名。"
+				: "Usage: keel upgrade [--dry-run] [--version <version>]\n" +
+						"  Resolves versions from the official npm registry; downloads fall back through configured registry and mirrors.\n" +
+						"  The current directory must contain package.json; update is a compatibility alias.",
+		);
+		return;
+	}
+	await runCliUpgrade({
+		currentVersion: pkg.version,
+		dryRun: options.dryRun,
+		requestedVersion: options.version,
+	});
+}
+
 async function main() {
 	checkNodeVersion();
 	const argv = process.argv.slice(2);
@@ -4033,7 +4106,7 @@ async function main() {
 	}
 	const first = argv[0];
 	if (first === "--version" || first === "-v") {
-		console.log(pkg.version);
+		console.log(`keel ${pkg.version}`);
 		return;
 	}
 	if (first === "--help" || first === "-h") {
@@ -4047,6 +4120,23 @@ async function main() {
 	}
 	if (first === "server") {
 		await serverCmd(argv.slice(1));
+		return;
+	}
+	if (first === "start") {
+		const opts = resolveStartOptions(argv.slice(1));
+		if (opts.help) {
+			console.log(HELP);
+			return;
+		}
+		await startForeground(opts);
+		return;
+	}
+	if (["stop", "restart", "status"].includes(first)) {
+		await serverCmd([first, ...argv.slice(1)]);
+		return;
+	}
+	if (first === "upgrade" || first === "update") {
+		await upgradeCmd(argv.slice(1));
 		return;
 	}
 	if (first === "frp") {
@@ -4073,34 +4163,10 @@ async function main() {
 		pluginListCmd(argv.slice(1));
 		return;
 	}
-	const { opts, positionals } = parseFlags(argv);
+	const opts = resolveStartOptions(argv);
 	if (opts.help) {
 		console.log(HELP);
 		return;
-	}
-	if (positionals.length > 1)
-		fail(
-			ZH
-				? `未知命令: ${positionals.join(" ")}（--help 查看用法）`
-				: `Unknown command: ${positionals.join(" ")} (--help for usage)`,
-		);
-	if (positionals.length === 1) {
-		if (opts.cwd !== undefined) {
-			fail(ZH ? "目录参数不能与 --cwd 同时使用" : "Cannot combine a directory argument with --cwd");
-		}
-		const cwd = resolve(positionals[0]);
-		let isDirectory = false;
-		try {
-			isDirectory = statSync(cwd).isDirectory();
-		} catch {}
-		if (!isDirectory) {
-			fail(
-				ZH
-					? `目录不存在或不可访问: ${positionals[0]}`
-					: `Directory does not exist or is inaccessible: ${positionals[0]}`,
-			);
-		}
-		opts.cwd = cwd;
 	}
 	await startForeground(opts);
 }

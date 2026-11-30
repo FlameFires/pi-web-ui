@@ -2,7 +2,7 @@ import type { ConversationId } from "../contracts/ids.js";
 import type { TransportPort } from "../contracts/ports.js";
 import type { SnapshotConversationView } from "../contracts/snapshot-view.js";
 import type { Conversation, ConversationRegistry } from "../kernel/conversation/index.js";
-import { dismissConversation, renameConversation } from "../domains/sessions/index.js";
+import { dismissConversation, renameConversation, renameSession } from "../domains/sessions/index.js";
 import { resolveProjectScripts } from "../project-scripts.js";
 
 export interface ConversationDispatchOptions {
@@ -12,6 +12,13 @@ export interface ConversationDispatchOptions {
 	cwd(): string;
 	/** 对话可见面（取消息用）。 */
 	viewOf?(conversation: Conversation): SnapshotConversationView | undefined;
+	/** 把归一后的标题写进对话转录；已有转录时必须注入。返回 SDK 最终落盘的标题。 */
+	persistSessionTitle?(
+		sessionFile: string,
+		title: string,
+	): Promise<{ title: string } | void> | { title: string } | void;
+	/** 标题落盘后重扫所属项目的历史列表。 */
+	refreshSessionsFor?(cwd: string): Promise<void> | void;
 	/** 出快照（切对话 / 计数变化后）。 */
 	requestSnapshot(): void;
 	/** `conversations` 帧（老 `emitConversations`）：换活动对话、移出一行之后要推。 */
@@ -144,15 +151,41 @@ export function createConversationDispatchHandlers(options: ConversationDispatch
 		},
 
 		async renameConversation(id: string, name: string): Promise<void> {
+			const conversation = options.registry.get(id);
+			if (!conversation) return;
+			const sessionFile = conversation.meta.sessionFile;
+			const normalized = renameSession({ sessionFile: sessionFile ?? "", title: name });
+			let title = normalized.title;
+			if (sessionFile && options.persistSessionTitle) {
+				try {
+					const persisted = await options.persistSessionTitle(sessionFile, title);
+					if (persisted?.title) title = persisted.title;
+				} catch (error) {
+					const reason = error instanceof Error ? error.message : String(error);
+					notice("error", `重命名未保存：${reason}`, `Could not save the new conversation name: ${reason}`);
+					return;
+				}
+			}
 			const res = renameConversation({
 				registry: options.registry,
 				conversationId: id,
-				title: name,
+				title,
 				now: options.now(),
 			});
-			if (res.renamed) {
-				options.pushConversations?.();
-				options.requestSnapshot();
+			if (!res.renamed) return;
+			options.pushConversations?.();
+			options.requestSnapshot();
+			if (sessionFile && options.refreshSessionsFor) {
+				try {
+					await options.refreshSessionsFor(conversation.meta.cwd);
+				} catch (error) {
+					const reason = error instanceof Error ? error.message : String(error);
+					notice(
+						"warning",
+						`标题已保存，但历史列表刷新失败：${reason}`,
+						`The new name was saved, but refreshing the session list failed: ${reason}`,
+					);
+				}
 			}
 		},
 

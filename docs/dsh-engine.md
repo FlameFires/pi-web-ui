@@ -123,7 +123,7 @@
 **用户提问桥**（= pi 引擎 WebUIContext 等价物）：
 
 - DSH 机制：`dsh-user-questions`（ctx.userQuestions.ask() 阻塞等答案，registerProvider 注册 UI 侧）+ `dsh-tool-ask-user`（ask_user_question 工具，**base bundle 未挂，需 override.patch.yml 手动 insert**）。
-- 桥实现（goal-rpc.mjs）：apply 里 `ctx.userQuestions.registerProvider({ ask })` → 发 `question.pending` 通知（带 `sessionId`）→ 等 `question/answer` RPC（带 answers/cancelled）→ 恢复工具结果。每个 runtime 桶独立；服务端按 sessionId 路由回源 runtime，并在多个桶同时提问时串行展示。取消 → reject → 工具报错 → 模型继续。
+- 桥实现（goal-rpc.mjs）：`agentSetup` 在 agent scope 的 `user-questions/request` waterfall 里接管提问 → 发 `question.pending` 通知（带 `sessionId`）→ 等 `question/answer` RPC（带 answers/cancelled/cancelReason）→ 恢复工具结果。每个 runtime 桶独立；服务端按 sessionId 路由回源 runtime，并在多个桶同时提问时串行展示。取消 → reject → 工具报错 → 模型继续。回答、取消、超时与 abort 都发 `question.resolved`，宿主据此发 `question_retracted`、清理 pending 并推进队列；`question/config` 热更新统一超时设置。
 - 协议：客户端 `question_answer`；服务端 `question_pending`（questions 含 options{label,description,preview?}/multiSelect）。
 - 前端：QuestionDialog.tsx（每题单选/多选 + 自由文本补充 + 提交/取消，复用 .dialog-inline 样式）。`question/detail/description/preview` 走 `Markdown(rawHtml)` 富渲染（模型可自选 markdown 或 HTML）；选中带 `preview` 的选项时展示「选项预览」框，对齐 rpiv-ask-user-question。`preview` 为可选新增，DSH 模型未发时前端回退纯文本。
 - 实测：模型 ask_user_question → 浏览器收到"喜欢什么颜色 红/蓝/绿" → 答"蓝+偏深蓝" → 模型回应"你选择的是蓝（偏深蓝）"。
@@ -154,6 +154,8 @@
 
 **v1 简化**：模型只见 name/description/parameters；promptSnippet/promptGuidelines/label 不上模型；onUpdate 流式部分结果不转发；无 tools_delta（DSH 不流式工具输出）；`tools/invoke` 仅调试。
 
+**设置页工具清单**：所有非 pi 引擎共用 `settings_state.toolBridge` 与统一工具桥接页。清单只包含 keel 宿主工具、插件工具和只读的引擎原生核心候选；配置写入 `toolBridgeByEngine`，按引擎独立保存。外部 MCP 服务器不在此页管理，DSH 仍通过既有 `tools/sync` 注入它们，且关闭宿主工具桥不会关闭外部 MCP。
+
 **实测（真 key E2E）**：最小插件注册 `test_echo` → 模型收到指令调用它（参数 message=marker）→ 插件在服务端返回 `ECHO:<marker>` → `tools/call-result` 回传 → 工具结果与模型回复都出现在对话里。零 key probe（`dev/dsh-probes/probe-tools.mjs`）验证注册/列表/schema 转换/`tools/invoke` 往返，`tests/dsh-tools-test.mjs` 真 key 门控。
 
 ### 2.9 ⭐ MCP 工具桥（#16，真 key E2E 实证）
@@ -162,7 +164,7 @@
 
 链路：`<dataDir>/mcp.json`（`{servers:{<名>:{command,args,cwd,env}}}`）→ `McpBridge.load()` 启动 stdio MCP 服务器（NDJSON JSON-RPC）→ 握手 `initialize`/`notifications/initialized` → `tools/list` 发现工具 → `adaptMcpTool` 适配（sanitize 工具名 + inputSchema 作 parameters + execute→`McpClient.call`）→ `pluginToolsProvider()` 返回 → `syncPluginTools` 注册进 DSH → 模型调用 → `handleToolCallRequest` 跑 `execute` → `McpClient.call` 转发 MCP 服务器 → 结果 `tools/call-result` 回传模型。
 
-**取舍**：DSH 运行时树自带 MCP client（cordis 插件），但那需要另配 mcp 定义与生命周期管理；pi 的 McpBridge 已是成熟、带日志/超时/多服务器容错的实现，且已随 `pluginToolsProvider` 自动接入。**MCP 工具与插件工具在 DSH 侧完全同形（都是桥接工具），无特判**。
+**取舍**：DSH 运行时树自带 MCP client（cordis 插件），但那需要另配 mcp 定义与生命周期管理；pi 的 McpBridge 已是成熟、带日志/超时/多服务器容错的实现。DSH 将外部 MCP 工具与宿主/插件桥接工具分开选择：前者由 MCP 服务页与服务器启停状态控制，后者由统一工具桥接页控制。
 
 **实证**：`tests/dsh-mcp-test.mjs`（真 key 门控）——fake stdio MCP 服务器暴露 `mcp_echo` → 模型调用 → `MCP_ECHO:marker` 回传模型与对话（2/2 PASS）。
 
@@ -203,7 +205,7 @@
 - **wrapper**（goal-rpc.mjs）：createSession 覆写（meta.agentPreset 进 header + setup 里 mount/问卷 waterfall/技能过滤钩子/失败转 host 直连）+ 同 id 转 agents.resume + projection-prior（日志记录 > 创建参数 > 默认）；preset/list|assign|select + DEBUG 的 preset/tools、debug/assemble；minimal 下桥接工具与问卷调用期拒绝（双语错）；提问桥 P0 修法（registerProvider 已被上游删除，改 agent scope waterfall）。
 - **Node 侧**：conv.agentPreset/presetLocked/assignedGen（runtimeGen 世代重登）+ 默认预设持久化（client-state）+ 回放定预设（selected 事件/header，sessionLogPreset）+ fork 继承；协议 UiAgentPreset/dsh_presets/select/default/new_chat{preset}/快照 agentPreset/会话摘要字段（纯加法，PROTOCOL_VERSION 不升）。
 - **前端**：DshPresetBar（当前徽标 + 空白切换下拉 + 以此预设开新对话）+ 左栏 preset-badge + 设置预设页（默认下拉 + 名录卡片）；legacy（名录空）时整套隐藏。
-- **已知限制**：自建预设写裸包名无法挂载（baseUrl 所限，名录报 broken）；host 桥接工具（插件/问卷）在 minimal 的工具目录里可见但调用被拒；问卷 waterfall 与技能过滤钩子的真 turn 递送尚未实证（无可用模型 key：deepseek 直连 key 无余额、opencode-go 网关要 x-opencode-session 头）；minimal 在当前运行时树是单持久 shell（用户 dsh-web 文案的双工具是新版，两边以运行时树为准）。
+- **已知限制**：自建预设写裸包名无法挂载（baseUrl 所限，名录报 broken）；host 桥接工具（插件/问卷）在 minimal 的工具目录里可见但调用被拒；问卷 waterfall 与技能过滤钩子的真 turn 递送尚未实证（无可用模型 key：deepseek 直连 key 无余额、opencode-go 网关要 x-opencode-session 头）；minimal 在当前运行时树是单持久 shell（用户 dsh-web 文案的双工具是新版，两边以运行时树为准）。待答问卷只在当前服务进程内恢复，不持久化到 DSH 会话日志。
 - **验证**：tests/dsh-smoke-test.mjs 新增 2.5 节（名录四预设无 broken + 快照/new_chat/切换/默认/非法拒绝）；tests/unit/dsh-sessions.test.ts；零 token 实 boot 验证（工具目录 standard27/minimal2/ptc27+run_code/cordis34、assemble section、NO_PROVIDER 通路）。
 
 ### 2.13 ⭐ 权限预设三档（官方 /permission 弹窗复刻，2026-09-15）

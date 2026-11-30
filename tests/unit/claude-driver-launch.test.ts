@@ -40,6 +40,7 @@ function setup(executablePath?: string) {
 		onTurnComplete: vi.fn(),
 		onError: vi.fn(),
 		onApprovalRequest: vi.fn(),
+		onAskUserQuestions: vi.fn(),
 		// Explicit opt-in: a bare sink must not be treated as having an approval channel.
 		supportsApproval: true,
 	};
@@ -254,6 +255,99 @@ describe("Claude Code native input", () => {
 });
 
 describe("Claude Code permission bridge", () => {
+	it("routes native AskUserQuestion to the questionnaire sink and returns updatedInput answers", async () => {
+		const { child, sink, driver } = setup();
+		sink.onAskUserQuestions.mockResolvedValue([{ id: "claude-q0", selected: ["B"], custom: "keep it small" }]);
+		let written = "";
+		child.stdin.on("data", (chunk) => {
+			written += chunk.toString();
+		});
+		const done = driver.sendPrompt("hi", undefined, sink);
+		written = "";
+		const input = {
+			questions: [
+				{
+					question: "Which approach?",
+					header: "Approach",
+					options: [
+						{ label: "A", description: "Simple" },
+						{ label: "B", description: "Extensible" },
+					],
+				},
+			],
+		};
+		child.stdout.write(
+			`${JSON.stringify({
+				type: "control_request",
+				request_id: "req-q",
+				request: { subtype: "can_use_tool", tool_name: "AskUserQuestion", input },
+			})}\n`,
+		);
+		await vi.waitFor(() => expect(sink.onAskUserQuestions).toHaveBeenCalledOnce());
+		expect(sink.onApprovalRequest).not.toHaveBeenCalled();
+		expect(sink.onAskUserQuestions.mock.calls[0][0]).toEqual([
+			{
+				id: "claude-q0",
+				question: "Which approach?",
+				header: "Approach",
+				options: [
+					{ label: "A", description: "Simple" },
+					{ label: "B", description: "Extensible" },
+				],
+			},
+		]);
+		await vi.waitFor(() => expect(written.trim()).not.toBe(""));
+		expect(JSON.parse(written.trim())).toEqual({
+			type: "control_response",
+			response: {
+				subtype: "success",
+				request_id: "req-q",
+				response: {
+					behavior: "allow",
+					updatedInput: {
+						...input,
+						answers: { "Which approach?": "B" },
+						annotations: { "Which approach?": { notes: "keep it small" } },
+					},
+				},
+			},
+		});
+		child.emit("close", 0);
+		await done;
+	});
+
+	it("withdraws a native question on control_cancel_request without writing a late answer", async () => {
+		const { child, sink, driver } = setup();
+		let finish!: (value: unknown) => void;
+		sink.onAskUserQuestions.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+		let written = "";
+		child.stdin.on("data", (chunk) => {
+			written += chunk.toString();
+		});
+		const done = driver.sendPrompt("hi", undefined, sink);
+		written = "";
+		child.stdout.write(
+			`${JSON.stringify({
+				type: "control_request",
+				request_id: "req-q",
+				request: {
+					subtype: "can_use_tool",
+					tool_name: "AskUserQuestion",
+					input: { questions: [{ question: "Continue?", options: [{ label: "Yes" }, { label: "No" }] }] },
+				},
+			})}\n`,
+		);
+		await vi.waitFor(() => expect(sink.onAskUserQuestions).toHaveBeenCalledOnce());
+		const signal = sink.onAskUserQuestions.mock.calls[0][1] as AbortSignal;
+		child.stdout.write(`${JSON.stringify({ type: "control_cancel_request", request_id: "req-q" })}\n`);
+		expect(signal.aborted).toBe(true);
+		finish([{ id: "claude-q0", selected: ["Yes"] }]);
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		expect(written).toBe("");
+		child.emit("close", 0);
+		await done;
+	});
+
 	it("forwards can_use_tool to the sink and writes control_response back", async () => {
 		const { child, sink, driver } = setup();
 		let written = "";

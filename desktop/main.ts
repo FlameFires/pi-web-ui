@@ -1380,6 +1380,9 @@ async function createWindow(): Promise<void> {
 	});
 	mainWin.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
 	mainWin.webContents.on("will-navigate", (event) => event.preventDefault());
+	mainWin.webContents.on("before-input-event", (event, input) => {
+		if (browserHost?.forwardAgentShortcut(input)) event.preventDefault();
+	});
 	await mainWin.loadFile(join(assetsDir, "shell.html"));
 	const savedAgent = browserHost.browser.getSettings().agentUrl;
 	if (savedAgent)

@@ -42,14 +42,7 @@ import {
 	formatUnavailableCanvasReference,
 } from "../universal/universal-attachments.js";
 import type { EngineService, ProjectRunnerInfo, SessionOwnerInfo } from "../engine-service.js";
-import {
-	makeBrowserPageTool,
-	normalizePageCallTimeoutMs,
-	type PageCallRequest,
-	type PageCallResult,
-} from "../browser-page-tool.js";
-import { makeBrowserScriptTool } from "../browser-script-tool.js";
-import { makeBrowserDesignTool } from "../browser-design-tool.js";
+import { normalizePageCallTimeoutMs, type PageCallRequest, type PageCallResult } from "../browser-page-tool.js";
 import type { McpBridge } from "../mcp-bridge.js";
 import {
 	deleteMcpServer as deleteMcpServerFile,
@@ -63,13 +56,6 @@ import { bilingual, pick, resolveServerLang, type ServerLang } from "../i18n.js"
 import { ModelAdminService } from "../model-admin.js";
 import { normalizeToolInfo, unsupportedToolInfo } from "../tool-info.js";
 import { TerminalManager, loadCommands, saveCommandsFile } from "../terminals.js";
-import { makePresentFilesTool } from "../present-files-tool.js";
-import { makeLspTool } from "../lsp-tool.js";
-import { makePatchTool } from "../patch-tool.js";
-import { makeAgentBotTool } from "../device-center/bot-creation-tool.js";
-import { makeBgTaskTool } from "../../packages/keel/src/adapters/tools/bg-task.js";
-import { effectiveDisabledAgentTools, normalizeDisabledAgentTools } from "../../packages/keel/src/tool-catalog.js";
-import { normalizeDisabledPluginTools } from "../../packages/keel/src/settings-normalize.js";
 import { saveUpload } from "../uploads.js";
 import type { PluginCommandDef } from "../plugins.js";
 import { checkAll as checkAllUpdates, collectTargets, resolveNpmRegistry } from "../update-check.js";
@@ -131,6 +117,13 @@ import {
 	sessionLogTitle,
 } from "./dsh-sessions.js";
 import { generatePresetClones, PRESET_DEFAULT_ID } from "./preset-clones.js";
+import { buildKeelHostTools } from "../tool-bridge-host.js";
+import {
+	collectToolBridgeCandidates,
+	selectToolBridgeCandidates,
+	toolBridgeInventory,
+} from "../tool-bridge-inventory.js";
+import { resolveToolBridgeConfig } from "../tool-bridge-settings.js";
 import { dshContextUsage, lastUsageFromEvents, normalizeDshUsage } from "./dsh-usage.js";
 import {
 	exportPresetVia,
@@ -273,6 +266,8 @@ interface DshSettings {
 	toolWatchdogTimeoutMs: number;
 	bgAutoCleanupMin: number;
 	questionnaireEnabled: boolean;
+	questionPresentation: "queue" | "all" | "manual";
+	questionTimeoutSeconds: number;
 	toolApprovalEnabled: boolean;
 	parallelReminderEnabled: boolean;
 	goalModeEnabled: boolean;
@@ -332,6 +327,8 @@ const DEFAULT_SETTINGS: DshSettings = {
 	toolWatchdogTimeoutMs: 20 * 60_000,
 	bgAutoCleanupMin: 0,
 	questionnaireEnabled: true,
+	questionPresentation: "queue",
+	questionTimeoutSeconds: 240,
 	toolApprovalEnabled: true,
 	goalModeEnabled: true,
 	parallelReminderEnabled: true,
@@ -382,6 +379,10 @@ export class DshClientSession {
 	private engineActive = true;
 	private convSeq = 0;
 	private pendingQuestion: NonNullable<UiState["pendingQuestion"]> | null = null;
+	private pendingQuestionTimes = new Map<string, number>();
+	private get questionTimes(): Map<string, number> {
+		return (this.pendingQuestionTimes ??= new Map());
+	}
 	private readonly pendingQuestionQueue: Array<{
 		entry: DshRuntimeEntry;
 		question: NonNullable<UiState["pendingQuestion"]>;
@@ -638,6 +639,8 @@ export class DshClientSession {
 				toolWatchdogTimeoutMs: savedSettings.toolWatchdogTimeoutMs ?? 20 * 60_000,
 				bgAutoCleanupMin: Number(savedSettings.bgAutoCleanupMin ?? 0),
 				questionnaireEnabled: savedSettings.questionnaireEnabled ?? true,
+				questionPresentation: savedSettings.questionPresentation ?? "queue",
+				questionTimeoutSeconds: savedSettings.questionTimeoutSeconds ?? 240,
 				toolApprovalEnabled: savedSettings.toolApprovalEnabled ?? true,
 				goalModeEnabled: savedSettings.goalModeEnabled ?? true,
 				parallelReminderEnabled: savedSettings.parallelReminderEnabled ?? true,
@@ -856,6 +859,8 @@ export class DshClientSession {
 			const questionId = this.pendingQuestion.id;
 			this.pendingQuestion = null;
 			this.pendingQuestionEntry = null;
+			this.questionTimes.delete(questionId);
+			this.emit({ type: "question_retracted", id: questionId, owner: this.clientId });
 			void entry.runtime.answerQuestion(questionId, [], true).catch(() => {});
 		}
 		return { goalChanged, questionChanged };
@@ -888,6 +893,9 @@ export class DshClientSession {
 			const queued = this.pendingQuestionQueue[i]!;
 			if (queued.entry !== entry) continue;
 			this.pendingQuestionQueue.splice(i, 1);
+			questionChanged = true;
+			this.questionTimes.delete(queued.question.id);
+			this.emit({ type: "question_retracted", id: queued.question.id, owner: this.clientId });
 			void entry.runtime.answerQuestion(queued.question.id, [], true).catch(() => {});
 		}
 		if (changed) {
@@ -929,6 +937,7 @@ export class DshClientSession {
 		entry.generation += 1;
 		void this.syncPluginTools(entry.runtime);
 		void this.pushDisabledSkillsToRuntime(entry.runtime);
+		void entry.runtime.configureQuestion?.(this.settings.questionTimeoutSeconds * 1000)?.catch(() => {});
 		if (this.runtime !== entry.runtime) return;
 		void this.refreshSkillsFromRuntime(entry.runtime);
 		void this.refreshAgentPresets(entry.runtime);
@@ -1141,6 +1150,8 @@ export class DshClientSession {
 					this.handleAssistantStream(params as { sessionId: string; frame: Record<string, unknown> }, entry);
 				} else if (method === "session.status") {
 					this.handleSessionStatus(params as { sessionId: string; status: string }, entry);
+				} else if (method === "question.resolved") {
+					this.handleQuestionResolved(params as { id?: unknown; sessionId?: unknown; status?: unknown });
 				} else if (method === "question.pending") {
 					const params0 = params as { id: string; sessionId?: string; questions?: unknown[]; deadline?: unknown };
 					if (this.settings.questionnaireEnabled === false) {
@@ -1197,13 +1208,17 @@ export class DshClientSession {
 	private presentPendingQuestion(entry: DshRuntimeEntry, question: NonNullable<UiState["pendingQuestion"]>): void {
 		this.pendingQuestionEntry = entry;
 		this.pendingQuestion = question;
+		if (!this.questionTimes.has(question.id)) this.questionTimes.set(question.id, Date.now());
 		this.emit({ type: "question_pending", ...question });
+		this.pushQuestionQueue();
 		this.flushSnapshot();
 	}
 
 	private enqueuePendingQuestion(entry: DshRuntimeEntry, question: NonNullable<UiState["pendingQuestion"]>): void {
+		if (!this.questionTimes.has(question.id)) this.questionTimes.set(question.id, Date.now());
 		if (this.pendingQuestion) {
 			this.pendingQuestionQueue.push({ entry, question });
+			this.pushQuestionQueue();
 			return;
 		}
 		this.presentPendingQuestion(entry, question);
@@ -1214,34 +1229,125 @@ export class DshClientSession {
 		if (!next) {
 			this.pendingQuestion = null;
 			this.pendingQuestionEntry = null;
+			this.pushQuestionQueue();
 			this.flushSnapshot();
 			return;
 		}
 		this.presentPendingQuestion(next.entry, next.question);
 	}
 
+	private pendingQuestionForConversation(conversationId: string): NonNullable<UiState["pendingQuestion"]> | null {
+		if (this.pendingQuestion?.conversationId === conversationId) return this.pendingQuestion;
+		return this.pendingQuestionQueue.find((item) => item.question.conversationId === conversationId)?.question ?? null;
+	}
+
+	private pushQuestionQueue(): void {
+		if (this.disposed) return;
+		const items = [
+			...(this.pendingQuestion && this.pendingQuestionEntry
+				? [{ entry: this.pendingQuestionEntry, question: this.pendingQuestion }]
+				: []),
+			...this.pendingQuestionQueue,
+		];
+		this.emit({
+			type: "question_queue",
+			questions: items.map(({ question }) => ({
+				...question,
+				owner: this.clientId,
+				createdAt: this.questionTimes.get(question.id) ?? Date.now(),
+				audience: "user",
+			})),
+		});
+		this.emitConversations();
+	}
+
+	private handleQuestionResolved(params: { id?: unknown; sessionId?: unknown; status?: unknown }): void {
+		if (typeof params.id !== "string") return;
+		const id = params.id;
+		const wasCurrent = this.pendingQuestion?.id === id;
+		const queueIndex = this.pendingQuestionQueue.findIndex((item) => item.question.id === id);
+		if (queueIndex >= 0) this.pendingQuestionQueue.splice(queueIndex, 1);
+		if (wasCurrent) {
+			this.pendingQuestion = null;
+			this.pendingQuestionEntry = null;
+		}
+		this.questionTimes.delete(id);
+		this.emit({ type: "question_retracted", id, owner: this.clientId });
+		if (wasCurrent) this.presentNextPendingQuestion();
+		else this.pushQuestionQueue();
+		this.flushSnapshot();
+	}
+
+	private async cancelAllPendingQuestions(reason: string): Promise<void> {
+		const targets = [
+			...(this.pendingQuestion && this.pendingQuestionEntry
+				? [{ entry: this.pendingQuestionEntry, id: this.pendingQuestion.id }]
+				: []),
+			...this.pendingQuestionQueue.map((item) => ({ entry: item.entry, id: item.question.id })),
+		];
+		this.pendingQuestion = null;
+		this.pendingQuestionEntry = null;
+		this.pendingQuestionQueue.length = 0;
+		for (const target of targets) {
+			this.questionTimes.delete(target.id);
+			this.emit({ type: "question_retracted", id: target.id, owner: this.clientId });
+			void target.entry.runtime.answerQuestion(target.id, [], true, reason).catch(() => {});
+		}
+		this.pushQuestionQueue();
+		this.flushSnapshot();
+	}
+
 	private pendingQuestionForSnapshot(): NonNullable<UiState["pendingQuestion"]> | null {
 		const p = this.pendingQuestion;
 		if (!p) return null;
+		if (p.conversationId && p.conversationId !== this.activeId) return null;
 		if (p.deadline !== undefined && p.deadline <= Date.now()) return null;
 		return p;
+	}
+
+	resolveQuestion(
+		id: string,
+		answers: { id: string; selected: string[]; custom?: string }[],
+		cancelled?: boolean,
+		cancelReason?: string,
+	): boolean {
+		const known = this.pendingQuestion?.id === id || this.pendingQuestionQueue.some((item) => item.question.id === id);
+		if (!known) return false;
+		void this.answerQuestion(id, answers, cancelled, cancelReason);
+		return true;
 	}
 
 	async answerQuestion(
 		id: string,
 		answers: { id: string; selected: string[]; custom?: string }[],
 		cancelled?: boolean,
+		cancelReason?: string,
 	): Promise<void> {
-		const entry = this.pendingQuestion?.id === id ? this.pendingQuestionEntry : null;
-		const answeredCurrent = this.pendingQuestion?.id === id;
-		if (answeredCurrent) {
-			this.pendingQuestion = null;
-			this.pendingQuestionEntry = null;
+		const current = this.pendingQuestion?.id === id ? this.pendingQuestion : null;
+		const queueIndex = this.pendingQuestionQueue.findIndex((item) => item.question.id === id);
+		const queued = queueIndex >= 0 ? this.pendingQuestionQueue[queueIndex]! : null;
+		const entry = current ? this.pendingQuestionEntry : queued?.entry;
+		if (!entry) {
+			this.emit({ type: "question_retracted", id, owner: this.clientId });
+			return;
 		}
-		this.flushSnapshot();
 		try {
-			const runtime = entry?.runtime ?? this.runtime;
-			await runtime.answerQuestion(id, answers, cancelled);
+			if (cancelReason !== undefined) await entry.runtime.answerQuestion(id, answers, cancelled, cancelReason);
+			else await entry.runtime.answerQuestion(id, answers, cancelled);
+			if (this.pendingQuestion?.id === id) {
+				this.pendingQuestion = null;
+				this.pendingQuestionEntry = null;
+				this.questionTimes.delete(id);
+				this.emit({ type: "question_retracted", id, owner: this.clientId });
+				this.presentNextPendingQuestion();
+			} else {
+				const index = this.pendingQuestionQueue.findIndex((item) => item.question.id === id);
+				if (index >= 0) this.pendingQuestionQueue.splice(index, 1);
+				this.questionTimes.delete(id);
+				this.emit({ type: "question_retracted", id, owner: this.clientId });
+				this.pushQuestionQueue();
+			}
+			this.flushSnapshot();
 		} catch (err) {
 			this.emit({
 				type: "notice",
@@ -1249,8 +1355,7 @@ export class DshClientSession {
 				text: `回答失败：${(err as Error).message}`,
 				textEn: `Answer failed: ${(err as Error).message}`,
 			});
-		} finally {
-			if (answeredCurrent) this.presentNextPendingQuestion();
+			this.flushSnapshot();
 		}
 	}
 
@@ -1335,40 +1440,37 @@ export class DshClientSession {
 	}
 
 	private builtinBridgedTools(conversationId?: string, cwd = this.cwd): unknown[] {
-		const lang = (): ServerLang => this.getLang();
-		const pageClient = {
-			pageCall: (req: PageCallRequest, sig: { aborted?: boolean }, convId?: string) =>
-				this.pageCall(req, sig, convId ?? conversationId),
-		};
-		return [
-			makeBrowserPageTool(pageClient, conversationId),
-			makeBrowserScriptTool(pageClient, conversationId),
-			makeBrowserDesignTool(pageClient, conversationId),
-			makePresentFilesTool(cwd, { getLang: lang }),
-			makeLspTool({ cwd, ownerId: this.clientId, lang }),
-			makePatchTool({ cwd, ownerId: this.clientId, lang }),
-			makeAgentBotTool(),
-			makeBgTaskTool({
-				background: () =>
-					this.backgroundTasks
-						? ({
-								listJobs: () =>
-									this.backgroundTasks!.rows(this.clientId).map((r) => ({
-										id: r.taskId ?? String(r.pid ?? ""),
-										pid: r.pid ?? 0,
-										command: r.command ?? r.name ?? r.taskId ?? "",
-										since: r.since,
-										logPath: r.logPath ?? "",
-									})),
-								killJob: (id: string) => ({ ok: Boolean(this.backgroundTasks!.killJob(this.clientId, id)) }),
-							} as unknown as import("../../packages/keel/src/contracts/background.js").BackgroundPort)
-						: undefined,
-			}),
-		];
+		return buildKeelHostTools({
+			cwd,
+			ownerId: this.clientId,
+			conversationId,
+			getLang: () => this.getLang(),
+			pageCall: (req, signal, convId) => this.pageCall(req, signal, convId ?? conversationId),
+			terminals: this.getTerminalManager(conversationId) ?? this.userTerminals,
+			terminalOptions: {
+				resolveExternal: (terminalId: string) => this.findTerminalManager(terminalId, conversationId),
+			},
+			background: () =>
+				this.backgroundTasks
+					? ({
+							listJobs: () =>
+								this.backgroundTasks!.rows(this.clientId).map((r) => ({
+									id: r.taskId ?? String(r.pid ?? ""),
+									pid: r.pid ?? 0,
+									command: r.command ?? r.name ?? r.taskId ?? "",
+									since: r.since,
+									logPath: r.logPath ?? "",
+								})),
+							killJob: (id: string) => ({ ok: Boolean(this.backgroundTasks!.killJob(this.clientId, id)) }),
+						} as unknown as import("../../packages/keel/src/contracts/background.js").BackgroundPort)
+					: undefined,
+		});
 	}
 
-	private isInternalMcpEnabled(): boolean {
-		return this.stateStore?.getSettingsSnapshot?.(this.clientId)?.internalMcpEnabled !== false;
+	private toolBridgeCandidates(cwd = this.cwd, conversationId?: string) {
+		return collectToolBridgeCandidates(this.builtinBridgedTools(conversationId, cwd), [
+			this.pluginToolsProvider?.(cwd) ?? [],
+		]);
 	}
 
 	private listMcpServers(cwd = this.cwd) {
@@ -1470,29 +1572,28 @@ export class DshClientSession {
 			target.cwd,
 			...(entry ? [...entry.conversationIds].map((id) => this.convs.get(id)?.cwd).filter(Boolean) : []),
 		]);
-		const snap = this.stateStore?.getSettingsSnapshot?.(this.clientId);
-		const disabledAgent = new Set(snap ? effectiveDisabledAgentTools(snap) : []);
-		const disabledPlugin = new Set(normalizeDisabledPluginTools(snap?.disabledPluginTools));
+		const extraGroups = provider ? [...cwds].filter(Boolean).map((cwd) => provider(cwd) ?? []) : [];
+		const candidates = collectToolBridgeCandidates(this.builtinBridgedTools(undefined, target.cwd), extraGroups);
+		const config = resolveToolBridgeConfig(this.stateStore?.getSettingsSnapshot(this.clientId), "dsh");
+		const selected = [
+			...selectToolBridgeCandidates(candidates, config),
+			...candidates.filter((candidate) => candidate.source === "mcp"),
+		];
 		const tools = new Map<string, NonNullable<ReturnType<DshClientSession["bridgedTool"]>>>();
-		for (const raw of this.builtinBridgedTools(undefined, target.cwd)) {
-			const tool = this.bridgedTool(raw);
-			if (tool && !disabledAgent.has(tool.name) && !tools.has(tool.name)) tools.set(tool.name, tool);
-		}
-		if (provider) {
-			for (const cwd of cwds) {
-				if (!cwd) continue;
-				for (const raw of provider(cwd) ?? []) {
-					const tool = this.bridgedTool(raw);
-					if (tool && !disabledPlugin.has(tool.name) && !tools.has(tool.name)) tools.set(tool.name, tool);
-				}
-			}
+		for (const candidate of selected) {
+			const tool = this.bridgedTool(candidate.raw);
+			if (tool && !tools.has(tool.name)) tools.set(tool.name, tool);
 		}
 		return tools;
 	}
 
 	/** 记下这台运行时「已注入」的工具名，供状态帧投影（`syncTools` 成功后才调）。 */
 	private rememberInjectedTools(target: DshRuntime, names: string[]): void {
+		const previous = this.injectedTools.get(target);
+		const changed =
+			!previous || previous.length !== names.length || previous.some((name, index) => name !== names[index]);
 		this.injectedTools.set(target, names);
+		if (changed) this.pushSettings();
 		// 只刷新「活动对话所在运行时」的帧：别的对话的注入不影响当前画面。
 		if (this.runtimeForConversation(this.conv).runtime === target) this.flushSnapshot();
 	}
@@ -1520,15 +1621,6 @@ export class DshClientSession {
 				.catch(() => {})
 				.then(async () => {
 					if (!target.alive) return;
-					if (!this.isInternalMcpEnabled()) {
-						try {
-							await target.syncTools([]);
-							this.rememberInjectedTools(target, []);
-						} catch (err) {
-							console.error(`[dsh] syncPluginTools 失败 (client=${this.clientId}):`, err);
-						}
-						return;
-					}
 					const tools = this.mergedBridgedTools(target);
 					const defs = [...tools.values()].map((t) => ({
 						name: t.name,
@@ -1621,27 +1713,13 @@ export class DshClientSession {
 			return;
 		}
 		try {
-			if (!this.isInternalMcpEnabled()) {
-				await runtime.toolsCallResult(
-					id,
-					pick(lang, `未知插件工具：${name}`, `Unknown plugin tool: ${name}`, "dsh.tool.unknown.plugin", { name }),
-					true,
-				);
-				return;
-			}
-			const snap = this.stateStore?.getSettingsSnapshot?.(this.clientId);
-			const disabledAgent = new Set(snap ? effectiveDisabledAgentTools(snap) : []);
-			const disabledPlugin = new Set(normalizeDisabledPluginTools(snap?.disabledPluginTools));
-			const builtins = this.builtinBridgedTools(conv?.id, cwd).filter((t) => {
-				const n = (t as { name?: unknown })?.name;
-				return typeof n === "string" && !disabledAgent.has(n);
-			});
-			const plugins = (this.pluginToolsProvider?.(cwd) ?? []).filter((t) => {
-				const n = (t as { name?: unknown })?.name;
-				return typeof n === "string" && !disabledPlugin.has(n);
-			});
-			const candidates = [...builtins, ...plugins];
-			const tool = this.bridgedTool(candidates.find((t) => (t as { name?: unknown }).name === name));
+			const candidates = this.toolBridgeCandidates(cwd, conv?.id);
+			const config = resolveToolBridgeConfig(this.stateStore?.getSettingsSnapshot(this.clientId), "dsh");
+			const selected = [
+				...selectToolBridgeCandidates(candidates, config),
+				...candidates.filter((candidate) => candidate.source === "mcp"),
+			];
+			const tool = this.bridgedTool(selected.find((candidate) => candidate.name === name)?.raw);
 			if (!tool) {
 				await runtime.toolsCallResult(
 					id,
@@ -2308,6 +2386,7 @@ export class DshClientSession {
 		this.pushDefaultModel();
 		this.pushAgentPresets();
 		this.pushPermission();
+		this.pushQuestionQueue();
 		void this.refreshPermissionOptions().catch(() => {});
 		void this.refreshActivePermission().catch(() => {});
 		this.bg.push();
@@ -2432,6 +2511,7 @@ export class DshClientSession {
 		for (const conv of this.convs.values()) {
 			if (!conv.listed && !this.shownInRunningList(conv)) continue;
 			const sf = this.guessSessionFile(conv);
+			const pendingQuestion = this.pendingQuestionForConversation(conv.id);
 			const isPinned = Boolean(
 				this.stateStore?.isSessionPinned(conv.cwd, sf || "") ||
 				this.stateStore?.isSessionPinned(conv.cwd, conv.sessionId),
@@ -2450,6 +2530,13 @@ export class DshClientSession {
 				cwd: conv.cwd,
 				messageCount: conv.messages.length,
 				isStreaming: conv.isStreaming,
+				...(pendingQuestion
+					? {
+							hasQuestion: true,
+							questionId: pendingQuestion.id,
+							questionTitle: pendingQuestion.questions[0]?.question,
+						}
+					: {}),
 				...(conv.terminal === "canceled" ? { canceled: true as const } : {}),
 				...(conv.terminal === "error" && conv.terminalError ? { error: conv.terminalError } : {}),
 				isSubagent: false,
@@ -3058,8 +3145,15 @@ export class DshClientSession {
 
 	async abort(conversationId?: string, keepInbox = true): Promise<void> {
 		const conv = conversationId ? this.convs.get(conversationId) : this.conv;
-		if (!conv?.isStreaming) return;
+		if (!conv) return;
 		const entry = this.runtimeForConversation(conv);
+		if (!conv.isStreaming) {
+			const settled = this.settleConversationRuntimeState(conv, entry, "canceled", undefined, !keepInbox);
+			if (settled.questionChanged) this.presentNextPendingQuestion();
+			if (settled.goalChanged) this.emitGoalStatus();
+			this.emitConversations();
+			return;
+		}
 		if (conv.dsGoal || conv.goal.goal) {
 			try {
 				await entry.runtime.goalClear(conv.sessionId);
@@ -4837,6 +4931,7 @@ export class DshClientSession {
 		const promptSections =
 			this.cachedPromptSections.length > 0 ? this.cachedPromptSections : this.buildFallbackPromptSections();
 		const storedSettings = this.stateStore.getSettingsSnapshot(this.clientId);
+		const bridgeConfig = resolveToolBridgeConfig(storedSettings, "dsh");
 		const settings: UiSettingsState = {
 			nativeCliInheritModel: { ...storedSettings.nativeCliInheritModel },
 			...normalizeBotDraftSettings(storedSettings),
@@ -4847,9 +4942,9 @@ export class DshClientSession {
 			customSystemPrompt: this.settings.customSystemPrompt,
 			disabledSkills: this.settings.disabledSkills,
 			disabledExtensions: this.settings.disabledExtensions,
-			disabledAgentTools: [...normalizeDisabledAgentTools(storedSettings.disabledAgentTools)],
+			disabledAgentTools: [...bridgeConfig.disabledHostTools],
 			toolOnDemandTools: [],
-			disabledPluginTools: [...normalizeDisabledPluginTools(storedSettings.disabledPluginTools)],
+			disabledPluginTools: [...bridgeConfig.disabledPluginTools],
 			terminalToolsEnabled: this.settings.terminalToolsEnabled,
 			terminalBash: this.settings.terminalBash,
 			terminalBashIdleMs: this.settings.terminalBashIdleMs,
@@ -4858,7 +4953,7 @@ export class DshClientSession {
 			readDirEnabled: true,
 			bgAutoCleanupMin: Number(this.settings.bgAutoCleanupMin ?? 0),
 			toolLazyLoading: false,
-			internalMcpEnabled: storedSettings.internalMcpEnabled !== false,
+			internalMcpEnabled: bridgeConfig.enabled,
 			codemodeMode: "on",
 			codemodeInlineBudget: 3000,
 			retryMaxAttempts: DEFAULT_RETRY_MAX_ATTEMPTS,
@@ -4866,6 +4961,8 @@ export class DshClientSession {
 			softCapByModel: {},
 			autoCompactionInstructions: "",
 			questionnaireEnabled: this.settings.questionnaireEnabled,
+			questionPresentation: this.settings.questionPresentation,
+			questionTimeoutSeconds: this.settings.questionTimeoutSeconds,
 			toolApprovalEnabled: this.settings.toolApprovalEnabled !== false,
 			approvalPolicy: { allowAll: false, categories: [] },
 			approvalRules: [],
@@ -4905,6 +5002,22 @@ export class DshClientSession {
 			promptOverrides: this.settings.promptOverrides ?? {},
 			promptDisabled: [...(this.settings.promptDisabled ?? [])],
 			toolPromptOverrides: {},
+			toolBridge: {
+				engine: "dsh",
+				...bridgeConfig,
+				tools: toolBridgeInventory(this.toolBridgeCandidates()),
+				supported: true,
+				transport: "dsh-rpc",
+				...(this.conv?.agentPreset === "minimal"
+					? {
+							blockedReason: pick(
+								this.getLang(),
+								"DSH minimal 预设仅允许 shell，桥接工具已保存但不会注入。",
+								"The DSH minimal preset allows only the shell; bridge tools are saved but not injected.",
+							),
+						}
+					: {}),
+			},
 			effectiveSystemPrompt,
 			promptSourceDefaults,
 			promptSections,
@@ -4937,7 +5050,33 @@ export class DshClientSession {
 		if (partial.disabledMarkers !== undefined) this.markerSvc.setDisabledMarkers(partial.disabledMarkers);
 		const markerGuidanceChanged = this.markerSvc.buildGuidance() !== prevMarkerGuidance;
 
-		const { after } = commitSettingsPatch(this.stateStore, this.clientId, partial);
+		const commitPartial: SettingsCommitInput & { disabledMarkers?: string[] } = { ...partial };
+		const bridgePatch = partial.toolBridge;
+		if (
+			bridgePatch !== undefined &&
+			(!bridgePatch || typeof bridgePatch !== "object" || Array.isArray(bridgePatch) || bridgePatch.engine !== "dsh")
+		) {
+			throw new Error("Tool bridge engine mismatch");
+		}
+		if (bridgePatch === undefined) {
+			const hasLegacyBridgePatch =
+				partial.internalMcpEnabled !== undefined ||
+				partial.disabledAgentTools !== undefined ||
+				partial.disabledPluginTools !== undefined;
+			if (hasLegacyBridgePatch) {
+				commitPartial.toolBridge = {
+					engine: "dsh",
+					...(partial.internalMcpEnabled !== undefined ? { enabled: partial.internalMcpEnabled } : {}),
+					...(partial.disabledAgentTools !== undefined ? { disabledHostTools: partial.disabledAgentTools } : {}),
+					...(partial.disabledPluginTools !== undefined ? { disabledPluginTools: partial.disabledPluginTools } : {}),
+				};
+				delete commitPartial.internalMcpEnabled;
+				delete commitPartial.disabledAgentTools;
+				delete commitPartial.disabledPluginTools;
+			}
+		}
+
+		const { after } = commitSettingsPatch(this.stateStore, this.clientId, commitPartial, { engine: "dsh" });
 		this.settings = {
 			...this.settings,
 			promptMode: after.promptMode,
@@ -4956,6 +5095,8 @@ export class DshClientSession {
 			toolWatchdogTimeoutMs: after.toolWatchdogTimeoutMs,
 			bgAutoCleanupMin: after.bgAutoCleanupMin,
 			questionnaireEnabled: after.questionnaireEnabled,
+			questionPresentation: after.questionPresentation ?? this.settings.questionPresentation,
+			questionTimeoutSeconds: after.questionTimeoutSeconds ?? this.settings.questionTimeoutSeconds,
 			toolApprovalEnabled: after.toolApprovalEnabled !== false,
 			goalModeEnabled: after.goalModeEnabled,
 			parallelReminderEnabled: after.parallelReminderEnabled,
@@ -4985,13 +5126,20 @@ export class DshClientSession {
 			void this.refreshSkillsFromRuntime();
 		}
 		if (
-			partial.internalMcpEnabled !== undefined ||
-			partial.disabledAgentTools !== undefined ||
-			partial.disabledPluginTools !== undefined ||
-			partial.terminalToolsEnabled !== undefined
+			commitPartial.toolBridge !== undefined ||
+			commitPartial.internalMcpEnabled !== undefined ||
+			commitPartial.disabledAgentTools !== undefined ||
+			commitPartial.disabledPluginTools !== undefined ||
+			commitPartial.terminalToolsEnabled !== undefined
 		) {
 			await this.syncPluginTools();
 		}
+		if (partial.questionTimeoutSeconds !== undefined) {
+			for (const entry of this.runtimeEntries.values()) {
+				void entry.runtime.configureQuestion?.(this.settings.questionTimeoutSeconds * 1000)?.catch(() => {});
+			}
+		}
+		if (partial.questionnaireEnabled === false) await this.cancelAllPendingQuestions("Questionnaire disabled");
 		this.pushSettings();
 		this.flushSnapshot();
 	}
@@ -6420,6 +6568,7 @@ export class DshClientSession {
 					this.modelVision = resolved.meta?.vision ?? false;
 					this.roots = this.stateStore.getWorkspaceRoots?.(this.clientId, abs) ?? [];
 					this.stateStore.remember(this.clientId, abs, { promote: false });
+					this.pushSettings();
 					this.flushSnapshot(true);
 					return;
 				} catch (err) {
@@ -7002,7 +7151,12 @@ export class DshAgentService implements EngineService {
 	}
 
 	applyPluginAgentTools(): void {
-		for (const cs of this.clients.values()) void cs.syncPluginTools();
+		for (const cs of this.clients.values()) {
+			void cs.syncPluginTools().then(
+				() => cs.pushSettings(),
+				() => cs.pushSettings(),
+			);
+		}
 	}
 
 	applyPluginCommandCatalog(): void {

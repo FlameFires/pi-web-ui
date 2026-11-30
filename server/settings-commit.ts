@@ -16,10 +16,11 @@ import {
 	type ClientStateStore,
 } from "./client-state.js";
 import { normalizeNativeCliInheritModel } from "./engine-catalog.js";
-import type { UiToolPromptOverride } from "./protocol.js";
+import type { ToolBridgeEngineId, ToolBridgeSettingsPatch, UiToolPromptOverride } from "./protocol.js";
 import { mergeQuickAskSettings, type QuickAskSettings } from "./quick-ask-settings.js";
 import { mergeSettingsPatch } from "./settings-patch.js";
 import { normalizeAutoCompactionInstructions, normalizeSoftCapByModel, normalizeSoftCapTokens } from "./soft-cap.js";
+import { isToolBridgeEngineId, mergeToolBridgeConfig, resolveToolBridgeConfig } from "./tool-bridge-settings.js";
 import {
 	deriveLegacy,
 	foldLegacyIntoDisabled,
@@ -31,6 +32,7 @@ export type SettingsCommitInput = Partial<ClientSettings> &
 	Partial<QuickAskSettings> &
 	Partial<BotDraftSettings> & {
 		quickPhrasesSeeded?: boolean;
+		toolBridge?: ToolBridgeSettingsPatch;
 	};
 
 export interface SettingsCommitResult {
@@ -100,11 +102,23 @@ export function commitSettingsPatch(
 	partial: SettingsCommitInput,
 	options?: {
 		save?: (patch: Partial<ClientSettings>) => ClientSettings;
+		engine?: ToolBridgeEngineId;
 	},
 ): SettingsCommitResult {
 	if (partial.quickPhrasesSeeded) stateStore.markQuickPhrasesSeeded();
 	const before = stateStore.getSettings(clientId);
 	const next = structuredClone(before);
+
+	if (partial.toolBridge !== undefined) {
+		const engine = options?.engine;
+		if (!isToolBridgeEngineId(engine)) throw new Error("Tool bridge settings require a non-pi engine");
+		if (partial.toolBridge.engine !== engine) throw new Error("Tool bridge engine mismatch");
+		const current = resolveToolBridgeConfig(next, engine);
+		next.toolBridgeByEngine = {
+			...next.toolBridgeByEngine,
+			[engine]: mergeToolBridgeConfig(current, partial.toolBridge),
+		};
+	}
 
 	const mapPatch = mergeSettingsPatch(next, partial);
 	if (partial.promptOverrides !== undefined) {
@@ -258,6 +272,7 @@ export function commitSettingsPatch(
 			Object.assign(patch, { [key]: next[key] });
 		}
 	}
+	if (partial.toolBridge !== undefined) patch.toolBridgeByEngine = next.toolBridgeByEngine;
 	if (
 		partial.disabledAgentTools !== undefined ||
 		partial.terminalToolsEnabled !== undefined ||

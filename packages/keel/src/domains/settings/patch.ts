@@ -6,6 +6,7 @@ const OPTIONAL_ONLY_KEYS = [
 	"autoReload",
 	"claudePermissionMode",
 	"internalMcpEnabled",
+	"toolBridgeByEngine",
 ] as const satisfies readonly (keyof ClientSettings)[];
 
 export const CLIENT_SETTINGS_KEYS: ReadonlySet<string> = new Set<string>([
@@ -14,7 +15,11 @@ export const CLIENT_SETTINGS_KEYS: ReadonlySet<string> = new Set<string>([
 ]);
 
 /** 客户端 `set_settings` 允许携带的附加控制字段（非 `ClientSettings` 本体）。 */
-const SET_SETTINGS_META_KEYS: ReadonlySet<string> = new Set<string>(["disabledMarkers", "quickPhrasesSeeded"]);
+const SET_SETTINGS_META_KEYS: ReadonlySet<string> = new Set<string>([
+	"disabledMarkers",
+	"quickPhrasesSeeded",
+	"toolBridge",
+]);
 
 /**
  * 从原始 WebSocket `set_settings` 消息中提取合法的设置补丁字段。

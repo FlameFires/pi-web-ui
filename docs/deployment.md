@@ -4,29 +4,39 @@ pi-web-ui 是纯 Web 服务（Node + Express + WebSocket）；另有 **Electron 
 
 ## CLI
 
-`pwu`、`piwebui`、`pi-web-ui` 是同一 CLI 的等价命令，所有子命令和选项通用。全局安装或更新后即可使用 `pwu`。前台启动可传一个已有目录（相对或绝对路径，含空格时加引号），与 `--cwd` 不能同时使用；目录参数优先于 `PI_WEB_CWD`。与子命令同名的目录请使用 `./目录名` 或 `--cwd`。
+`keel` 是主命令；`pwu`、`piwebui`、`pi-web-ui` 是兼容别名，所有子命令和选项通用。全局安装或更新后即可使用 `keel`。前台启动可传一个已有目录（相对或绝对路径，含空格时加引号），与 `--cwd` 不能同时使用；目录参数优先于 `PI_WEB_CWD`。与子命令同名的目录请使用 `./目录名` 或 `--cwd`。
 
 ```bash
-pwu .                                    # 以当前目录启动
-pwu ./my-project --port 9000              # 以指定目录启动
-pi-web-ui --port 9000 --cwd /path          # 前台
-pi-web-ui install <源> [--name --force --data-dir]  # 安装 GitHub 界面插件到 <dataDir>/plugins/
+keel .                                    # 以当前目录启动（等价于 keel start）
+keel ./my-project --port 9000              # 以指定目录启动
+keel --port 9000 --cwd /path               # 前台
+keel status                                # 查看已安装服务与运行状态
+keel stop                                  # 停止服务（Windows 含按端口兜底）
+keel restart                               # 重启已安装的服务
+keel upgrade                               # 升级全局安装
+keel upgrade --dry-run                     # 只打印版本与下载计划
+keel upgrade --version 0.127.1              # 升级到指定版本
+keel update                                # upgrade 的兼容别名
+keel install <源> [--name --force --data-dir]  # 安装 GitHub 界面插件到 <dataDir>/plugins/
 #                                源: owner/repo · https://github.com/o/r[/tree/分支/子目录] · #分支 · 本地目录；刷新浏览器即生效
-pi-web-ui plugins / uninstall <id>          # 列出 / 卸载界面插件
-pi-web-ui plugins --check-updates          # 逐个对比远端 HEAD，列出可更新插件
-pi-web-ui plugins --rollback <id>          # 回滚到最近一份更新前备份（<dataDir>/plugin-backups/）
-pi-web-ui server install [--port --cwd --data-dir --name]   # 开机自启：
+keel plugins / uninstall <id>          # 列出 / 卸载界面插件
+keel plugins --check-updates          # 逐个对比远端 HEAD，列出可更新插件
+keel plugins --rollback <id>          # 回滚到最近一份更新前备份（<dataDir>/plugin-backups/）
+keel server install [--port --cwd --data-dir --name]   # 开机自启：
 #                                           #   macOS→launchd（无需 sudo）
 #                                           #   Linux→systemd（自动 sudo）
 #                                           #   Windows→登录自启 Run 键（HKCU，无需管理员；wscript 隐藏启动无黑窗）
-pi-web-ui server shortcut [--port --cwd --data-dir --name]  # 桌面「一键启动」图标（启动服务并打开浏览器）：
+keel server shortcut [--port --cwd --data-dir --name]  # 桌面「一键启动」图标（启动服务并打开浏览器）：
 #                                           #   Windows→桌面 .lnk（WScript.Shell COM，OneDrive 安全；服务未运行则在本
 #                                           #     隐藏窗口前台启动并记录 PID，server stop/uninstall 可止停）
 #                                           #   macOS→桌面 .command 双击启动器（已装 launchd 则 kickstart，否则终端前台）
 #                                           #   Linux→桌面 .desktop 图标 + ~/.local/share/pi-web-ui 启动脚本（systemctl 优先）
-pi-web-ui server status|restart|stop|uninstall
+keel server status|start|restart|stop|uninstall
+#                                           #   start|stop|restart|status 同时支持一级短命令，保留给现有脚本
 # Docker：docker-compose.yml（端口映射 + 挂载数据目录）
 ```
+
+`upgrade` 的版本解析固定请求官方 `registry.npmjs.org`，不会把镜像的 `latest` 当作权威；下载按已配置 registry、npmmirror、腾讯云、华为云、官方 registry 依次回退，安装指定版本而不是镜像可能过期的 `latest`。执行前要求当前目录含 `package.json`，避免 npm 把任意目录当项目根；`--dry-run` 不安装、不停止服务。升级只替换磁盘文件，运行中的实例需另行 `keel restart`。若旧 `pi-web-ui` 包仍占用重叠的命令别名，按提示先 `npm uninstall -g pi-web-ui` 再重试；用户数据目录不会被删除。
 
 > Windows 自启服务 = HKCU 登录 Run 键 + wscript/VBS 隐藏启动器（生成在 `%APPDATA%\pi-web-ui\`，
 > 无黑窗、无需管理员）；ps1 内置看门狗，服务器崩溃 10 秒后自动重启。旧版本的计划任务安装会在

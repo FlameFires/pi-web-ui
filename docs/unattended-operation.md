@@ -42,7 +42,7 @@ attach 之后才有会话。渠道插件（QQ/微信/Telegram…）靠 `host.cha
 - 自愈：`rescanAlwaysOn()` 清掉激活失败的常驻插件（`deactivateEntry` + 清 `attempted`）后重扫。
 
 当前声明为常驻的内置插件：**qq、wechat-ilink、telegram、discord、slack、matrix、whatsapp、
-imessage、feishu、dingtalk、wecom**（11 个外部消息渠道都要靠出站长连接收消息，收不到就永远没活干）。
+imessage、feishu、dingtalk、wecom、voice-input、tts**（11 个外部消息渠道都要靠出站长连接收消息，收不到就永远没活干；voice-input 与 tts 为后台画布语音节点注册 STT/TTS 引擎）。
 
 **已安装副本怎么拿到新 manifest**：`server/plugins.ts` 的 `syncBuiltinPlugins()` 在每次 `scan()` 开头
 把安装包内的 `plugins/<id>` 与 `<dataDir>/plugins/<id>` 比版本，源更高时 `ensureBackup` + 覆盖。

@@ -322,7 +322,14 @@ describe("通用底座 Marker 注入与内置 MCP Bridge", () => {
 		});
 
 		await session.newChat();
-		await session.setSettings({ disabledAgentTools: ["lsp"] });
+		await session.setSettings({
+			toolBridge: {
+				engine: "claude",
+				enabled: true,
+				disabledHostTools: ["lsp"],
+				disabledPluginTools: [],
+			},
+		});
 		await session.prompt("检查宿主工具");
 
 		expect(listedToolNames).toContain("terminal");
@@ -346,7 +353,14 @@ describe("通用底座 Marker 注入与内置 MCP Bridge", () => {
 
 		// 关闭 internalMcpEnabled 后，不再注入内部 MCP
 		listedToolNames = [];
-		await session.setSettings({ internalMcpEnabled: false });
+		await session.setSettings({
+			toolBridge: {
+				engine: "claude",
+				enabled: false,
+				disabledHostTools: ["lsp"],
+				disabledPluginTools: [],
+			},
+		});
 		await session.prompt("关闭后再次测试");
 		expect(listedToolNames).toEqual([]);
 		expect(capturedEndpoint).toBeNull();

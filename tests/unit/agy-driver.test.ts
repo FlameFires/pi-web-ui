@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AgyDriver } from "../../server/universal/drivers/agy.js";
+import { AgyDriver, toAgyMcpSettings } from "../../server/universal/drivers/agy.js";
 import type { AgentEventSink } from "../../server/universal/driver-base.js";
 
 function createFakeAgyExecutable(dir: string, scriptBody: string): string {
@@ -11,7 +11,48 @@ function createFakeAgyExecutable(dir: string, scriptBody: string): string {
 	return file;
 }
 
-describe("AgyDriver", () => {
+describe("AgyDriver legacy print transport", () => {
+	it("通过临时 settings.json 注入 internal MCP，结束后删除密钥文件", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "agy-driver-mcp-"));
+		try {
+			const marker = join(dir, "captured.json");
+			const script = createFakeAgyExecutable(
+				dir,
+				`
+import fs from "node:fs";
+const index = process.argv.indexOf("--settings");
+const settingsPath = process.argv[index + 1];
+fs.writeFileSync(${JSON.stringify(marker)}, JSON.stringify({ args: process.argv.slice(2), settingsPath, settings: JSON.parse(fs.readFileSync(settingsPath, "utf8")) }));
+console.log(JSON.stringify({ event: "init", conversation_id: "conv-mcp" }));
+console.log(JSON.stringify({ event: "result", result: { conversation_id: "conv-mcp", status: "SUCCESS" } }));
+`,
+			);
+			const driver = new AgyDriver(dir, { executablePath: script });
+			const endpoint = { url: "http://127.0.0.1:8900/__pi/internal-mcp", token: "secret-token" };
+			driver.setInternalMcp(endpoint);
+			const sink: AgentEventSink = {
+				onTextDelta: vi.fn(),
+				onThinkingDelta: vi.fn(),
+				onToolStart: vi.fn(),
+				onToolEnd: vi.fn(),
+				onTurnComplete: vi.fn(),
+				onError: vi.fn(),
+			};
+			await driver.sendPrompt("hello", undefined, sink);
+			const captured = JSON.parse(readFileSync(marker, "utf8")) as {
+				args: string[];
+				settingsPath: string;
+				settings: unknown;
+			};
+			expect(captured.args).not.toContain("--input-format");
+			expect(driver.capabilities.nativeAskUser).not.toBe(true);
+			expect(captured.settings).toEqual(toAgyMcpSettings(endpoint));
+			expect(existsSync(captured.settingsPath)).toBe(false);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
 	it("parses init, step_update (text + tool), and result usage from stream-json", async () => {
 		const dir = mkdtempSync(join(tmpdir(), "agy-driver-test-"));
 		try {

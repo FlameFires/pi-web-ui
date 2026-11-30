@@ -221,7 +221,7 @@ export function assembleClient(ctx: ClientAssemblyContext): {
 		answerQuestion: async (id, answers, cancelled, cancelReason) => {
 			askWaiter.answer(id, answers, cancelled, cancelReason);
 		},
-		persistSessionTitle: (sessionFile, title) => void renameSessionFile({ sessionFile, title }),
+		persistSessionTitle: (sessionFile, title) => renameSessionFile({ sessionFile, title }),
 		settingsFrame: () => faces.settingsFrame,
 		slashCommands: () => faces.slashCommands,
 		attachments: () => faces.attachments,

@@ -42,6 +42,7 @@ import { recordModelUsage } from "../model-usage";
 import type { LoadedPluginView } from "../plugin-loader";
 import { mergeOwnedPending, resolveQuestionQueue } from "../question-queue";
 import { renderSlotToolbar } from "../slot-toolbar";
+import { saveTerminalDockPrefs, useTerminalDock } from "../terminal-dock";
 import type { ClientMessage, UiMessage, UiPluginInfo } from "../types";
 import { HIDDEN_FROM_LAYOUT_ITEM_IDS, type buildUiSlots, type UiSlotEntry } from "../ui-slots";
 import type { ChatState, Notice, useChat } from "../use-chat";
@@ -346,6 +347,8 @@ export function WorkspaceShell({
 	children,
 }: WorkspaceShellProps) {
 	const t = useT();
+	const terminalDock = useTerminalDock();
+	const terminalSide = isMobile ? "bottom" : terminalDock.side;
 
 	return (
 		<div
@@ -400,7 +403,7 @@ export function WorkspaceShell({
 				chat={chat}
 				terminal={terminal}
 				view={view}
-				termOpen={termDrawerOpen}
+				termOpen={termDrawerOpen && !sharedReadOnly}
 				gitOpen={gitDrawerOpen}
 				plugins={enabledPlugins}
 				uiPrimary={uiPrimary}
@@ -533,727 +536,731 @@ export function WorkspaceShell({
 			</div>
 			<TemplateProvider currentModelId={model ? `${model.provider}/${model.id}` : null}>
 				<ContextMenu onAction={(entry, target, value) => onUiAction(entry, value, target)} />
-				<div
-					ref={layoutRef}
-					className="layout"
-					style={{ "--left-w": `${leftWidth}px`, "--right-w": `${rightWidth}px` } as CSSProperties}
-				>
-					{isMobile ? (
-						<div className={`drawer-backdrop persistent${drawer ? " on" : ""}`} onClick={() => setDrawer(null)} />
-					) : (
-						drawer && <div className="drawer-backdrop" onClick={() => setDrawer(null)} />
-					)}
-					<SideDock side="left" items={uiSidebarLeft} barProps={sidebarBarProps} />
-					<div className={`view-pane ${view === "chat" || view === "terminal" || view === "git" ? "" : "hidden"}`}>
-						{!isMobile && leftCollapsed && <PanelRail side="left" onClick={toggleLeft} />}
-						<div
-							className={`panel-drawer drawer-left ${drawer === "left" ? "open" : ""}${
-								isMobile ? "" : leftCollapsed ? " hidden" : ""
-							}`}
-						>
-							<LeftPanel
-								quickAskReferenceMenus={chat.settings?.quickAskReferenceMenus !== false}
-								botDraftPrompt={chat.settings?.botDraftPrompt}
-								botDraftDefaultPrompt={chat.settings?.botDraftDefaultPrompt}
-								collapsible={!isMobile}
-								onToggleCollapse={toggleLeft}
-								panelSend={panelSend}
-								onCreateCli={openNativeCliCreate}
-								active={!isMobile || drawer === "left"}
-								unreadConvKeys={unreadConvKeys}
-								sessionFile={
-									activeGroupId ||
-									(chat.activeConversationId && chat.state?.conversationId !== chat.activeConversationId)
-										? null
-										: (chat.state?.sessionFile ?? null)
-								}
-								conversations={chat.conversations}
-								elsewhere={chat.elsewhere}
-								sessions={chat.sessions}
-								projects={chat.projects}
-								projectSessions={chat.projectSessions}
-								projectSessionsHasMore={chat.projectSessionsHasMore}
-								engine={chat.engine}
-								connectionEpoch={chat.connectionEpoch}
-								pathCompletions={chat.pathCompletions}
-								activeConversationId={activeGroupId ? "" : chat.activeConversationId}
-								sharedConversationOwner={chat.state?.sharedConversation?.owner}
-								activeGroupId={activeGroupId}
-								activeBotId={activeGroupId ? null : (chat.state?.bot?.id ?? null)}
-								uiContextSession={uiSlots["contextmenu.session"]}
-								uiLeftSessions={uiLeftSessions}
-								uiContextProject={uiSlots["contextmenu.project"]}
-								uiProjectsActions={uiLeftProjectsActions}
-								uiLeftProject={uiLeftProject}
-								uiRunningActions={uiLeftRunningActions}
-								uiHistoryActions={uiLeftHistoryActions}
-								uiSections={uiLeftSections}
-								renderPluginSectionBody={renderLeftPluginSectionBody}
-								uiLeftRunning={uiLeftRunning}
-								uiLeftHistory={uiLeftHistory}
-								uiPluginRunning={chat.pluginPanelGroups}
-								onPluginRunningAction={onPluginRunningAction}
-								onUiAction={onUiAction}
-								presetNames={presetNames}
-								transition={leftPanelTransition}
-								onOpenSandboxModal={openSandboxCreateModal}
-							/>
-						</div>
-						{!isMobile && !leftCollapsed && <ResizeHandle side="left" width={leftWidth} onResize={resizeLeft} />}
-						<main
-							className={`${wide ? "main wide-chat" : "main"}${hideModelRow ? " hide-model-row" : ""}${
-								chat.transition && !chat.transition.previewMessages?.length ? " main-transitioning" : ""
-							}${isMinimalEmpty ? " main-minimal-empty" : ""}`}
-						>
-							{Object.entries(cachedNativeClis).map(([id, info]) => {
-								const isCurrent = isNativeCliConversation && chat.state?.conversationId === id;
-								const active = isCurrent && chatPaneVisible && !chat.transition;
-								return (
-									<Suspense key={id} fallback={null}>
-										<div className={`native-cli-main ${isCurrent ? "" : "hidden"}`}>
+				<div className={`terminal-workspace terminal-workspace-${terminalSide}`}>
+					<div
+						ref={layoutRef}
+						className="layout"
+						style={{ "--left-w": `${leftWidth}px`, "--right-w": `${rightWidth}px` } as CSSProperties}
+					>
+						{isMobile ? (
+							<div className={`drawer-backdrop persistent${drawer ? " on" : ""}`} onClick={() => setDrawer(null)} />
+						) : (
+							drawer && <div className="drawer-backdrop" onClick={() => setDrawer(null)} />
+						)}
+						<SideDock side="left" items={uiSidebarLeft} barProps={sidebarBarProps} />
+						<div className={`view-pane ${view === "chat" || view === "terminal" || view === "git" ? "" : "hidden"}`}>
+							{!isMobile && leftCollapsed && <PanelRail side="left" onClick={toggleLeft} />}
+							<div
+								className={`panel-drawer drawer-left ${drawer === "left" ? "open" : ""}${
+									isMobile ? "" : leftCollapsed ? " hidden" : ""
+								}`}
+							>
+								<LeftPanel
+									quickAskReferenceMenus={chat.settings?.quickAskReferenceMenus !== false}
+									botDraftPrompt={chat.settings?.botDraftPrompt}
+									botDraftDefaultPrompt={chat.settings?.botDraftDefaultPrompt}
+									collapsible={!isMobile}
+									onToggleCollapse={toggleLeft}
+									panelSend={panelSend}
+									onCreateCli={openNativeCliCreate}
+									active={!isMobile || drawer === "left"}
+									unreadConvKeys={unreadConvKeys}
+									sessionFile={
+										activeGroupId ||
+										(chat.activeConversationId && chat.state?.conversationId !== chat.activeConversationId)
+											? null
+											: (chat.state?.sessionFile ?? null)
+									}
+									conversations={chat.conversations}
+									elsewhere={chat.elsewhere}
+									sessions={chat.sessions}
+									projects={chat.projects}
+									projectSessions={chat.projectSessions}
+									projectSessionsHasMore={chat.projectSessionsHasMore}
+									engine={chat.engine}
+									connectionEpoch={chat.connectionEpoch}
+									pathCompletions={chat.pathCompletions}
+									activeConversationId={activeGroupId ? "" : chat.activeConversationId}
+									sharedConversationOwner={chat.state?.sharedConversation?.owner}
+									activeGroupId={activeGroupId}
+									activeBotId={activeGroupId ? null : (chat.state?.bot?.id ?? null)}
+									uiContextSession={uiSlots["contextmenu.session"]}
+									uiLeftSessions={uiLeftSessions}
+									uiContextProject={uiSlots["contextmenu.project"]}
+									uiProjectsActions={uiLeftProjectsActions}
+									uiLeftProject={uiLeftProject}
+									uiRunningActions={uiLeftRunningActions}
+									uiHistoryActions={uiLeftHistoryActions}
+									uiSections={uiLeftSections}
+									renderPluginSectionBody={renderLeftPluginSectionBody}
+									uiLeftRunning={uiLeftRunning}
+									uiLeftHistory={uiLeftHistory}
+									uiPluginRunning={chat.pluginPanelGroups}
+									onPluginRunningAction={onPluginRunningAction}
+									onUiAction={onUiAction}
+									presetNames={presetNames}
+									transition={leftPanelTransition}
+									onOpenSandboxModal={openSandboxCreateModal}
+								/>
+							</div>
+							{!isMobile && !leftCollapsed && <ResizeHandle side="left" width={leftWidth} onResize={resizeLeft} />}
+							<main
+								className={`${wide ? "main wide-chat" : "main"}${hideModelRow ? " hide-model-row" : ""}${
+									chat.transition && !chat.transition.previewMessages?.length ? " main-transitioning" : ""
+								}${isMinimalEmpty ? " main-minimal-empty" : ""}`}
+							>
+								{Object.entries(cachedNativeClis).map(([id, info]) => {
+									const isCurrent = isNativeCliConversation && chat.state?.conversationId === id;
+									const active = isCurrent && chatPaneVisible && !chat.transition;
+									return (
+										<Suspense key={id} fallback={null}>
+											<div className={`native-cli-main ${isCurrent ? "" : "hidden"}`}>
+												<NativeCliPanel
+													chat={chat}
+													terminal={terminal}
+													send={send}
+													conversationId={id}
+													nativeCli={isCurrent && chat.state?.nativeCli ? chat.state.nativeCli : info.nativeCli}
+													active={active}
+													cwd={info.cwd}
+													onAddFiles={addNativeCliFiles}
+													pushNotice={pushNotice}
+												/>
+											</div>
+										</Suspense>
+									);
+								})}
+								{isNativeCliConversation && chat.state?.nativeCli && !cachedNativeClis[chat.state.conversationId] && (
+									<Suspense fallback={null}>
+										<div className="native-cli-main">
 											<NativeCliPanel
 												chat={chat}
 												terminal={terminal}
 												send={send}
-												conversationId={id}
-												nativeCli={isCurrent && chat.state?.nativeCli ? chat.state.nativeCli : info.nativeCli}
-												active={active}
-												cwd={info.cwd}
+												conversationId={chat.state.conversationId}
+												nativeCli={chat.state.nativeCli}
+												active={chatPaneVisible && !chat.transition}
+												cwd={chat.state.cwd}
 												onAddFiles={addNativeCliFiles}
 												pushNotice={pushNotice}
 											/>
 										</div>
 									</Suspense>
-								);
-							})}
-							{isNativeCliConversation && chat.state?.nativeCli && !cachedNativeClis[chat.state.conversationId] && (
-								<Suspense fallback={null}>
-									<div className="native-cli-main">
-										<NativeCliPanel
-											chat={chat}
-											terminal={terminal}
-											send={send}
-											conversationId={chat.state.conversationId}
-											nativeCli={chat.state.nativeCli}
-											active={chatPaneVisible && !chat.transition}
-											cwd={chat.state.cwd}
-											onAddFiles={addNativeCliFiles}
-											pushNotice={pushNotice}
-										/>
-									</div>
-								</Suspense>
-							)}
-							{!isNativeCliConversation && (
-								<div className="native-cli-chat-content">
-									{activeGroupId ? (
-										<Suspense fallback={null}>
-											<GroupConversation
-												key={activeGroupId}
-												roomId={activeGroupId}
-												active={chatPaneVisible}
-												onBack={() => setActiveGroupId(null)}
-											/>
-										</Suspense>
-									) : (
-										<>
-											{chat.transition && (
-												<div
-													className={`workspace-transition-bar phase-${chat.transition.phase}`}
-													role="status"
-													aria-live="polite"
-												>
-													<div className="workspace-transition-track">
-														<div
-															className="workspace-transition-fill"
-															style={{ width: `${Math.min(100, Math.max(8, chat.transition.progress))}%` }}
-														/>
-													</div>
-													<div className="workspace-transition-pill">
-														<span className="workspace-transition-spinner" aria-hidden="true" />
-														<span className="workspace-transition-text">
-															{transitionLabel(chat.transition, locale, t)}
-														</span>
-														<span className="workspace-transition-pct">{chat.transition.progress}%</span>
-													</div>
-												</div>
-											)}
-											{uiChatHeader.length > 0 && (
-												<div className="chat-header" role="toolbar">
-													{renderSlotToolbar(uiChatHeader, onUiAction)}
-												</div>
-											)}
-											{chat.state ? (
-												<>
-													{!sharedReadOnly && chat.state.bot && (
-														<div className="bot-chat-bar" role="status">
-															<FiCpu aria-hidden />
-															<span>{t("botChatWith", { name: chat.state.bot.name })}</span>
+								)}
+								{!isNativeCliConversation && (
+									<div className="native-cli-chat-content">
+										{activeGroupId ? (
+											<Suspense fallback={null}>
+												<GroupConversation
+													key={activeGroupId}
+													roomId={activeGroupId}
+													active={chatPaneVisible}
+													onBack={() => setActiveGroupId(null)}
+												/>
+											</Suspense>
+										) : (
+											<>
+												{chat.transition && (
+													<div
+														className={`workspace-transition-bar phase-${chat.transition.phase}`}
+														role="status"
+														aria-live="polite"
+													>
+														<div className="workspace-transition-track">
+															<div
+																className="workspace-transition-fill"
+																style={{ width: `${Math.min(100, Math.max(8, chat.transition.progress))}%` }}
+															/>
 														</div>
-													)}
-													{!sharedReadOnly && chat.state.sandbox && (
-														<div className="sandbox-banner" role="region" aria-label={chat.state.sandbox.name}>
-															<div className="sandbox-banner-info">
-																<span className="sandbox-banner-title">
-																	<LuFlaskConical className="sandbox-banner-icon" aria-hidden />
-																	{t("sandboxBannerTitle", { name: chat.state.sandbox.name })}
-																	<span
-																		className={`lp-sandbox-badge ${chat.state.sandbox.ephemeral ? "ephemeral" : "permanent"}`}
-																	>
-																		{chat.state.sandbox.ephemeral
-																			? t("sandboxBadgeEphemeral")
-																			: t("sandboxBadgePermanent")}
-																	</span>
-																</span>
-																<span className="sandbox-banner-desc">
-																	{chat.state.sandbox.sourcePath
-																		? t("sandboxBannerSourceDesc", { source: chat.state.sandbox.sourcePath })
-																		: t("sandboxBannerBlankDesc")}
-																</span>
+														<div className="workspace-transition-pill">
+															<span className="workspace-transition-spinner" aria-hidden="true" />
+															<span className="workspace-transition-text">
+																{transitionLabel(chat.transition, locale, t)}
+															</span>
+															<span className="workspace-transition-pct">{chat.transition.progress}%</span>
+														</div>
+													</div>
+												)}
+												{uiChatHeader.length > 0 && (
+													<div className="chat-header" role="toolbar">
+														{renderSlotToolbar(uiChatHeader, onUiAction)}
+													</div>
+												)}
+												{chat.state ? (
+													<>
+														{!sharedReadOnly && chat.state.bot && (
+															<div className="bot-chat-bar" role="status">
+																<FiCpu aria-hidden />
+																<span>{t("botChatWith", { name: chat.state.bot.name })}</span>
 															</div>
-															<div className="sandbox-banner-actions">
-																{chat.state.sandbox.ephemeral && (
+														)}
+														{!sharedReadOnly && chat.state.sandbox && (
+															<div className="sandbox-banner" role="region" aria-label={chat.state.sandbox.name}>
+																<div className="sandbox-banner-info">
+																	<span className="sandbox-banner-title">
+																		<LuFlaskConical className="sandbox-banner-icon" aria-hidden />
+																		{t("sandboxBannerTitle", { name: chat.state.sandbox.name })}
+																		<span
+																			className={`lp-sandbox-badge ${chat.state.sandbox.ephemeral ? "ephemeral" : "permanent"}`}
+																		>
+																			{chat.state.sandbox.ephemeral
+																				? t("sandboxBadgeEphemeral")
+																				: t("sandboxBadgePermanent")}
+																		</span>
+																	</span>
+																	<span className="sandbox-banner-desc">
+																		{chat.state.sandbox.sourcePath
+																			? t("sandboxBannerSourceDesc", { source: chat.state.sandbox.sourcePath })
+																			: t("sandboxBannerBlankDesc")}
+																	</span>
+																</div>
+																<div className="sandbox-banner-actions">
+																	{chat.state.sandbox.ephemeral && (
+																		<button
+																			type="button"
+																			className="sandbox-banner-btn"
+																			title={t("sandboxActionPersistTip")}
+																			onClick={() => send({ type: "persist_sandbox", path: chat.state?.sandbox?.path })}
+																		>
+																			<FiBookmark aria-hidden /> {t("sandboxActionPersist")}
+																		</button>
+																	)}
+																	{chat.state.sandbox.sourcePath && (
+																		<button
+																			type="button"
+																			className="sandbox-banner-btn primary"
+																			title={t("sandboxActionApplySourceTip")}
+																			onClick={() => setSandboxModalMode("apply")}
+																		>
+																			<FiCheck aria-hidden /> {t("sandboxActionApplySource")}
+																		</button>
+																	)}
 																	<button
 																		type="button"
 																		className="sandbox-banner-btn"
-																		title={t("sandboxActionPersistTip")}
-																		onClick={() => send({ type: "persist_sandbox", path: chat.state?.sandbox?.path })}
+																		title={t("sandboxActionPromoteTip")}
+																		onClick={() => setSandboxModalMode("promote")}
 																	>
-																		<FiBookmark aria-hidden /> {t("sandboxActionPersist")}
+																		<FiUpload aria-hidden /> {t("sandboxActionPromote")}
 																	</button>
-																)}
-																{chat.state.sandbox.sourcePath && (
 																	<button
 																		type="button"
-																		className="sandbox-banner-btn primary"
-																		title={t("sandboxActionApplySourceTip")}
-																		onClick={() => setSandboxModalMode("apply")}
+																		className="sandbox-banner-btn"
+																		title={t("sandboxActionResetTip")}
+																		onClick={() => {
+																			const sbx = chat.state?.sandbox;
+																			if (!sbx) return;
+																			if (window.confirm(t("sandboxActionResetConfirm", { name: sbx.name }))) {
+																				send({ type: "reset_sandbox", path: sbx.path });
+																			}
+																		}}
 																	>
-																		<FiCheck aria-hidden /> {t("sandboxActionApplySource")}
+																		<FiRefreshCw aria-hidden /> {t("sandboxActionReset")}
 																	</button>
-																)}
+																	<button
+																		type="button"
+																		className="sandbox-banner-btn danger"
+																		title={t("sandboxActionDestroyTip")}
+																		onClick={() => {
+																			const sbx = chat.state?.sandbox;
+																			if (!sbx) return;
+																			if (window.confirm(t("sandboxActionDestroyConfirm", { name: sbx.name }))) {
+																				send({ type: "destroy_sandbox", path: sbx.path });
+																			}
+																		}}
+																	>
+																		<FiTrash2 aria-hidden /> {t("sandboxActionDestroy")}
+																	</button>
+																</div>
+															</div>
+														)}
+
+														{chat.state.isEphemeral && (
+															<div className="ephemeral-banner">
+																<span>🎭 {t("ephemeralBannerText")}</span>
 																<button
 																	type="button"
-																	className="sandbox-banner-btn"
-																	title={t("sandboxActionPromoteTip")}
-																	onClick={() => setSandboxModalMode("promote")}
+																	className="ephemeral-save"
+																	onClick={() => send({ type: "persist_conversation", id: activeConvId })}
 																>
-																	<FiUpload aria-hidden /> {t("sandboxActionPromote")}
-																</button>
-																<button
-																	type="button"
-																	className="sandbox-banner-btn"
-																	title={t("sandboxActionResetTip")}
-																	onClick={() => {
-																		const sbx = chat.state?.sandbox;
-																		if (!sbx) return;
-																		if (window.confirm(t("sandboxActionResetConfirm", { name: sbx.name }))) {
-																			send({ type: "reset_sandbox", path: sbx.path });
-																		}
-																	}}
-																>
-																	<FiRefreshCw aria-hidden /> {t("sandboxActionReset")}
-																</button>
-																<button
-																	type="button"
-																	className="sandbox-banner-btn danger"
-																	title={t("sandboxActionDestroyTip")}
-																	onClick={() => {
-																		const sbx = chat.state?.sandbox;
-																		if (!sbx) return;
-																		if (window.confirm(t("sandboxActionDestroyConfirm", { name: sbx.name }))) {
-																			send({ type: "destroy_sandbox", path: sbx.path });
-																		}
-																	}}
-																>
-																	<FiTrash2 aria-hidden /> {t("sandboxActionDestroy")}
+																	💾 {t("saveEphemeral")}
 																</button>
 															</div>
-														</div>
-													)}
+														)}
+														<MessageList
+															quickAskTranslateEnabled={chat.settings?.quickAskTranslateEnabled !== false}
+															uiMessageActions={uiSlots["message.actions"]}
+															uiContextMessage={uiSlots["contextmenu.message"]}
+															uiContextToolCall={uiSlots["contextmenu.toolcall"]}
+															uiToolCardFooter={uiSlots["tool.card.footer"]}
+															uiChatEmpty={uiChatEmpty}
+															onUiAction={onUiAction}
+															key={
+																chat.transition?.previewMessages?.length
+																	? (chat.transition.previewConversationId ?? chat.transition.target)
+																	: (chat.state.conversationId ?? "boot")
+															}
+															preview={Boolean(chat.transition?.previewMessages?.length)}
+															state={
+																chat.transition?.previewMessages?.length
+																	? {
+																			...chat.state,
+																			conversationId: chat.transition.previewConversationId ?? chat.transition.target,
+																			sessionFile: chat.transition.previewSessionFile,
+																			historyStart: 0,
+																			historyTotal: chat.transition.previewMessages.length,
+																			messages: chat.transition.previewMessages,
+																			streamingMessage: null,
+																			isStreaming: false,
+																			pendingQuestion: null,
+																			pendingApproval: null,
+																		}
+																	: chat.state
+															}
+															liveOutputs={chat.liveOutputs}
+															toolStatuses={chat.toolStatuses}
+															onEdit={onEditMessage}
+															onKillBash={() => {
+																const conversationId = chat.state?.conversationId;
+																if (conversationId && !chat.transition) send({ type: "abort_bash", conversationId });
+															}}
+															onRetry={() => {
+																if (send({ type: "retry_last" })) {
+																	const m = chat.state?.model;
+																	if (m) recordModelUsage(`${m.provider}/${m.id}`);
+																}
+															}}
+															onRemoveQueued={onRemoveQueued}
+															onRecallQueued={onRecallQueued}
+															thinkingWrap={chat.settings?.thinkingWrap ?? true}
+															toolsWrap={chat.settings?.toolsWrap ?? true}
+															toolImages={chat.settings?.toolImagesEnabled ?? true}
+															keepRecent={chat.settings?.keepRecentMessages}
+															reversePagination={chat.settings?.reversePagination ?? false}
+															minimalNewChat={chat.settings?.minimalNewChat ?? false}
+															reasking={
+																!!chat.reaskConversationId && chat.reaskConversationId === chat.state?.conversationId
+															}
+															jumpTarget={searchJump}
+															onJumpDone={() => setSearchJump(null)}
+															urlJumpMessageId={
+																urlJump && urlJump.sessionId === chat.state.sessionId ? urlJump.messageId : null
+															}
+															onUrlJumpDone={() => setUrlJump(null)}
+															userPromptNonce={userPromptNonce}
+														/>
+													</>
+												) : (
+													<div className="boot-wait">{chat.ready ? t("loadingSession") : t("connectingServer")}</div>
+												)}
 
-													{chat.state.isEphemeral && (
-														<div className="ephemeral-banner">
-															<span>🎭 {t("ephemeralBannerText")}</span>
+												{chat.settings?.goalModeEnabled !== false && (
+													<div className="goalbar-slot">
+														<GoalBar
+															goal={chat.goal}
+															models={chat.models}
+															modelsLoading={chat.modelsLoading}
+															activeConversationId={chat.activeConversationId}
+															uiGoalbarActions={uiGoalbarActions}
+															onUiAction={onUiAction}
+														/>
+													</div>
+												)}
+												{chat.dialog && <Dialog dialog={chat.dialog} />}
+												{pluginDialog && (
+													<div className="dialog-inline" data-dialog-kind={pluginDialog.kind}>
+														<div className="dialog-head">
+															<span className="dialog-badge">{t("pluginRequest")}</span>
+															{pluginDialog.title && <span className="dialog-title">{pluginDialog.title}</span>}
 															<button
 																type="button"
-																className="ephemeral-save"
-																onClick={() => send({ type: "persist_conversation", id: activeConvId })}
+																className="dialog-dismiss"
+																title={t("cancel")}
+																onClick={() => {
+																	const cur = pluginDialogRef.current;
+																	pluginDialogRef.current = null;
+																	setPluginDialog(null);
+																	try {
+																		if (cur?.kind === "confirm") cur.resolve(false);
+																		else cur?.resolve({ ok: false });
+																	} catch {}
+																}}
 															>
-																💾 {t("saveEphemeral")}
+																✕
 															</button>
 														</div>
-													)}
-													<MessageList
-														quickAskTranslateEnabled={chat.settings?.quickAskTranslateEnabled !== false}
-														uiMessageActions={uiSlots["message.actions"]}
-														uiContextMessage={uiSlots["contextmenu.message"]}
-														uiContextToolCall={uiSlots["contextmenu.toolcall"]}
-														uiToolCardFooter={uiSlots["tool.card.footer"]}
-														uiChatEmpty={uiChatEmpty}
-														onUiAction={onUiAction}
-														key={
-															chat.transition?.previewMessages?.length
-																? (chat.transition.previewConversationId ?? chat.transition.target)
-																: (chat.state.conversationId ?? "boot")
-														}
-														preview={Boolean(chat.transition?.previewMessages?.length)}
-														state={
-															chat.transition?.previewMessages?.length
-																? {
-																		...chat.state,
-																		conversationId: chat.transition.previewConversationId ?? chat.transition.target,
-																		sessionFile: chat.transition.previewSessionFile,
-																		historyStart: 0,
-																		historyTotal: chat.transition.previewMessages.length,
-																		messages: chat.transition.previewMessages,
-																		streamingMessage: null,
-																		isStreaming: false,
-																		pendingQuestion: null,
-																		pendingApproval: null,
-																	}
-																: chat.state
-														}
-														liveOutputs={chat.liveOutputs}
-														toolStatuses={chat.toolStatuses}
-														onEdit={onEditMessage}
-														onKillBash={() => {
-															const conversationId = chat.state?.conversationId;
-															if (conversationId && !chat.transition) send({ type: "abort_bash", conversationId });
-														}}
-														onRetry={() => {
-															if (send({ type: "retry_last" })) {
-																const m = chat.state?.model;
-																if (m) recordModelUsage(`${m.provider}/${m.id}`);
-															}
-														}}
-														onRemoveQueued={onRemoveQueued}
-														onRecallQueued={onRecallQueued}
-														thinkingWrap={chat.settings?.thinkingWrap ?? true}
-														toolsWrap={chat.settings?.toolsWrap ?? true}
-														toolImages={chat.settings?.toolImagesEnabled ?? true}
-														keepRecent={chat.settings?.keepRecentMessages}
-														reversePagination={chat.settings?.reversePagination ?? false}
-														minimalNewChat={chat.settings?.minimalNewChat ?? false}
-														reasking={
-															!!chat.reaskConversationId && chat.reaskConversationId === chat.state?.conversationId
-														}
-														jumpTarget={searchJump}
-														onJumpDone={() => setSearchJump(null)}
-														urlJumpMessageId={
-															urlJump && urlJump.sessionId === chat.state.sessionId ? urlJump.messageId : null
-														}
-														onUrlJumpDone={() => setUrlJump(null)}
-														userPromptNonce={userPromptNonce}
-													/>
-												</>
-											) : (
-												<div className="boot-wait">{chat.ready ? t("loadingSession") : t("connectingServer")}</div>
-											)}
-
-											{chat.settings?.goalModeEnabled !== false && (
-												<div className="goalbar-slot">
-													<GoalBar
-														goal={chat.goal}
-														models={chat.models}
-														modelsLoading={chat.modelsLoading}
-														activeConversationId={chat.activeConversationId}
-														uiGoalbarActions={uiGoalbarActions}
-														onUiAction={onUiAction}
-													/>
-												</div>
-											)}
-											{chat.dialog && <Dialog dialog={chat.dialog} />}
-											{pluginDialog && (
-												<div className="dialog-inline" data-dialog-kind={pluginDialog.kind}>
-													<div className="dialog-head">
-														<span className="dialog-badge">{t("pluginRequest")}</span>
-														{pluginDialog.title && <span className="dialog-title">{pluginDialog.title}</span>}
-														<button
-															type="button"
-															className="dialog-dismiss"
-															title={t("cancel")}
-															onClick={() => {
-																const cur = pluginDialogRef.current;
-																pluginDialogRef.current = null;
-																setPluginDialog(null);
-																try {
-																	if (cur?.kind === "confirm") cur.resolve(false);
-																	else cur?.resolve({ ok: false });
-																} catch {}
-															}}
-														>
-															✕
-														</button>
-													</div>
-													{pluginDialog.kind === "select" && (
-														<div className="dialog-options">
-															{(pluginDialog.options ?? []).map((opt, i) => {
-																const sel = pluginDialog.multi ? pluginDialogSel.includes(i) : false;
-																return (
+														{pluginDialog.kind === "select" && (
+															<div className="dialog-options">
+																{(pluginDialog.options ?? []).map((opt, i) => {
+																	const sel = pluginDialog.multi ? pluginDialogSel.includes(i) : false;
+																	return (
+																		<button
+																			type="button"
+																			key={i}
+																			className={`dialog-option ${sel ? "sel" : ""}`}
+																			title={opt.description}
+																			onClick={() => {
+																				if (pluginDialog.multi) {
+																					setPluginDialogSel((prev) =>
+																						prev.includes(i) ? prev.filter((x) => x !== i) : [...prev, i],
+																					);
+																					return;
+																				}
+																				const cur = pluginDialogRef.current;
+																				pluginDialogRef.current = null;
+																				setPluginDialog(null);
+																				try {
+																					cur?.resolve({ ok: true, selected: [opt.label] });
+																				} catch {}
+																			}}
+																		>
+																			{opt.label}
+																			{opt.description && <span className="dialog-hint">{opt.description}</span>}
+																		</button>
+																	);
+																})}
+																{(pluginDialog.options ?? []).length === 0 && (
+																	<div className="dialog-hint">{t("noOptions")}</div>
+																)}
+																{pluginDialog.multi && (
+																	<div className="dialog-actions">
+																		<button
+																			type="button"
+																			className="btn primary"
+																			onClick={() => {
+																				const cur = pluginDialogRef.current;
+																				const labels = (cur?.options ?? [])
+																					.filter((_, idx) => pluginDialogSel.includes(idx))
+																					.map((o) => o.label);
+																				pluginDialogRef.current = null;
+																				setPluginDialog(null);
+																				try {
+																					cur?.resolve({ ok: true, selected: labels });
+																				} catch {}
+																			}}
+																		>
+																			{t("ok")}
+																		</button>
+																	</div>
+																)}
+															</div>
+														)}
+														{pluginDialog.kind === "confirm" && (
+															<div className="dialog-body">
+																<div className="dialog-actions">
 																	<button
 																		type="button"
-																		key={i}
-																		className={`dialog-option ${sel ? "sel" : ""}`}
-																		title={opt.description}
+																		className="btn"
 																		onClick={() => {
-																			if (pluginDialog.multi) {
-																				setPluginDialogSel((prev) =>
-																					prev.includes(i) ? prev.filter((x) => x !== i) : [...prev, i],
-																				);
-																				return;
-																			}
 																			const cur = pluginDialogRef.current;
 																			pluginDialogRef.current = null;
 																			setPluginDialog(null);
 																			try {
-																				cur?.resolve({ ok: true, selected: [opt.label] });
+																				cur?.resolve(false);
 																			} catch {}
 																		}}
 																	>
-																		{opt.label}
-																		{opt.description && <span className="dialog-hint">{opt.description}</span>}
+																		{t("cancel")}
 																	</button>
-																);
-															})}
-															{(pluginDialog.options ?? []).length === 0 && (
-																<div className="dialog-hint">{t("noOptions")}</div>
-															)}
-															{pluginDialog.multi && (
-																<div className="dialog-actions">
 																	<button
 																		type="button"
 																		className="btn primary"
 																		onClick={() => {
 																			const cur = pluginDialogRef.current;
-																			const labels = (cur?.options ?? [])
-																				.filter((_, idx) => pluginDialogSel.includes(idx))
-																				.map((o) => o.label);
 																			pluginDialogRef.current = null;
 																			setPluginDialog(null);
 																			try {
-																				cur?.resolve({ ok: true, selected: labels });
+																				cur?.resolve(true);
 																			} catch {}
 																		}}
 																	>
 																		{t("ok")}
 																	</button>
 																</div>
-															)}
-														</div>
-													)}
-													{pluginDialog.kind === "confirm" && (
-														<div className="dialog-body">
-															<div className="dialog-actions">
-																<button
-																	type="button"
-																	className="btn"
-																	onClick={() => {
-																		const cur = pluginDialogRef.current;
-																		pluginDialogRef.current = null;
-																		setPluginDialog(null);
-																		try {
-																			cur?.resolve(false);
-																		} catch {}
-																	}}
-																>
-																	{t("cancel")}
-																</button>
-																<button
-																	type="button"
-																	className="btn primary"
-																	onClick={() => {
-																		const cur = pluginDialogRef.current;
-																		pluginDialogRef.current = null;
-																		setPluginDialog(null);
-																		try {
-																			cur?.resolve(true);
-																		} catch {}
-																	}}
-																>
-																	{t("ok")}
-																</button>
 															</div>
-														</div>
-													)}
-													{pluginDialog.kind === "input" && (
-														<div className="dialog-body">
-															<input
-																className="dialog-input"
-																value={pluginDialogInput}
-																placeholder={pluginDialog.placeholder || t("inputPlaceholder")}
-																autoFocus
-																onChange={(e) => setPluginDialogInput(e.target.value)}
-																onKeyDown={(e) => {
-																	if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-																		const cur = pluginDialogRef.current;
-																		pluginDialogRef.current = null;
-																		setPluginDialog(null);
-																		try {
-																			cur?.resolve({ ok: true, value: pluginDialogInput });
-																		} catch {}
-																	}
-																}}
-															/>
-															<div className="dialog-actions">
-																<button
-																	type="button"
-																	className="btn"
-																	onClick={() => {
-																		const cur = pluginDialogRef.current;
-																		pluginDialogRef.current = null;
-																		setPluginDialog(null);
-																		try {
-																			cur?.resolve({ ok: false });
-																		} catch {}
+														)}
+														{pluginDialog.kind === "input" && (
+															<div className="dialog-body">
+																<input
+																	className="dialog-input"
+																	value={pluginDialogInput}
+																	placeholder={pluginDialog.placeholder || t("inputPlaceholder")}
+																	autoFocus
+																	onChange={(e) => setPluginDialogInput(e.target.value)}
+																	onKeyDown={(e) => {
+																		if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+																			const cur = pluginDialogRef.current;
+																			pluginDialogRef.current = null;
+																			setPluginDialog(null);
+																			try {
+																				cur?.resolve({ ok: true, value: pluginDialogInput });
+																			} catch {}
+																		}
 																	}}
-																>
-																	{t("cancel")}
-																</button>
-																<button
-																	type="button"
-																	className="btn primary"
-																	onClick={() => {
-																		const cur = pluginDialogRef.current;
-																		pluginDialogRef.current = null;
-																		setPluginDialog(null);
-																		try {
-																			cur?.resolve({ ok: true, value: pluginDialogInput });
-																		} catch {}
-																	}}
-																>
-																	{t("ok")}
-																</button>
+																/>
+																<div className="dialog-actions">
+																	<button
+																		type="button"
+																		className="btn"
+																		onClick={() => {
+																			const cur = pluginDialogRef.current;
+																			pluginDialogRef.current = null;
+																			setPluginDialog(null);
+																			try {
+																				cur?.resolve({ ok: false });
+																			} catch {}
+																		}}
+																	>
+																		{t("cancel")}
+																	</button>
+																	<button
+																		type="button"
+																		className="btn primary"
+																		onClick={() => {
+																			const cur = pluginDialogRef.current;
+																			pluginDialogRef.current = null;
+																			setPluginDialog(null);
+																			try {
+																				cur?.resolve({ ok: true, value: pluginDialogInput });
+																			} catch {}
+																		}}
+																	>
+																		{t("ok")}
+																	</button>
+																</div>
 															</div>
-														</div>
+														)}
+													</div>
+												)}
+												<QuestionQueue
+													questions={resolveQuestionQueue(
+														chat.questionQueue,
+														chat.question,
+														chat.remoteQuestion,
+														chat.globalQuestions,
+														chat.state?.sharedConversation?.owner,
 													)}
-												</div>
-											)}
-											<QuestionQueue
-												questions={resolveQuestionQueue(
-													chat.questionQueue,
-													chat.question,
-													chat.remoteQuestion,
-													chat.globalQuestions,
-													chat.state?.sharedConversation?.owner,
-												)}
-												activeConversationId={activeConvId}
-												currentCwd={chat.state?.cwd}
-												mode={chat.settings?.questionPresentation ?? "queue"}
-											/>
-											<ToolApprovalDialog
-												approvals={mergeOwnedPending(
-													chat.approvals,
-													chat.globalApprovals,
-													chat.state?.sharedConversation?.owner,
-												)}
-												activeConversationId={activeConvId}
-												mode={chat.settings?.toolApprovalPresentation ?? "all"}
-											/>
-											<PlanBoard
-												plan={
-													chat.activeConversationId && chat.state?.conversationId !== chat.activeConversationId
-														? null
-														: chat.state?.plan
-												}
-											/>
-											{Object.entries(attachmentProgress).map(([id, item]) => (
-												<div key={id} role="status">
-													{item.percent === undefined
-														? t("uploadPreparing", { name: item.name })
-														: t("uploadReading", { name: item.name, percent: item.percent })}
-													<progress max={100} value={item.percent} aria-label={item.name} />
-												</div>
-											))}
-											{sharedReadOnly ? (
-												<div className="sound-hint" role="status">
-													Read-only conversation. Questions and approvals remain available above.
-												</div>
-											) : (
-												<ChatInput
-													composerLeading={uiSlots["composer.leading"]}
-													composerActions={uiSlots["composer.actions"]}
-													onUiAction={onUiAction}
-													streaming={chat.state?.isStreaming ?? false}
-													onAbort={handleAbort}
-													planMode={chat.state?.planMode ?? false}
-													messages={chat.state?.messages ?? EMPTY_MESSAGES}
-													slashCommands={chat.slashCommands}
-													modelState={modelState}
-													models={chat.models}
-													modelsLoading={chat.modelsLoading}
-													providerKeys={chat.providerKeys}
-													providers={chat.providers}
-													defaultModel={chat.defaultModel}
-													attachments={attachments}
-													onRemoveAttachment={removeAttachmentCb}
-													onAnnotateImage={annotateImageCb}
-													onAddImageFiles={addImageFilesCb}
-													onAddLocalFiles={addLocalFilesCb}
-													onAddPathAttachment={addPathAttachmentCb}
-													fileSearch={chat.fileSearch}
-													onSearchFiles={searchFilesCb}
-													onNotice={pushNotice}
-													onManageModels={openManageModels}
-													onSent={handleSent}
-													quickPhrases={chat.settings?.quickPhrases ?? []}
-													quickPhrasesEnabled={
-														zenMode
-															? false
-															: (chat.settings?.quickPhrasesEnabled ?? true) &&
-																(!chat.settings?.minimalNewChat ||
-																	(chat.state?.messages?.length ?? 0) > 0 ||
-																	!!chat.state?.streamingMessage ||
-																	!!chat.state?.isStreaming ||
-																	(!!chat.reaskConversationId &&
-																		chat.reaskConversationId === chat.state?.conversationId))
-													}
-													recallDrafts={recallDrafts}
-													dshPermCurrent={chat.state?.permission ?? null}
-													claudePermCurrent={chat.claudePermission?.current ?? null}
-													claudePermModes={chat.claudePermission?.modes}
-													dshPermOptions={chat.dshPermission?.options ?? undefined}
-													dshPermDefault={chat.dshPermission?.defaultPreset}
-													dshPreset={chat.state?.agentPreset ?? null}
-													dshPresets={chat.dshPresets?.presets ?? undefined}
-													dshPresetDefault={chat.dshPresets?.defaultPreset}
-													dshBlank={(chat.state?.messages?.length ?? 0) === 0}
-													conversationId={chat.activeConversationId || chat.state?.conversationId || ""}
-													sessionDraft={chat.state?.draft ?? null}
-													sessionId={chat.state?.sessionId ?? ""}
-													preserveDraftAcrossConversations={chat.settings?.preserveDraftAcrossConversations ?? false}
-													botDraftPrompt={chat.settings?.botDraftPrompt}
-													botDraftDefaultPrompt={chat.settings?.botDraftDefaultPrompt}
-													activeBotId={chat.state?.bot?.id ?? null}
-													goal={chat.goal}
-													goalModeEnabled={chat.settings?.goalModeEnabled !== false}
+													activeConversationId={activeConvId}
+													currentCwd={chat.state?.cwd}
+													mode={chat.settings?.questionPresentation ?? "queue"}
 												/>
-											)}
-										</>
-									)}
-								</div>
-							)}
-						</main>
-						{!isMobile && !rightCollapsed && <ResizeHandle side="right" width={rightWidth} onResize={resizeRight} />}
-						<div
-							className={`panel-drawer drawer-right ${drawer === "right" ? "open" : ""}${
-								isMobile ? "" : rightCollapsed ? " hidden" : ""
-							}`}
-						>
-							<RightPanel
-								desktopVisible={chatPaneVisible && (isMobile ? drawer === "right" : !rightCollapsed)}
-								quickAskReferenceMenus={chat.settings?.quickAskReferenceMenus !== false}
-								collapsible={!isMobile}
-								onToggleCollapse={toggleRight}
-								panelSend={panelSend}
-								files={chat.files}
-								fileSearch={chat.fileSearch}
-								fileChanged={chat.fileChanged}
-								widgets={chat.widgets}
-								onAttach={(path, name, mode, isDir) => {
-									setDrawer(null);
-									attach(path, name, mode, isDir);
-								}}
-								onPreview={(path, name) => {
-									setDrawer(null);
-									openFile(path, name);
-								}}
-								onOpenInEditor={
-									enabledPlugins.some((p) => p.id === "vscode-editor")
-										? (path) => {
-												setDrawer(null);
-												openInVscodeEditor(path);
-											}
-										: undefined
-								}
-								onNotice={(level, text) => pushNotice(level, text)}
-								uiRightPanelTabs={uiSlots["rightpanel.tabs"]}
-								uiContextFile={uiSlots["contextmenu.file"]}
-								plugins={enabledPlugins}
-								pluginsEpoch={chat.pluginsEpoch}
-								send={send}
-								scmTab={scmTab}
-								onActiveTabChange={(id) => {
-									setRightTab(id);
-									if (rightCollapsed) return;
-									setView((prev) => {
-										if (id === RIGHT_TAB_SCM) return prev === "terminal" ? prev : "git";
-										return prev === "git" ? (termDrawerOpen ? "terminal" : "chat") : prev;
-									});
-								}}
-							/>
-						</div>
-						{!isMobile && rightCollapsed && <PanelRail side="right" onClick={toggleRight} />}
-					</div>
-					<div className={`view-pane ${view === "canvas" ? "" : "hidden"}`}>
-						<DeferredMount active={view === "canvas"}>
-							<CanvasStudio
-								send={send}
-								active={view === "canvas"}
-								models={chat.models}
-								defaultModel={chat.defaultModel}
-								installedSkills={chat.settings?.skills}
-								projects={chat.projects}
-								workspaceRoots={chat.state?.workspaceRoots ?? []}
-								pathCompletions={chat.pathCompletions}
-								currentCwd={chat.state?.cwd || "."}
-							/>
-						</DeferredMount>
-					</div>
-					{view === "worktrees" && (
-						<div className="view-pane">
-							<WorktreeView
-								worktree={chat.state?.worktree}
-								onRefresh={refreshWorktrees}
-								onSwitch={(path) => {
-									pendingWorktreeSwitch.current = { source: chat.state?.cwd ?? "", target: path };
-									send({ type: "switch_worktree", path });
-								}}
-								onRemove={(path) => send({ type: "remove_worktree", path })}
-								onBack={() => {
-									setView("chat");
-									focusComposer();
-								}}
-							/>
-						</div>
-					)}
-					<div className={`view-pane ${view === "devices" ? "" : "hidden"}`}>
-						<DeferredMount active={view === "devices"}>
-							<DeviceCenter
-								pathCompletions={chat.pathCompletions}
-								plugins={chat.plugins}
-								pluginsEpoch={chat.pluginsEpoch}
-							/>
-						</DeferredMount>
-					</div>
-					{pluginViews.map((entry) => {
-						const name = `plugin:${entry.info.id}` as ViewName;
-						return (
-							<div key={entry.info.id} className={`view-pane ${view === name ? "" : "hidden"}`}>
-								<PluginView entry={entry} />
+												<ToolApprovalDialog
+													approvals={mergeOwnedPending(
+														chat.approvals,
+														chat.globalApprovals,
+														chat.state?.sharedConversation?.owner,
+													)}
+													activeConversationId={activeConvId}
+													mode={chat.settings?.toolApprovalPresentation ?? "all"}
+												/>
+												<PlanBoard
+													plan={
+														chat.activeConversationId && chat.state?.conversationId !== chat.activeConversationId
+															? null
+															: chat.state?.plan
+													}
+												/>
+												{Object.entries(attachmentProgress).map(([id, item]) => (
+													<div key={id} role="status">
+														{item.percent === undefined
+															? t("uploadPreparing", { name: item.name })
+															: t("uploadReading", { name: item.name, percent: item.percent })}
+														<progress max={100} value={item.percent} aria-label={item.name} />
+													</div>
+												))}
+												{sharedReadOnly ? (
+													<div className="sound-hint" role="status">
+														Read-only conversation. Questions and approvals remain available above.
+													</div>
+												) : (
+													<ChatInput
+														composerLeading={uiSlots["composer.leading"]}
+														composerActions={uiSlots["composer.actions"]}
+														onUiAction={onUiAction}
+														streaming={chat.state?.isStreaming ?? false}
+														onAbort={handleAbort}
+														planMode={chat.state?.planMode ?? false}
+														messages={chat.state?.messages ?? EMPTY_MESSAGES}
+														slashCommands={chat.slashCommands}
+														modelState={modelState}
+														models={chat.models}
+														modelsLoading={chat.modelsLoading}
+														providerKeys={chat.providerKeys}
+														providers={chat.providers}
+														defaultModel={chat.defaultModel}
+														attachments={attachments}
+														onRemoveAttachment={removeAttachmentCb}
+														onAnnotateImage={annotateImageCb}
+														onAddImageFiles={addImageFilesCb}
+														onAddLocalFiles={addLocalFilesCb}
+														onAddPathAttachment={addPathAttachmentCb}
+														fileSearch={chat.fileSearch}
+														onSearchFiles={searchFilesCb}
+														onNotice={pushNotice}
+														onManageModels={openManageModels}
+														onSent={handleSent}
+														quickPhrases={chat.settings?.quickPhrases ?? []}
+														quickPhrasesEnabled={
+															zenMode
+																? false
+																: (chat.settings?.quickPhrasesEnabled ?? true) &&
+																	(!chat.settings?.minimalNewChat ||
+																		(chat.state?.messages?.length ?? 0) > 0 ||
+																		!!chat.state?.streamingMessage ||
+																		!!chat.state?.isStreaming ||
+																		(!!chat.reaskConversationId &&
+																			chat.reaskConversationId === chat.state?.conversationId))
+														}
+														recallDrafts={recallDrafts}
+														dshPermCurrent={chat.state?.permission ?? null}
+														claudePermCurrent={chat.claudePermission?.current ?? null}
+														claudePermModes={chat.claudePermission?.modes}
+														dshPermOptions={chat.dshPermission?.options ?? undefined}
+														dshPermDefault={chat.dshPermission?.defaultPreset}
+														dshPreset={chat.state?.agentPreset ?? null}
+														dshPresets={chat.dshPresets?.presets ?? undefined}
+														dshPresetDefault={chat.dshPresets?.defaultPreset}
+														dshBlank={(chat.state?.messages?.length ?? 0) === 0}
+														conversationId={chat.activeConversationId || chat.state?.conversationId || ""}
+														sessionDraft={chat.state?.draft ?? null}
+														sessionId={chat.state?.sessionId ?? ""}
+														preserveDraftAcrossConversations={chat.settings?.preserveDraftAcrossConversations ?? false}
+														botDraftPrompt={chat.settings?.botDraftPrompt}
+														botDraftDefaultPrompt={chat.settings?.botDraftDefaultPrompt}
+														activeBotId={chat.state?.bot?.id ?? null}
+														goal={chat.goal}
+														goalModeEnabled={chat.settings?.goalModeEnabled !== false}
+													/>
+												)}
+											</>
+										)}
+									</div>
+								)}
+							</main>
+							{!isMobile && !rightCollapsed && <ResizeHandle side="right" width={rightWidth} onResize={resizeRight} />}
+							<div
+								className={`panel-drawer drawer-right ${drawer === "right" ? "open" : ""}${
+									isMobile ? "" : rightCollapsed ? " hidden" : ""
+								}`}
+							>
+								<RightPanel
+									desktopVisible={chatPaneVisible && (isMobile ? drawer === "right" : !rightCollapsed)}
+									quickAskReferenceMenus={chat.settings?.quickAskReferenceMenus !== false}
+									collapsible={!isMobile}
+									onToggleCollapse={toggleRight}
+									panelSend={panelSend}
+									files={chat.files}
+									fileSearch={chat.fileSearch}
+									fileChanged={chat.fileChanged}
+									widgets={chat.widgets}
+									onAttach={(path, name, mode, isDir) => {
+										setDrawer(null);
+										attach(path, name, mode, isDir);
+									}}
+									onPreview={(path, name) => {
+										setDrawer(null);
+										openFile(path, name);
+									}}
+									onOpenInEditor={
+										enabledPlugins.some((p) => p.id === "vscode-editor")
+											? (path) => {
+													setDrawer(null);
+													openInVscodeEditor(path);
+												}
+											: undefined
+									}
+									onNotice={(level, text) => pushNotice(level, text)}
+									uiRightPanelTabs={uiSlots["rightpanel.tabs"]}
+									uiContextFile={uiSlots["contextmenu.file"]}
+									plugins={enabledPlugins}
+									pluginsEpoch={chat.pluginsEpoch}
+									send={send}
+									scmTab={scmTab}
+									onActiveTabChange={(id) => {
+										setRightTab(id);
+										if (rightCollapsed) return;
+										setView((prev) => {
+											if (id === RIGHT_TAB_SCM) return prev === "terminal" ? prev : "git";
+											return prev === "git" ? (termDrawerOpen ? "terminal" : "chat") : prev;
+										});
+									}}
+								/>
 							</div>
-						);
-					})}
-					{view.startsWith("plugin:") && !pluginViews.some((v) => `plugin:${v.info.id}` === view) && (
-						<PluginViewFallback
-							pluginId={view.slice("plugin:".length)}
-							info={chat.plugins.find((p) => `plugin:${p.id}` === view)}
-							epoch={chat.pluginsEpoch}
-							failed={failedPluginViews.includes(view.slice("plugin:".length))}
+							{!isMobile && rightCollapsed && <PanelRail side="right" onClick={toggleRight} />}
+						</div>
+						<div className={`view-pane ${view === "canvas" ? "" : "hidden"}`}>
+							<DeferredMount active={view === "canvas"}>
+								<CanvasStudio
+									send={send}
+									active={view === "canvas"}
+									models={chat.models}
+									defaultModel={chat.defaultModel}
+									installedSkills={chat.settings?.skills}
+									projects={chat.projects}
+									workspaceRoots={chat.state?.workspaceRoots ?? []}
+									pathCompletions={chat.pathCompletions}
+									currentCwd={chat.state?.cwd || "."}
+								/>
+							</DeferredMount>
+						</div>
+						{view === "worktrees" && (
+							<div className="view-pane">
+								<WorktreeView
+									worktree={chat.state?.worktree}
+									onRefresh={refreshWorktrees}
+									onSwitch={(path) => {
+										pendingWorktreeSwitch.current = { source: chat.state?.cwd ?? "", target: path };
+										send({ type: "switch_worktree", path });
+									}}
+									onRemove={(path) => send({ type: "remove_worktree", path })}
+									onBack={() => {
+										setView("chat");
+										focusComposer();
+									}}
+								/>
+							</div>
+						)}
+						<div className={`view-pane ${view === "devices" ? "" : "hidden"}`}>
+							<DeferredMount active={view === "devices"}>
+								<DeviceCenter
+									pathCompletions={chat.pathCompletions}
+									plugins={chat.plugins}
+									pluginsEpoch={chat.pluginsEpoch}
+								/>
+							</DeferredMount>
+						</div>
+						{pluginViews.map((entry) => {
+							const name = `plugin:${entry.info.id}` as ViewName;
+							return (
+								<div key={entry.info.id} className={`view-pane ${view === name ? "" : "hidden"}`}>
+									<PluginView entry={entry} />
+								</div>
+							);
+						})}
+						{view.startsWith("plugin:") && !pluginViews.some((v) => `plugin:${v.info.id}` === view) && (
+							<PluginViewFallback
+								pluginId={view.slice("plugin:".length)}
+								info={chat.plugins.find((p) => `plugin:${p.id}` === view)}
+								epoch={chat.pluginsEpoch}
+								failed={failedPluginViews.includes(view.slice("plugin:".length))}
+							/>
+						)}
+						<SideDock side="right" items={uiSidebarRight} barProps={sidebarBarProps} />
+					</div>
+					<Suspense fallback={null}>
+						<BottomDock
+							open={termDrawerOpen && !sharedReadOnly}
+							collapsed={termCollapsed}
+							onToggleCollapse={() => setTermCollapsed((v) => !v)}
+							onHide={() => closeDrawer("terminal")}
+							tabs={sharedReadOnly ? [] : bottomDockTabs}
+							activeId={bottomTab}
+							onSelectTab={setBottomTab}
+							side={terminalSide}
+							onSideChange={(side) => saveTerminalDockPrefs({ side })}
 						/>
-					)}
-					<SideDock side="right" items={uiSidebarRight} barProps={sidebarBarProps} />
+					</Suspense>
 				</div>
-				<Suspense fallback={null}>
-					<BottomDock
-						open={termDrawerOpen}
-						collapsed={termCollapsed}
-						onToggleCollapse={() => setTermCollapsed((v) => !v)}
-						onHide={() => closeDrawer("terminal")}
-						tabs={bottomDockTabs}
-						activeId={bottomTab}
-						onSelectTab={setBottomTab}
-					/>
-				</Suspense>
 			</TemplateProvider>
 			<FooterBar
 				onCreateCli={openNativeCliCreate}

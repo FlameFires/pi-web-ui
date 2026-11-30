@@ -25,7 +25,9 @@ import {
 interface QuestionItem {
 	id: string;
 	question: string;
-	options?: { label: string }[];
+	header?: string;
+	detail?: string;
+	options?: { label: string; description?: string; preview?: string }[];
 	multiSelect?: boolean;
 }
 
@@ -351,7 +353,9 @@ export function QuestionDialog({
 						</span>
 					) : (
 						<div className="question-head">
+							{q.header && <span className="question-header-tag">{q.header}</span>}
 							<Markdown text={q.question} rawHtml />
+							{q.detail && <Markdown text={q.detail} rawHtml />}
 						</div>
 					)}
 					<div className="dialog-head-actions">
@@ -457,6 +461,8 @@ export function QuestionDialog({
 									<QuestionOption
 										key={o.label}
 										label={o.label}
+										description={o.description}
+										preview={o.preview}
 										multiSelect={!!q.multiSelect}
 										active={active}
 										keyNumber={keyNum}
@@ -514,12 +520,16 @@ export function QuestionDialog({
 
 function QuestionOption({
 	label,
+	description,
+	preview,
 	multiSelect,
 	active,
 	keyNumber,
 	onPick,
 }: {
 	label: string;
+	description?: string;
+	preview?: string;
 	multiSelect: boolean;
 	active: boolean;
 	keyNumber?: number;
@@ -537,7 +547,15 @@ function QuestionOption({
 				<div className="set-row-name">
 					<Markdown text={label} rawHtml />
 				</div>
+				{description && <div className="set-row-desc">{description}</div>}
 			</div>
+			{active && preview && (
+				<div className="question-preview">
+					<div className="question-preview-body">
+						<Markdown text={preview} rawHtml />
+					</div>
+				</div>
+			)}
 			{multiSelect && (
 				<span className={`question-select-mark${active ? " active" : ""}`} aria-hidden="true">
 					{active ? <FiCheck /> : null}

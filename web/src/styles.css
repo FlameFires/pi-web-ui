@@ -5051,6 +5051,13 @@
 		flex-shrink: 0;
 	}
 
+	.canvas-trigger-wrap {
+		min-width: 0;
+		max-width: 100%;
+		overflow-wrap: anywhere;
+		word-break: break-word;
+	}
+
 	/* 叠栈壳（web/src/overlay-stack.ts）：自己只负责层级，不画背景也不拦点击，
 	   内部浮层写的 z-index 都在这个壳子里排序，于是一层套一层也不会互相顶掉。 */
 	.overlay-layer {

@@ -11,6 +11,7 @@ import {
 	type AgentEventSink,
 	type AgentTurnUsage,
 	type DriverModelInfo,
+	type InternalMcpEndpoint,
 } from "../driver-base.js";
 import { CliModelDiscoveryStore, type DiscoveredCliModel } from "../cli-model-discovery.js";
 import type { PromptAttachment } from "../../protocol.js";
@@ -50,6 +51,17 @@ const THINKING_SUFFIX_RE = /-(off|minimal|low|medium|high|xhigh|max)$/i;
 const THINKING_PAREN_RE = /\s*\((off|minimal|low|medium|high|xhigh|max)\)\s*$/i;
 const DISTINCT_MODE_RE = /\b(orchestrator|agent|research|deep|fast)\b/i;
 const AGY_EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
+
+export function toAgyMcpSettings(endpoint: InternalMcpEndpoint): Record<string, unknown> {
+	return {
+		mcpServers: {
+			pi_host: {
+				url: endpoint.url,
+				headers: { Authorization: `Bearer ${endpoint.token}` },
+			},
+		},
+	};
+}
 
 function sortThinkingLevels(levels: Iterable<string>): string[] {
 	const list = Array.from(new Set(levels));
@@ -150,9 +162,9 @@ export class AgyDriver extends BaseAgentDriver {
 		supportsToolPromptOverride: false,
 		supportsModelSwitch: true,
 		supportsThinkingLevels: true,
-		supportsAskUser: false,
+		supportsAskUser: true,
 		supportsSubagents: true,
-		mcpTransport: "none",
+		mcpTransport: "http",
 		systemPromptChannel: "turn-prefix",
 	};
 	private sessionId = "";
@@ -165,6 +177,7 @@ export class AgyDriver extends BaseAgentDriver {
 	private variantToBase = new Map<string, { baseId: string; level: string }>();
 	private discoveryStore?: CliModelDiscoveryStore;
 	private systemPromptAppendix = "";
+	private internalMcp: InternalMcpEndpoint | null = null;
 
 	constructor(
 		cwd: string,
@@ -237,6 +250,10 @@ export class AgyDriver extends BaseAgentDriver {
 
 	override setSystemPromptAppendix(appendix: string): void {
 		this.systemPromptAppendix = appendix.trim();
+	}
+
+	override setInternalMcp(endpoint: InternalMcpEndpoint | null): void {
+		this.internalMcp = endpoint;
 	}
 
 	private indexModels(models: readonly DiscoveredCliModel[]): void {
@@ -316,7 +333,7 @@ export class AgyDriver extends BaseAgentDriver {
 		if (this.disposed) throw new Error("Antigravity driver disposed");
 		if (this.active) throw new Error("Antigravity is already running");
 		const cwd = this.cwd;
-		let imageDir: string | undefined;
+		let tempDir: string | undefined;
 		let input = !this.sessionId && this.systemPromptAppendix ? `${this.systemPromptAppendix}\n\n${prompt}` : prompt;
 		let imageCount = 0;
 		try {
@@ -324,8 +341,8 @@ export class AgyDriver extends BaseAgentDriver {
 				if (att.imageData && !att.fileData && !att.uploadPath) {
 					const image = decodeInlineImage(att);
 					if (!image) throw new Error("Unsupported Antigravity image format");
-					imageDir ??= mkdtempSync(join(tmpdir(), "pi-agy-images-"));
-					const path = join(imageDir, `${imageCount++}.${image.mimeType.split("/")[1]}`);
+					tempDir ??= mkdtempSync(join(tmpdir(), "pi-agy-"));
+					const path = join(tempDir, `${imageCount++}.${image.mimeType.split("/")[1]}`);
 					writeFileSync(path, Buffer.from(image.data, "base64"), { mode: 0o600 });
 					input += `\n[Attached image file: ${path}]`;
 					continue;
@@ -347,6 +364,12 @@ export class AgyDriver extends BaseAgentDriver {
 				args.push("--effort", this.thinkingLevel);
 			}
 			if (this.sessionId) args.push("--resume", this.sessionId);
+			if (this.internalMcp) {
+				tempDir ??= mkdtempSync(join(tmpdir(), "pi-agy-"));
+				const settingsPath = join(tempDir, "settings.json");
+				writeFileSync(settingsPath, JSON.stringify(toAgyMcpSettings(this.internalMcp)), { mode: 0o600 });
+				args.push("--settings", settingsPath);
+			}
 			args.push(`--print=${input}`);
 
 			const spawned = spawnChildPiped({
@@ -422,7 +445,7 @@ export class AgyDriver extends BaseAgentDriver {
 							endedTools.add(callId);
 							sink.onToolEnd(callId, {
 								output: typeof info.output === "string" ? info.output : JSON.stringify(info.output ?? ""),
-								...(info.error ? { error: String(info.error) } : {}),
+								...(info.error ? { error: String(info.error?.message ?? info.error) } : {}),
 							});
 						}
 					}
@@ -501,7 +524,7 @@ export class AgyDriver extends BaseAgentDriver {
 			child.stdin?.end();
 			await run.done;
 		} finally {
-			if (imageDir) rmSync(imageDir, { recursive: true, force: true });
+			if (tempDir) rmSync(tempDir, { recursive: true, force: true });
 		}
 	}
 

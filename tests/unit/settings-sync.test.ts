@@ -41,6 +41,32 @@ describe("设置补丁 overlay：map 字段必须按服务端合并语义叠加"
 		expect(overlayPendingSettings(server, pending).uiLayout).toEqual({ a: 9 });
 	});
 
+	it("工具桥局部配置保留服务端工具库存与能力字段", () => {
+		const server = {
+			toolBridge: {
+				engine: "dsh",
+				enabled: true,
+				disabledHostTools: ["lsp"],
+				disabledPluginTools: [],
+				tools: [{ name: "browser_page", source: "host" }],
+				supported: true,
+				transport: "dsh-rpc",
+			},
+		};
+		const pending: PendingSettings = {
+			toolBridge: {
+				value: { engine: "dsh", enabled: false, disabledHostTools: [], disabledPluginTools: [] },
+				prev: server.toolBridge,
+				at: Date.now(),
+			},
+		};
+		expect(overlayPendingSettings(server, pending).toolBridge).toEqual({
+			...server.toolBridge,
+			enabled: false,
+			disabledHostTools: [],
+		});
+	});
+
 	it("同一字段的补丁再次到达：map 语义累加子键", () => {
 		expect(mergePatchValue("promptOverrides", { soul: "A" }, { append: "B" })).toEqual({ soul: "A", append: "B" });
 		expect(mergePatchValue("promptTemplate", "x", "y")).toBe("y");

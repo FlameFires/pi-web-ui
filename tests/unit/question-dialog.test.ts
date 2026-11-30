@@ -89,6 +89,27 @@ describe("QuestionDialog rich rendering", () => {
 		const strong = container.querySelector(".question-head strong");
 		expect(strong?.textContent).toBe("one");
 	});
+
+	it("渲染原生问卷的 header、detail、选项说明与选中预览", () => {
+		const { container } = mount({
+			id: "q1",
+			questions: [
+				{
+					id: "c1",
+					question: "Which one?",
+					header: "Approach",
+					detail: "More **detail**",
+					options: [{ label: "A", description: "Simple", preview: "Preview **A**" }, { label: "B" }],
+				},
+			],
+		});
+		expect(container.querySelector(".question-header-tag")?.textContent).toBe("Approach");
+		expect(container.querySelector(".question-head strong")?.textContent).toBe("detail");
+		expect(container.querySelector(".set-row-desc")?.textContent).toBe("Simple");
+		expect(container.querySelector(".question-preview")).toBeNull();
+		click(container, ".question-option");
+		expect(container.querySelector(".question-preview strong")?.textContent).toBe("A");
+	});
 });
 
 describe("QuestionDialog wizard", () => {

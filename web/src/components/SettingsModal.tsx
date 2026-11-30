@@ -32,6 +32,9 @@ const PromptHistoryTab = lazy(() =>
 	import("./settings/PromptHistoryTab").then((m) => ({ default: m.PromptHistoryTab })),
 );
 const ToolsTab = lazy(() => import("./settings/ToolsTab").then((m) => ({ default: m.ToolsTab })));
+const ToolBridgeSettings = lazy(() =>
+	import("./settings/ToolBridgeSettings").then((m) => ({ default: m.ToolBridgeSettings })),
+);
 const QuestionTab = lazy(() => import("./settings/QuestionTab").then((m) => ({ default: m.QuestionTab })));
 const DisplayTab = lazy(() => import("./settings/DisplayTab").then((m) => ({ default: m.DisplayTab })));
 const SoundTab = lazy(() => import("./settings/SoundTab").then((m) => ({ default: m.SoundTab })));
@@ -116,8 +119,8 @@ function LoadedSettingsModal({
 	const isDsh = engine === "dsh";
 	const isClaude = engine === "claude";
 	const isCodex = engine === "codex";
-	const isPi = !isDsh && !isClaude && !isCodex;
-	const defaultTab: SettingsTab = isClaude || isCodex || isDsh ? "models" : "prompt";
+	const isPi = engine === "pi";
+	const defaultTab: SettingsTab = isPi ? "prompt" : "models";
 	const [tab, setTab] = useState<SettingsTab>(initialSection ?? defaultTab);
 
 	const narrow = useNarrowLayout();
@@ -172,7 +175,9 @@ function LoadedSettingsModal({
 		diagnostics: uiDiagnostics,
 	});
 
-	const disabledToolsCount = (settings.disabledAgentTools ?? []).length;
+	const disabledToolsCount = isPi
+		? (settings.disabledAgentTools ?? []).length
+		: (settings.toolBridge?.disabledHostTools.length ?? 0) + (settings.toolBridge?.disabledPluginTools.length ?? 0);
 
 	const piPresetId = isDsh ? null : (chat.dshPresets?.defaultPreset ?? null);
 	const piPresetFiltering = !!piPresetId && piPresetId !== "standard";
@@ -534,7 +539,7 @@ function LoadedSettingsModal({
 								/>
 							)}
 							{tab === "prompt-history" && <PromptHistoryTab phCount={phCount} onRefreshCount={refreshPhCount} />}
-							{tab === "tools" && (
+							{tab === "tools" && isPi && (
 								<ToolsTab
 									settings={settings}
 									plugins={chat.plugins}
@@ -550,6 +555,9 @@ function LoadedSettingsModal({
 									onPatch={setPartial}
 									onOpenApprovalRules={() => setTab("approval-rules")}
 								/>
+							)}
+							{tab === "tools" && !isPi && settings.toolBridge && (
+								<ToolBridgeSettings state={settings.toolBridge} onPatch={(toolBridge) => setPartial({ toolBridge })} />
 							)}
 							{tab === "question" && (
 								<QuestionTab

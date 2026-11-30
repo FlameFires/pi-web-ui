@@ -23,6 +23,8 @@ export const PRESET_EXCLUDED_KEYS = [
 	// 只读信任名单属于本地安全边界，不随社区预设导入导出。
 	"trustedReadOnlyTools",
 	"trustedReadOnlyPlugins",
+	// 非 pi 引擎桥接配置按引擎独立保存，不随预设分享覆盖。
+	"toolBridgeByEngine",
 ] as const;
 export type PresetExcludedKey = (typeof PRESET_EXCLUDED_KEYS)[number];
 
