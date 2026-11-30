@@ -226,15 +226,6 @@ export function ProjectsSection({
 
 	return (
 		<>
-			{hasGroupsSection && (
-				<DeviceGroupSection
-					entry={uiSections?.find((entry) => entry.id === "host:lp-groups")}
-					active={active}
-					selectedRoomId={activeGroupId}
-					hideWhenEmpty
-					autoHeight
-				/>
-			)}
 			<div
 				className={`lp-section panel-projects ${collapseProjects ? "collapsed" : ""}`}
 				style={!collapseProjects ? { flex: `${effFlex} 1 0px` } : undefined}
@@ -972,6 +963,15 @@ export function ProjectsSection({
 				botDraftPrompt={botDraftPrompt}
 				botDraftDefaultPrompt={botDraftDefaultPrompt}
 			/>
+			{hasGroupsSection && (
+				<DeviceGroupSection
+					entry={uiSections?.find((entry) => entry.id === "host:lp-groups")}
+					active={active}
+					selectedRoomId={activeGroupId}
+					hideWhenEmpty
+					autoHeight
+				/>
+			)}
 		</>
 	);
 }

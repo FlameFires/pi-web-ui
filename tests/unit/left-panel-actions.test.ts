@@ -586,14 +586,14 @@ describe("LeftPanel P2：分区顺序 / 显隐 / 分隔条 / 行内槽位拆分"
 							: "?",
 		);
 
-	it("uiSections 决定可调分区先后，智能体/群组块固定跟项目树同一层（群组在项目之上）", () => {
+	it("uiSections 决定可调分区先后，智能体/群组块固定跟项目树同一层（群组在项目之下）", () => {
 		setAppGlobals({ cwd: "/test", ready: true, status: "open", workspaceRoots: [] });
 		const { container } = mountLeftPanel({
 			projects: oneProject,
 			conversations: runningConv,
 			uiSections: [hostSection("host:lp-history"), hostSection("host:lp-projects"), hostSection("host:lp-running")],
 		});
-		expect(sectionOrder(container)).toEqual(["groups", "projects"]);
+		expect(sectionOrder(container)).toEqual(["projects", "groups"]);
 	});
 
 	it("隐藏项目分区时群组置顶，支持折叠与单独展示", () => {
@@ -616,10 +616,10 @@ describe("LeftPanel P2：分区顺序 / 显隐 / 分隔条 / 行内槽位拆分"
 		expect(sectionOrder(container)).toEqual(["groups"]);
 	});
 
-	it("默认（无 uiSections）左栏只有项目分区，群组块紧贴在项目树之上", () => {
+	it("默认（无 uiSections）左栏只有项目分区，群组块紧贴在项目树之下", () => {
 		setAppGlobals({ cwd: "/test", ready: true, status: "open", workspaceRoots: [] });
 		const { container } = mountLeftPanel({ projects: oneProject, conversations: runningConv });
-		expect(sectionOrder(container)).toEqual(["groups", "projects"]);
+		expect(sectionOrder(container)).toEqual(["projects", "groups"]);
 	});
 
 	it("左栏不再有「项目 / 群组」tab；隐藏群组分区时整块不渲染", () => {
