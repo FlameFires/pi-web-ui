@@ -78,6 +78,69 @@ describe("工具桥接的宿主工具清单", () => {
 			expect(src, file).toContain("canvas: { dataDir: this.dataDir }");
 		}
 	});
+
+	it("工作树 / 沙盒 / 手机接进桥接；MCP 只接 DSH（Claude/Codex 由各自 CLI 管）", () => {
+		const universal = readFileSync(join(__dirname, "../..", "server/universal/universal-session.ts"), "utf8");
+		expect(universal).toContain("worktree: {");
+		expect(universal).toContain("sandbox: {");
+		expect(universal).toContain("phoneCall:");
+		// universal = Claude / Codex / Agy：MCP 由各自 CLI 管，不能假装支持。
+		expect(universal).not.toContain("mcpManage:");
+
+		const dsh = readFileSync(join(__dirname, "../..", "server/dsh/dsh-agent-service.ts"), "utf8");
+		expect(dsh).toContain("worktree: {");
+		expect(dsh).toContain("sandbox: {");
+		expect(dsh).toContain("mcpManage: createMcpManageToolHost(");
+		expect(dsh).toContain("phoneCall:");
+	});
+
+	it("传了宿主能力才装工具，没传不留空壳", () => {
+		const storeDir = mkdtempSync(join(tmpdir(), "piweb-bridge-host-"));
+		try {
+			const base = {
+				cwd: storeDir,
+				ownerId: "client-1",
+				conversationId: "conv-1",
+				getLang: () => "zh" as const,
+				pageCall: async () => ({ ok: false as const, error: "no page" }),
+			};
+			const bare = buildKeelHostTools(base).map((t) => t.name);
+			for (const name of ["worktree", "sandbox", "mcp_manage", "phone"]) expect(bare).not.toContain(name);
+
+			const withAll = buildKeelHostTools({
+				...base,
+				worktree: { getCwd: () => storeDir, setCwd: async () => {} },
+				sandbox: {
+					sandboxes: {
+						list: () => [],
+						get: () => undefined,
+						getByCwd: () => undefined,
+						create: async () => ({}) as never,
+						persist: async () => ({}) as never,
+						promote: async () => ({}) as never,
+						diffWithSource: async () => ({}) as never,
+					},
+					getCwd: () => storeDir,
+					setCwd: async () => {},
+					onSandboxesChanged: async () => {},
+					resetSandbox: async () => ({}) as never,
+					destroySandbox: async () => undefined,
+					applySandboxToSource: async () => ({}) as never,
+				},
+				mcpManage: {
+					listServers: () => ({ servers: [], globalPath: "", projectPath: "" }),
+					checkServer: () => ({}) as never,
+					installServer: async () => ({ ok: true }) as never,
+					removeServer: async () => ({ ok: true }),
+					reloadServers: async () => ({ servers: [] }),
+				},
+				phoneCall: async () => ({ ok: false as const, error: "no phone" }),
+			}).map((t) => t.name);
+			for (const name of ["worktree", "sandbox", "mcp_manage", "phone"]) expect(withAll).toContain(name);
+		} finally {
+			rmSync(storeDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+		}
+	});
 });
 
 describe("桥接里的 schedule 工具", () => {

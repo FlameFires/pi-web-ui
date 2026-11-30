@@ -131,12 +131,6 @@ const NOT_MOUNTED: Record<string, string> = {
 	// 能力被并入 `conversation` / 扩展。
 	makeDelegateTaskTool: "delegate 模式走 conversation 的 spawn",
 	makeEvalTool: "codemode 扩展替代",
-	// 真缺口（待接宿主能力，见 docs/architecture-runtime.md 的工具挂载一节）。
-	makeMcpManageTool: "缺口：AI 改 MCP 配置未接",
-	makeSandboxTool: "缺口：AI 驱动沙盒未接",
-	makeWorktreeTool: "缺口：AI 驱动工作树未接",
-	makeBotMemoryTool: "缺口：Bot 记忆工具未接（目录里有、Bot 默认工具也点了名）",
-	makePhoneTool: "缺口：AI 控制手机未接",
 };
 
 /**

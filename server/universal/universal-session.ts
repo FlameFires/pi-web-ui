@@ -74,6 +74,8 @@ import { getWorktreeContext, removeWorktree } from "../worktree-service.js";
 import { MarkerService } from "../marker-service.js";
 import { stripMarkers } from "../markers/index.js";
 import type { PageCallRequest, PageCallResult } from "../../packages/keel/src/browser-page-tool.js";
+import type { PhoneCallRequest, PhoneCallResult } from "../../packages/keel/src/contracts/phone.js";
+import { normalizePhoneBridgeTimeoutMs } from "../../packages/keel/src/domains/ui-bridge/timeout.js";
 import { buildKeelHostTools } from "../tool-bridge-host.js";
 import type { AskUserPort } from "../../packages/keel/src/adapters/tools/ask-question.js";
 import {
@@ -273,7 +275,12 @@ export class UniversalSession implements DispatchSession {
 		string,
 		{ resolve: (res: PageCallResult) => void; timer: NodeJS.Timeout }
 	>();
+	private readonly pendingPhoneCalls = new Map<
+		string,
+		{ resolve: (res: PhoneCallResult) => void; timer: NodeJS.Timeout }
+	>();
 	private pageCallSeq = 0;
+	private phoneCallSeq = 0;
 	private readonly askWaiter: AskUserWaiter;
 	private readonly questionCreatedAt = new Map<string, number>();
 	private readonly sessionDrafts = new Map<string, { text: string; ts: number }>();
@@ -2860,6 +2867,34 @@ export class UniversalSession implements DispatchSession {
 		entry.resolve(ok ? { ok: true, result } : { ok: false, error: error?.trim() || "page_request failed" });
 	}
 
+	/**
+	 * 手机操控的发起端（与 `pageCall` 同一手法）：帧发给本客户端连接，挂起表归会话。
+	 * universal 引擎之前只有 `page_request`，`phone` 工具因此没有可调的口——这里补齐。
+	 */
+	phoneCall(req: PhoneCallRequest, signal: { aborted?: boolean }, _conversationId?: string): Promise<PhoneCallResult> {
+		if (signal?.aborted) return Promise.resolve({ ok: false, error: "aborted" });
+		if (this.disposed || this.sinks.size === 0) return Promise.resolve({ ok: false, error: "no active client" });
+		return new Promise<PhoneCallResult>((resolve) => {
+			const timeoutMs = normalizePhoneBridgeTimeoutMs(req.timeoutMs);
+			const id = `uphone-${++this.phoneCallSeq}-${Date.now()}`;
+			const timer = setTimeout(() => {
+				if (this.pendingPhoneCalls.delete(id)) {
+					resolve({ ok: false, error: "phone_request timed out" });
+				}
+			}, timeoutMs);
+			this.pendingPhoneCalls.set(id, { resolve, timer });
+			this.send({ type: "phone_request", id, op: req.op, args: req.args, timeoutMs });
+		});
+	}
+
+	resolvePhoneCall(id: string, ok: boolean, result?: unknown, error?: string): void {
+		const entry = this.pendingPhoneCalls.get(id);
+		if (!entry) return;
+		this.pendingPhoneCalls.delete(id);
+		clearTimeout(entry.timer);
+		entry.resolve(ok ? { ok: true, result } : { ok: false, error: error?.trim() || "phone_request failed" });
+	}
+
 	/** 工具桥接里的 `skill` 目录：磁盘发现的技能减去设置里禁用的那些。 */
 	private bridgeSkills(cwd: string): SkillCatalogEntry[] {
 		const disabled = new Set(this.stateStore?.getSettings(this.clientId)?.disabledSkills ?? []);
@@ -2911,6 +2946,26 @@ export class UniversalSession implements DispatchSession {
 			// 画布：runtime/broadcaster 是服务端单源，工具只认 dataDir 与 cwd。
 			canvas: { dataDir: this.dataDir },
 			skills: () => this.bridgeSkills(cwd),
+			// 工作树 / 沙盒：引擎无关，切工作区由本会话的 `setCwd` 落地。
+			worktree: {
+				getCwd: () => this.cwd,
+				setCwd: (path) => this.setCwd(path),
+				onChanged: () => this.refreshWorktreeInfo(),
+			},
+			sandbox: {
+				sandboxes: this.sandboxes,
+				getCwd: () => this.cwd,
+				setCwd: (path) => this.setCwd(path),
+				onSandboxesChanged: async () => {
+					this.flushSnapshot();
+				},
+				getConversationId: () => conversationId,
+				resetSandbox: (target) => this.sandboxes.reset(target),
+				destroySandbox: (target) => this.sandboxes.destroy(target),
+				applySandboxToSource: (target, revision) => this.sandboxes.applyToSource(target, revision),
+			},
+			// 手机：本会话自己的挂起表（帧走 `phone_request`，回包走 `resolvePhoneCall`）。
+			phoneCall: (req, signal, convId) => this.phoneCall(req, signal, convId ?? conversationId),
 		});
 		return collectToolBridgeCandidates(hostTools, [this.pluginToolsProvider?.(cwd) ?? []]);
 	}
@@ -4452,6 +4507,11 @@ export class UniversalSession implements DispatchSession {
 			entry.resolve({ ok: false, error: "disposed" });
 		}
 		this.pendingPageCalls.clear();
+		for (const entry of this.pendingPhoneCalls.values()) {
+			clearTimeout(entry.timer);
+			entry.resolve({ ok: false, error: "disposed" });
+		}
+		this.pendingPhoneCalls.clear();
 		for (const turn of this.activeTurns.values()) this.finalizeTurn(turn);
 		this.projectGeneration++;
 		if (this.snapshotTimer) {

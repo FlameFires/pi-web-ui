@@ -59,14 +59,22 @@
 
 **同一支端口也管「呈现类」工具**：`present_files` / `skill` 与 `schedule` 一样是「定义归宿主、内核只挂载」（`HostToolPorts`，实现在组合根 `server/index.ts`，技能目录 = `discoverDiskSkills` 减去该客户端的 `disabledSkills`）。`browser_script` / `browser_design` 的定义留在宿主（`server/browser-{script,design}-tool.ts`，内核不新增 SDK 依赖），经 `HostToolPorts.browserScript/browserDesign` 挂载，与内核的 `browser_page` 共用同一支 `pageCall`（`contracts/page.ts`）——三个工具一起挂。**别在 `engine-sessions.ts` 里只挂一个**：这三个 + `present_files` / `skill` 曾经各自「定义在、开关在、AI 看不见」了一整版，根因是守卫只比对一张手写对照表。现在 `tests/unit/tool-registration.test.ts` 扫**真实挂载点**：默认开启的工具在标准引擎里必须真有挂载点，缺口只能进 `PI_GAPS` / `NOT_MOUNTED` 棘轮表（只许变短，挂上不删就红）。`communicate`（跨对话收发）与 `conversation`（子代理生命周期）是子代理协作的两件套，都已经在标准引擎里挂上：`conversation` 走 `subagents.ts` 的 `toolFor()`，`communicate` 走 `app/communication-host.ts`（地址只认运行时里真有的对话、项目边界按父链根算、投递只走唯一喂轮出口 `runtime.noteConversation`，压缩门关着时回 `queued` 让消息留在收件箱，`escalate` 交给问卷）。
 
-**引擎无关的宿主工具要两边都挂**（标准引擎走 `hostTools` 端口，非标准引擎走工具桥接）：`claim_files`（认领表全局单源 `ClaimStore`，一份表给所有引擎共用，跨引擎互斥才成立）、`canvas`（只读 dataDir + cwd）、`worktree`、`sandbox`。其中 `worktree` / `sandbox` 还差各引擎的 `setCwd` 与 `SandboxPort` 形状适配，`mcp_manage` 不能共用一份宿主（pi/DSH 各管自己的 MCP 配置，Claude/Codex 由各自 CLI 管），`phone` 要先给 universal/dsh 补上客户端 `phoneCall` 路由，`memory` 属 Bot 执行面（`memoryRoot`）而不是引擎差异。`conversation_read` 那个独立工具已删除（与 `conversation` 同名争位且从没挂载过，读转录归 `conversation` 的 `get_result`/`list`）。
+**引擎无关的宿主工具要两边都挂**（标准引擎走 `hostTools` 端口，非标准引擎走工具桥接）：`claim_files`（认领表全局单源 `ClaimStore`，一份表给所有引擎共用，跨引擎互斥才成立）、`canvas`（只读 dataDir + cwd）、`worktree`、`sandbox`、`phone`。接线口径：
+
+- `worktree`：定义归宿主 `server/worktree-tool.ts`；切工作树 = 换工作区，标准引擎经 `runWorkspaceCommand` 走同一条工作区队列（`server/workspace-queue.ts`），universal/DSH 直接调自己的 `setCwd`。
+- `sandbox`：定义归宿主，宿主侧只认一个**窄面** `SandboxToolStore`（`list/get/getByCwd/create/persist/promote/diffWithSource`），`SandboxManager` 结构化满足它。标准引擎的 `SandboxPort`（`createCoreSandbox`）与 `sandbox` 工具**共用同一个 `SandboxManager` 实例**（注册表按 dataDir 共享），不会出现两份实例互相覆盖；写回 / 销毁的审批口由内核 `HostToolMountContext.askApproval` 递进来。
+- `phone`：内核补了 `DispatchSession.phoneCall`（与 `resolvePhoneCall` 配对）；标准引擎走 UI 桥的挂起表，universal/DSH 各自补 `phoneCall` / `resolvePhoneCall` 与 `pendingPhoneCalls`，帧仍是 `phone_request` / `phone_response`。
+- `mcp_manage`：**不能共用一份宿主**——pi 走自己的连接域 `McpProjectRuntimeRegistry` + `mcp.json`，DSH 走自己的 `mcpProjects`；Claude/Codex 的 MCP 由各自 CLI 管理，**不挂**这一件（`buildKeelHostTools` 不传 `mcpManage` 即可，`INTERNAL_MCP_EXCLUDED_TOOLS` 里也留了 `mcp_manage`）。
+- `memory`：不是引擎差异，属 **Bot 执行面**——`deviceTaskToolFace.tools()` 在有 `memoryRoot` 时交出 `memory`，写入配额挂在 `BotExecutionCapability.memoryQuota`（每回合 ≤2 / 每会话 ≤20）。
+
+`conversation_read` 那个独立工具已删除（与 `conversation` 同名争位且从没挂载过，读转录归 `conversation` 的 `get_result`/`list`）。
 
 **需要会话实况的三件**（`app/session-tool-mounts.ts`）：`communicate`（跨对话收发）、`compact_context`（模型主动压缩）、`plan_update`（结构化计划）。
 
 - `compact_context` 只**排队**：工具在回合中间被调用时不能真压（会 abort 当前轮），所以登记请求并立刻关压缩门（`markQueuedCompaction`），回合收口后由 `client-assembly` 的 `runManualCompaction()` 调 `session.compact(instructions)`；失败必须把门清掉，否则对话永久卡在压缩态。指令文本归宿主（`buildCompactionInstructions` 的保留规范），排队与执行归内核（`app/manual-compaction.ts`）。
 - `plan_update` 只写一处：`handlers().updatePlan()`（`plans.json` + `plan_updated` 帧 + 刷快照），工具自己不碰存储，摘要格式单源 `formatPlanSummary()`。
 
-当前缺口（按优先级）：`worktree`、`sandbox`（要各引擎的 setCwd/端口形状）、`mcp_manage`（按引擎各写一份宿主）、`phone`（universal/dsh 缺 `phoneCall`）、`memory`（Bot 执行面）。
+上一轮收尾后，`worktree` / `sandbox` / `mcp_manage` / `phone` / `memory` 都已接线，`NOT_MOUNTED` 棘轮表里不再有这 5 条。守卫：`tests/unit/tool-registration.test.ts`（真实挂载点扫描 + 棘轮只许变短）、`tests/unit/core-schedule-tool-registration.test.ts`（标准引擎的端口挂载面）、`tests/unit/tool-bridge-host.test.ts`（非标准引擎桥接清单与「没传就不装」）、`tests/unit/device-bot-tool-face.test.ts`（Bot 执行面的 `memory`）。
 
 | 层            | 事实源                                                       | 约定的不变量                                                                 |
 | ------------- | ------------------------------------------------------------ | ---------------------------------------------------------------------------- |

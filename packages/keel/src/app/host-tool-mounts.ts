@@ -8,8 +8,9 @@
  */
 import type { Conversation } from "../kernel/conversation/index.js";
 import type { LspPort } from "../contracts/lsp.js";
-import type { HostToolPorts } from "../contracts/host-tools.js";
+import type { HostToolAskApproval, HostToolPorts } from "../contracts/host-tools.js";
 import type { PageCallFn } from "../contracts/page.js";
+import type { PhoneCallFn } from "../contracts/phone.js";
 
 export interface HostToolMounts {
 	conv: Conversation;
@@ -22,6 +23,10 @@ export interface HostToolMounts {
 	lang(): string;
 	/** 页内操作回调（与 `browser_page` 共用）：宿主的两件浏览器工具要它才建得出来。 */
 	pageCall?: PageCallFn;
+	/** 手机操控的发起端（与 UI 桥的挂起表同一份）；缺省 = 不挂 `phone`。 */
+	phoneCall?: PhoneCallFn;
+	/** 沙盒写回 / 销毁的审批口（内核审批队列）；缺省 = 宿主自己决定不弹。 */
+	askApproval?: HostToolAskApproval;
 }
 
 /** 返回该对话应该挂上的宿主工具定义（数组元素走 `unknown`：形状由 SDK 保证）。 */
@@ -43,6 +48,7 @@ export function hostOwnedToolsOf(mounts: HostToolMounts): unknown[] {
 		// 转录地址延迟读：开会话那一刻 `meta.sessionFile` 可能还没分配。
 		sessionFile: () => conv.meta.sessionFile,
 		lang: mounts.lang,
+		...(mounts.askApproval ? { askApproval: mounts.askApproval } : {}),
 	};
 
 	/**
@@ -66,6 +72,23 @@ export function hostOwnedToolsOf(mounts: HostToolMounts): unknown[] {
 	for (const make of [mounts.hostTools?.schedule, mounts.hostTools?.presentFiles, mounts.hostTools?.skill]) {
 		const tool = make?.(ctx);
 		if (tool) tools.push(tool);
+	}
+
+	/**
+	 * 工作区 / 全局配置 / 整机操控：工作树、沙盒、MCP 配置、手机。它们都**只对普通主对话**注册——
+	 * 子代理 / Bot 执行不是稳定的「把工作区切到哪、把哪台手机交给谁」的地址，在那儿注册只会
+	 * 让模型做出一件投不回去的破坏性操作。
+	 */
+	for (const make of [mounts.hostTools?.worktree, mounts.hostTools?.sandbox, mounts.hostTools?.mcpManage]) {
+		const tool = make?.(ctx);
+		if (tool) tools.push(tool);
+	}
+
+	// 手机操控：定义在宿主，发起端是内核的 UI 桥挂起表（与 `pageCall` 同一手法）。
+	const phoneCall = mounts.phoneCall;
+	if (phoneCall) {
+		const phone = mounts.hostTools?.phone?.(ctx, phoneCall);
+		if (phone) tools.push(phone);
 	}
 
 	// 浏览器工具：`browser_page` 在内核里（定义也在内核），另两件的定义在宿主，共用同一支 pageCall。

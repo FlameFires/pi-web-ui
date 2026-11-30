@@ -22,6 +22,10 @@ type Ports = {
 	claimFiles?: (ctx: any) => unknown;
 	canvas?: (ctx: any) => unknown;
 	compactContext?: (ctx: any, sink: any) => unknown;
+	worktree?: (ctx: any) => unknown;
+	sandbox?: (ctx: any) => unknown;
+	mcpManage?: (ctx: any) => unknown;
+	phone?: (ctx: any, phoneCall: any) => unknown;
 };
 
 function baseDeps() {
@@ -172,6 +176,35 @@ describe("宿主工具注册（schedule / present_files / skill）", () => {
 		const bot = names(r, { id: "b1", meta: { kind: "bot", botId: "bot-1", cwd: "/tmp/work", clientId: "c1" } });
 		expect(bot).not.toContain("schedule");
 		expect(bot).not.toContain("skill");
+	});
+
+	it("工作树 / 沙盒 / MCP / 手机：只对普通主对话注册，手机共用内核的发起端", () => {
+		const worktree = vi.fn(() => ({ name: "worktree" }));
+		const sandbox = vi.fn(() => ({ name: "sandbox" }));
+		const mcpManage = vi.fn(() => ({ name: "mcp_manage" }));
+		const phone = vi.fn(() => ({ name: "phone" }));
+		const r = registry({ worktree, sandbox, mcpManage, phone });
+		expect(names(r, userConv)).toEqual(expect.arrayContaining(["worktree", "sandbox", "mcp_manage", "phone"]));
+		// 手机工具拿到内核递进来的发起端（与 `browser_page` 的 pageCall 同一手法）。
+		expect(typeof (phone.mock.calls[0] as unknown as [any, any])[1]).toBe("function");
+		// 沙盒审批口也随上下文递进去（写回 / 销毁要问用户）。
+		expect(typeof (sandbox.mock.calls[0] as unknown as [any])[0].askApproval).toBe("function");
+		// 子代理 / Bot 私聊不注册：它们不是稳定的「把工作区切到哪 / 把哪台手机交给谁」的地址。
+		const sub = names(r, { id: "s1", meta: { kind: "subagent", cwd: "/tmp/work", clientId: "c1" } });
+		expect(sub).not.toContain("worktree");
+		expect(sub).not.toContain("sandbox");
+		expect(sub).not.toContain("mcp_manage");
+		expect(sub).not.toContain("phone");
+		const bot = names(r, { id: "b1", meta: { kind: "bot", botId: "bot-1", cwd: "/tmp/work", clientId: "c1" } });
+		expect(bot).not.toContain("worktree");
+		expect(bot).not.toContain("phone");
+	});
+
+	it("组合根真的把工作树 / 沙盒 / MCP / 手机端口接上了", () => {
+		const index = readFileSync(join(__dirname, "../..", "server/index.ts"), "utf8");
+		for (const factory of ["makeWorktreeTool(", "makeSandboxTool(", "makeMcpManageTool(", "makePhoneTool("]) {
+			expect(index, factory).toContain(factory);
+		}
 	});
 
 	it("宿主没接端口：不注册（不留空壳工具）", () => {

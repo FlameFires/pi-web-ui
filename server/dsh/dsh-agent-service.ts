@@ -46,6 +46,9 @@ import {
 } from "../universal/universal-attachments.js";
 import type { EngineService, ProjectRunnerInfo, SessionOwnerInfo } from "../engine-service.js";
 import { normalizePageCallTimeoutMs, type PageCallRequest, type PageCallResult } from "../browser-page-tool.js";
+import type { PhoneCallRequest, PhoneCallResult } from "../../packages/keel/src/contracts/phone.js";
+import { normalizePhoneBridgeTimeoutMs } from "../../packages/keel/src/domains/ui-bridge/timeout.js";
+import { createMcpManageToolHost } from "../mcp-manage-host.js";
 import type { McpBridge } from "../mcp-bridge.js";
 import {
 	deleteMcpServer as deleteMcpServerFile,
@@ -512,6 +515,11 @@ export class DshClientSession {
 	private pendingPageCalls = new Map<
 		string,
 		{ resolve: (r: PageCallResult) => void; timer: ReturnType<typeof setTimeout> }
+	>();
+	private phoneCallSeq = 0;
+	private pendingPhoneCalls = new Map<
+		string,
+		{ resolve: (r: PhoneCallResult) => void; timer: ReturnType<typeof setTimeout> }
 	>();
 	pluginCommandsProvider: (() => PluginCommandDef[]) | undefined;
 	pluginBgTasksProvider: (() => BgServer[]) | undefined;
@@ -1446,6 +1454,31 @@ export class DshClientSession {
 		entry.resolve(ok ? { ok: true, result } : { ok: false, error: error?.trim() || "page_request failed" });
 	}
 
+	/** 手机操控的发起端（与 `pageCall` 同一手法）：`phone` 工具要它才发得出帧。 */
+	phoneCall(req: PhoneCallRequest, signal: { aborted?: boolean }, _conversationId?: string): Promise<PhoneCallResult> {
+		if (signal?.aborted) return Promise.resolve({ ok: false, error: "aborted" });
+		if (this.disposed || this.sinks.size === 0) return Promise.resolve({ ok: false, error: "no active client" });
+		return new Promise<PhoneCallResult>((resolve) => {
+			const timeoutMs = normalizePhoneBridgeTimeoutMs(req.timeoutMs);
+			const id = `dshphone-${++this.phoneCallSeq}-${Date.now()}`;
+			const timer = setTimeout(() => {
+				if (this.pendingPhoneCalls.delete(id)) {
+					resolve({ ok: false, error: "phone_request timed out" });
+				}
+			}, timeoutMs);
+			this.pendingPhoneCalls.set(id, { resolve, timer });
+			this.emit({ type: "phone_request", id, op: req.op, args: req.args, timeoutMs });
+		});
+	}
+
+	resolvePhoneCall(id: string, ok: boolean, result?: unknown, error?: string): void {
+		const entry = this.pendingPhoneCalls.get(id);
+		if (!entry) return;
+		this.pendingPhoneCalls.delete(id);
+		clearTimeout(entry.timer);
+		entry.resolve(ok ? { ok: true, result } : { ok: false, error: error?.trim() || "phone_request failed" });
+	}
+
 	private builtinBridgedTools(conversationId?: string, cwd = this.cwd): unknown[] {
 		return buildKeelHostTools({
 			cwd,
@@ -1483,6 +1516,44 @@ export class DshClientSession {
 				: {}),
 			canvas: { dataDir: this.dataDir },
 			skills: () => this.bridgeSkills(cwd),
+			// 工作树 / 沙盒：引擎无关，切工作区由 DSH 会话的 `setCwd` 落地。
+			worktree: {
+				getCwd: () => this.cwd,
+				setCwd: (path) => this.setCwd(path),
+				onChanged: async () => {
+					this.flushSnapshot();
+				},
+			},
+			sandbox: {
+				sandboxes: this.sandboxes,
+				getCwd: () => this.cwd,
+				setCwd: (path) => this.setCwd(path),
+				onSandboxesChanged: async () => {
+					this.flushSnapshot();
+				},
+				getConversationId: () => conversationId,
+				resetSandbox: (target) => this.sandboxes.reset(target),
+				destroySandbox: (target) => this.sandboxes.destroy(target),
+				applySandboxToSource: (target, revision) => this.sandboxes.applyToSource(target, revision),
+			},
+			// MCP 配置：DSH 自己的连接域与 mcp.json（Claude/Codex 不接这一支）。
+			mcpManage: createMcpManageToolHost({
+				agentDir: this.agentDir,
+				dataDir: this.dataDir,
+				cwd,
+				bridge: () => this.mcpProjects?.()?.peekBridge?.(cwd),
+				prepare: async () => {
+					await this.mcpProjects?.()?.prepare?.(cwd);
+				},
+				reload: (scope) => this.mcpProjects?.()?.reload?.(cwd, scope) ?? Promise.resolve(),
+				afterChange: async () => {
+					this.broadcastMcpServers(cwd);
+					await this.syncPluginTools();
+					this.pushSettings();
+				},
+			}),
+			// 手机：DSH 会话自己的挂起表。
+			phoneCall: (req, signal, convId) => this.phoneCall(req, signal, convId ?? conversationId),
 		});
 	}
 
@@ -6732,6 +6803,11 @@ export class DshClientSession {
 			clearTimeout(pending.timer);
 			pending.resolve({ ok: false, error: "session disposed" });
 			this.pendingPageCalls.delete(id);
+		}
+		for (const [id, pending] of this.pendingPhoneCalls) {
+			clearTimeout(pending.timer);
+			pending.resolve({ ok: false, error: "session disposed" });
+			this.pendingPhoneCalls.delete(id);
 		}
 		for (const release of this.mcpReleases?.values() ?? []) {
 			try {

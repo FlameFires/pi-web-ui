@@ -44,6 +44,7 @@ import { sessionHostToolsOf } from "./session-tool-mounts.js";
 import { formatPlanSummary } from "../domains/goals/plan-store.js";
 import type { CommunicationHostBundle } from "./communication-host.js";
 import { hostOwnedToolsOf } from "./host-tool-mounts.js";
+import { routePageCall, routePhoneCall } from "./host-call-routing.js";
 
 export interface EngineSessionDeps {
 	agentDir: string;
@@ -222,20 +223,9 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 		runtime.publisher.request();
 	};
 
-	/** 页内操作：跨客户端的运行时优先（后台执行 / 手机侧发起时也找得到那个浏览器）。 */
-	const pageCallOf = (conv: Conversation): PageCallFn => {
-		return (req, sig) => {
-			const currentClientId = conv.meta.clientId;
-			const targetRt =
-				typeof currentClientId === "string" && currentClientId.length > 0
-					? deps.findRuntime?.(currentClientId)
-					: undefined;
-			const caller = targetRt ?? deps.getRuntime();
-			return (
-				caller.handlers().pageCall?.(req, sig, conv.id) ?? Promise.resolve({ ok: false, error: "pageCall not ready" })
-			);
-		};
-	};
+	/** 页内操作 / 手机操控：跨客户端的运行时优先（后台执行 / 手机侧发起时也找得到那个连接）。 */
+	const routing = { findRuntime: deps.findRuntime, runtime: () => deps.getRuntime() };
+	const pageCallOf = (conv: Conversation): PageCallFn => routePageCall(conv, routing);
 
 	const hostOwnedTools = (conv: Conversation): unknown[] =>
 		hostOwnedToolsOf({
@@ -246,6 +236,8 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 			isBotFace: Boolean(botFaceOf(conv)),
 			lang: () => deps.langOf(deps.clientId),
 			pageCall: pageCallOf(conv),
+			phoneCall: routePhoneCall(conv, routing),
+			askApproval: askApprovalFor(conv),
 		});
 
 	return createRegistry();

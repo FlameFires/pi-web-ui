@@ -153,6 +153,12 @@ import { createHostMetricsSampler } from "./host-metrics.js";
 import { makeScheduleTool } from "./schedule-agent-tool.js";
 import { makePresentFilesTool } from "./present-files-tool.js";
 import { makeSkillTool, type SkillCatalogEntry } from "./skill-tool.js";
+import { makeWorktreeTool } from "./worktree-tool.js";
+import { makeSandboxTool } from "./sandbox-tool.js";
+import { makeMcpManageTool } from "./mcp-agent-tool.js";
+import { createMcpManageToolHost } from "./mcp-manage-host.js";
+import { makePhoneTool } from "./phone-tool.js";
+import { runWorkspaceCommand } from "./workspace-queue.js";
 import { makeBrowserScriptTool } from "./browser-script-tool.js";
 import { makeBrowserDesignTool } from "./browser-design-tool.js";
 import { makeClaimFilesTool } from "./claim-files-tool.js";
@@ -845,6 +851,12 @@ registerGlobalPromptRoutes(app, { dataDir: DATA_DIR, agentDir: getAgentDir() });
 registerSystemScreenshotRoutes(app);
 registerEngineUpdateRoutes(app);
 const quickAskSandboxes = new SandboxManager(DATA_DIR);
+/**
+ * 沙盒注册表的**同一份实例**：内核的 `SandboxPort`（`createCoreSandbox`）与 AI 的 `sandbox` 工具
+ * 共用它。`SandboxManager` 的注册表本来就按 dataDir 共享，这里显式复用是为了避免「工具再造一个
+ * manager」——两份实例各自持有 `repo` 才是真正的并发写风险。
+ */
+const piSandboxManager = new SandboxManager(DATA_DIR);
 registerQuickAskRoutes(app, {
 	getSettings: () => sharedStateStore.getSettingsSnapshot(""),
 	getRuntime: (signal) => createQuickAskRuntime(getAgentDir(), signal),
@@ -2057,7 +2069,7 @@ function ensureEngine(engine: EngineId): EngineService {
 				consume: (file) => compactionSidecar.consumeInterrupted(file),
 			},
 			workspaceHost: () => createCoreWorkspace({ dataDir: DATA_DIR }),
-			sandbox: (sinks) => createCoreSandbox({ dataDir: DATA_DIR, ...sinks }),
+			sandbox: (sinks) => createCoreSandbox({ dataDir: DATA_DIR, manager: piSandboxManager, ...sinks }),
 			worktree: () => createCoreWorktree(),
 			// 原生 CLI：内核只持有账（身份 / 标题 / 归属），PTY / hook / 转录 / 状态 / 标题写回都在
 			// `server/native-cli-host.ts`（老树抽出来的单源叶子两边共用），这里只把宿主那几件事递进去。
@@ -2157,9 +2169,7 @@ function ensureEngine(engine: EngineId): EngineService {
 								sink.enqueue({
 									instructions: buildCompactionInstructions(pending.focus, pending.summary),
 									focus: pending.focus,
-									...(pending.keepRecentTokens === undefined
-										? {}
-										: { keepRecentTokens: pending.keepRecentTokens }),
+									...(pending.keepRecentTokens === undefined ? {} : { keepRecentTokens: pending.keepRecentTokens }),
 									...(pending.summary ? { summary: pending.summary } : {}),
 								}),
 						},
@@ -2167,6 +2177,62 @@ function ensureEngine(engine: EngineId): EngineService {
 					),
 				// 画布流水线编辑：runtime / broadcaster 已在模块里设好，工具只认 dataDir 与 cwd。
 				canvas: ({ cwd, lang }) => makeCanvasTool({ dataDir: DATA_DIR, getCwd: () => cwd }, lang as () => ServerLang),
+				// Git 工作树：切工作树 = 换工作区；排队复用 wire 层同一条队列（`runWorkspaceCommand`）。
+				worktree: ({ clientId, lang }) => {
+					const cs = piServiceInstance?.get(clientId);
+					if (!cs) return undefined;
+					return makeWorktreeTool(
+						{
+							getCwd: () => cs.cwd,
+							setCwd: (path) => runWorkspaceCommand(cs, () => cs.setCwd(path)),
+							onWorktreeChanged: async () => {
+								await cs.refreshWorktreeInfo?.();
+							},
+						},
+						lang as () => ServerLang,
+					);
+				},
+				// 受管沙盒：注册表 / 隔离目录与内核的 `SandboxPort` 共用 `piSandboxManager` 同一实例。
+				sandbox: ({ clientId, conversationId, lang, askApproval }) => {
+					const cs = piServiceInstance?.get(clientId);
+					if (!cs) return undefined;
+					return makeSandboxTool(
+						{
+							sandboxes: piSandboxManager,
+							getCwd: () => cs.cwd,
+							setCwd: (path) => runWorkspaceCommand(cs, () => cs.setCwd(path)),
+							onSandboxesChanged: async () => {
+								await cs.pushProjects();
+								cs.flushSnapshot();
+							},
+							...(askApproval ? { askApproval } : {}),
+							getConversationId: () => conversationId,
+							resetSandbox: (target) => piSandboxManager.reset(target),
+							destroySandbox: (target) => piSandboxManager.destroy(target),
+							applySandboxToSource: (target, revision) => piSandboxManager.applyToSource(target, revision),
+						},
+						lang as () => ServerLang,
+					);
+				},
+				// MCP 配置：pi 自己的连接域与 mcp.json；写完后让会话重载并广播。
+				mcpManage: ({ clientId, cwd, lang }) => {
+					const cs = piServiceInstance?.get(clientId);
+					if (!cs) return undefined;
+					return makeMcpManageTool(
+						createMcpManageToolHost({
+							agentDir: getAgentDir(),
+							dataDir: DATA_DIR,
+							cwd,
+							bridge: () => mcpProjects.peekBridge(cwd),
+							prepare: () => mcpProjects.prepare(cwd),
+							reload: (scope) => mcpProjects.reload(cwd, scope),
+							afterChange: () => cs.reloadMcp?.(),
+						}),
+						lang as () => ServerLang,
+					);
+				},
+				// 手机操控：发起端由内核的 UI 桥挂起表递进来（与 `browser_page` 共用跨客户端路由）。
+				phone: ({ conversationId }, phoneCall) => makePhoneTool({ phoneCall }, conversationId),
 			},
 			enginePermissionMode: (sinks) =>
 				createCoreEnginePermissionMode({

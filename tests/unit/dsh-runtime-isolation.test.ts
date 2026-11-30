@@ -135,6 +135,8 @@ describe("DSH runtime isolation", () => {
 			pendingQuestionEntry: null,
 			pendingQuestionQueue: [],
 			pendingPageCalls: new Map(),
+			pendingPhoneCalls: new Map(),
+			phoneCallSeq: 0,
 			conversationBridgeCancellations: new Map<string, AbortController>(),
 			workspaceGeneration: 0,
 			switchingWorkspace: false,

@@ -542,7 +542,6 @@ export function createDispatchHandlers(runtime: DispatchRuntime): DispatchAssemb
 		...presets,
 		...quickAsk,
 		...engineExtras,
-		// UI 桥的 8 个分发面成员（`phoneCall` / `settleConversationCalls` / `dispose` 是面外成员，不进分发表）。
 		resolveDialog: (id, value) => bridge.resolveDialog(id, value),
 		handleTuiOverlayInput: (id, data) => bridge.handleTuiOverlayInput(id, data),
 		handleTuiOverlayResize: (id, cols, rows) => bridge.handleTuiOverlayResize(id, cols, rows),
@@ -551,6 +550,7 @@ export function createDispatchHandlers(runtime: DispatchRuntime): DispatchAssemb
 		pageCall: (req, signal, conversationId) => bridge.pageCall(req, signal, conversationId),
 		resolvePageCall: (id, ok, result, error) => bridge.resolvePageCall(id, ok, result, error),
 		resolvePhoneCall: (id, ok, result, error) => bridge.resolvePhoneCall(id, ok, result, error),
+		phoneCall: (req, signal, conversationId) => bridge.phoneCall(req, signal, conversationId),
 		...compacted,
 		...persist,
 		...createExtraHandlers(runtime, frames),

@@ -343,6 +343,15 @@ export interface DispatchSession {
 	): boolean;
 	resolvePageCall?(id: string, ok: boolean, result?: unknown, error?: string): void;
 	resolvePhoneCall?(id: string, ok: boolean, result?: unknown, error?: string): void;
+	/**
+	 * 手机操控的**发起端**（工具用，不是 wire 命令）：挂起表与帧出口都在引擎内部。
+	 * 与 `resolvePhoneCall` 配对——只回包不发起，`phone` 工具就没有可调的口。
+	 */
+	phoneCall?(
+		req: import("./contracts/phone.js").PhoneCallRequest,
+		signal: { aborted?: boolean },
+		conversationId?: string,
+	): Promise<import("./contracts/phone.js").PhoneCallResult>;
 	forkSession?(messageId: string, position?: "before" | "at", conversationId?: string): Promise<void>;
 	rollbackSession?(messageId: string, conversationId?: string, restoreWorkspace?: boolean): Promise<void>;
 	resolveToolApproval?(
