@@ -525,6 +525,14 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 						});
 						// 压缩门态（#1042）：`compaction_start/end` 是横幅与投递门的唯一写者。
 						const offCompaction = opened.session.subscribe?.((event) => {
+							// 排队镜像（#1055）：SDK 的 `queue_update` 是插话/跟进队列的唯一真相，镜像只跟着它走。
+							const queueEvent = event as { type?: string; steering?: readonly string[]; followUp?: readonly string[] };
+							if (queueEvent?.type === "queue_update") {
+								conv.queues.sync("steer", queueEvent.steering ?? []);
+								conv.queues.sync("followUp", queueEvent.followUp ?? []);
+								runtime.publisher.request();
+								return;
+							}
 							if (!applySessionCompactionEvent(conv, event)) return;
 							const marker = deps.compactionMarker;
 							if (conv.compaction && marker && sessionFile) {

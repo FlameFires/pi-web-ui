@@ -191,6 +191,7 @@ export function createDispatchHandlers(runtime: DispatchRuntime): DispatchAssemb
 			if (!runtime.isDisposed()) void runtime.optionalFrames()?.refreshSessions();
 		},
 		closeSession: (convId) => runtime.options.sessions?.close(convId),
+		sessionOf: (convId) => runtime.options.sessions?.get(convId)?.session,
 	});
 
 	/** 工作树：`git worktree` 的细节全在宿主，内核只编排「删当前树先回退 cwd → 刷帧」。 */

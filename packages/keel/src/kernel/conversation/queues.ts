@@ -22,6 +22,19 @@ export class ConversationQueues {
 		return entry;
 	}
 
+	/**
+	 * 以 SDK 的 `queue_update` 为准对齐镜像（#1055）：文本相同的条目沿用原条目（保住 id/图片/附件），
+	 * 多出来的新建、少了的丢弃——镜像从此有内容，「撤回」才定位得到。
+	 */
+	sync(kind: QueueKind, texts: readonly string[]): void {
+		const pool = [...this.lists[kind]];
+		this.lists[kind] = texts.map((text) => {
+			const at = pool.findIndex((entry) => entry.text === text);
+			if (at >= 0) return pool.splice(at, 1)[0]!;
+			return createQueuedEntry(text);
+		});
+	}
+
 	remove(kind: QueueKind, query: { id?: string; text?: string; index?: number }): QueuedMessageEntry | undefined {
 		const before = this.lists[kind];
 		const after = removeQueuedEntry(before, query);

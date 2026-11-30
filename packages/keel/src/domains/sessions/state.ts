@@ -2,7 +2,13 @@ import type { ClientId } from "../../contracts/ids.js";
 import type { Conversation } from "../../kernel/conversation/index.js";
 import type { ConversationRegistry } from "../../kernel/conversation/index.js";
 import type { TransportPort } from "../../contracts/ports.js";
+import { removeQueuedByIndexOrText } from "../../queue-utils.js";
+import { promptSession, steerSession } from "../../session-turns.js";
 import { ComposerDraftsStore } from "../../composer-drafts.js";
+
+interface QueueSession {
+	clearQueue?(): { steering: string[]; followUp: string[] };
+}
 
 export interface ConversationStateOptions {
 	clientId: ClientId;
@@ -14,6 +20,8 @@ export interface ConversationStateOptions {
 	flushSnapshot(): void;
 	pushSessions?(): void;
 	closeSession?(conversationId: string): void;
+	/** 对话当前的 SDK 会话（撤回排队消息要动 SDK 里的真队列，#1055）。 */
+	sessionOf?(conversationId: string): unknown;
 }
 
 export interface ConversationStateHandlers {
@@ -37,7 +45,36 @@ export function createConversationStateHandlers(options: ConversationStateOption
 		async removeQueued(kind, text, index, id): Promise<void> {
 			const conv = id ? options.registry.get(id) : options.registry.activeConv();
 			if (!conv) throw new Error("Queue conversation is no longer available");
-			conv.queues.remove(kind, { id, text, index });
+			const session = options.sessionOf?.(conv.id) as QueueSession | undefined;
+			if (!session?.clearQueue) {
+				// 没有 SDK 会话就没有真队列：只能摘镜像（并明说，不假装撤成功）。
+				conv.queues.remove(kind, { id, text, index });
+				options.flushSnapshot();
+				return;
+			}
+			// 与 0.122 同序：清空 SDK 真队列 → 去掉目标项 → 剩下的按原序重新入队。
+			const cleared = session.clearQueue();
+			const steering = [...cleared.steering];
+			const followUp = [...cleared.followUp];
+			const target = kind === "steer" ? steering : followUp;
+			const kept = removeQueuedByIndexOrText(target, text, index);
+			const removed = kept.length !== target.length;
+			const keptSteering = kind === "steer" ? kept : steering;
+			const keptFollowUp = kind === "followUp" ? kept : followUp;
+			try {
+				for (const entry of keptSteering) await steerSession(session as never, entry);
+				for (const entry of keptFollowUp) await promptSession(session as never, entry, { deliverAs: "followUp" });
+			} catch (error) {
+				const message = error instanceof Error ? error.message : String(error);
+				notice("error", `重新入队插队消息失败：${message}`, `Failed to re-queue steering messages: ${message}`);
+			}
+			if (!removed) {
+				notice(
+					"info",
+					"这条消息已经发出，无法撤回。",
+					"This message has already been delivered and can no longer be withdrawn.",
+				);
+			}
 			options.flushSnapshot();
 		},
 
