@@ -77,6 +77,8 @@ export function conversationViewFromSession(
 		followUp: conv.queues.texts("followUp"),
 		// 压缩门态（#1042）：`compaction_start/end` 写它，横幅只读它。
 		compaction: conv.compaction,
+		// 回合计时（#1054）：状态栏「运行中」旁的每秒计时。
+		turnTiming: conv.turnTiming,
 	};
 }
 

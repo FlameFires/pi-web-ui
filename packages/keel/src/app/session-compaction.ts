@@ -54,3 +54,12 @@ export interface CompactionMarkerPort {
 	/** 打开会话时消费一次：上次压缩被打断则返回它的原因。 */
 	consume(file: string): ConversationCompaction | undefined;
 }
+
+/** SDK 的 `queue_update`（插话/跟进队列的唯一真相，#1055）→ 对话排队镜像；返回是否处理了该事件。 */
+export function applyQueueUpdateEvent(conv: Conversation, event: unknown): boolean {
+	const e = event as { type?: string; steering?: readonly string[]; followUp?: readonly string[] };
+	if (e?.type !== "queue_update") return false;
+	conv.queues.sync("steer", e.steering ?? []);
+	conv.queues.sync("followUp", e.followUp ?? []);
+	return true;
+}

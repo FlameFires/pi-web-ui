@@ -71,6 +71,8 @@ export interface SnapshotConversationView {
 	 * 出帧时只在非空才写键（旧帧形状不变）。
 	 */
 	compaction?: { reason: string; startedAt: number } | null;
+	/** 回合计时（#1054）：运行中只有 `startedAt`，收尾后补 `finishedAt`。 */
+	turnTiming?: { startedAt: number; finishedAt?: number } | null;
 	bot?: { id: string; name: string } | null;
 	nativeCli?: import("../protocol.js").NativeCliConversation;
 }

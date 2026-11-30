@@ -63,6 +63,7 @@ export function buildSnapshotState(rev: number, env: SnapshotEnvView, conv: Snap
 		...(conv.errorMessage ? { errorMessage: conv.errorMessage } : {}),
 		// 压缩横幅（#1042）：只在真在压缩时出键；老实现 `compaction: compactionBanner(conv.compaction)` 同一口径。
 		...(conv.compaction ? { compaction: conv.compaction } : {}),
+		...(conv.turnTiming ? { turnTiming: conv.turnTiming } : {}),
 		...(conv.agentPreset ? { agentPreset: conv.agentPreset } : {}),
 		permission: conv.permission ?? null,
 		// 计划看板：恒出键（与老实现 `plan: planManager.getPlan(conv.id) ?? null` 同口径）。

@@ -21,7 +21,7 @@ import { LOAD_TOOLS_TOOL_NAME } from "../tool-names.js";
 import type { BashKills } from "../domains/background/index.js";
 import { gateConversationPreset } from "./preset-handlers.js";
 import { subscribePluginSessionEvents } from "./plugin-engine-hooks.js";
-import { applySessionCompactionEvent } from "./session-compaction.js";
+import { applyQueueUpdateEvent, applySessionCompactionEvent } from "./session-compaction.js";
 import { createToolGating } from "./tool-gating.js";
 import { SessionRegistry } from "./session-registry.js";
 import type { OpenedSession } from "../adapters/sdk/session-opener.js";
@@ -525,14 +525,7 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 						});
 						// 压缩门态（#1042）：`compaction_start/end` 是横幅与投递门的唯一写者。
 						const offCompaction = opened.session.subscribe?.((event) => {
-							// 排队镜像（#1055）：SDK 的 `queue_update` 是插话/跟进队列的唯一真相，镜像只跟着它走。
-							const queueEvent = event as { type?: string; steering?: readonly string[]; followUp?: readonly string[] };
-							if (queueEvent?.type === "queue_update") {
-								conv.queues.sync("steer", queueEvent.steering ?? []);
-								conv.queues.sync("followUp", queueEvent.followUp ?? []);
-								runtime.publisher.request();
-								return;
-							}
+							if (applyQueueUpdateEvent(conv, event)) return void runtime.publisher.request();
 							if (!applySessionCompactionEvent(conv, event)) return;
 							const marker = deps.compactionMarker;
 							if (conv.compaction && marker && sessionFile) {

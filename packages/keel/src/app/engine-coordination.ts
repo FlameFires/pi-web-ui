@@ -1,4 +1,4 @@
-import { statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import type { ClientRuntime } from "./client-runtime.js";
 import type { FrameSender } from "./core-engine.js";
 import type { Conversation } from "../kernel/conversation/index.js";
@@ -153,4 +153,93 @@ export function releaseSchedulerClient(
 		}
 	}
 	deps.notifyExternalRunning();
+}
+
+/** 目标对话的当前 cwd（定时任务材料跨 cwd 时先暂存用）：按对话 id 跨运行时查。 */
+export function getConversationInfo(
+	runtimes: ReadonlyMap<string, ClientRuntime>,
+	conversationId: string,
+): { cwd?: string } | undefined {
+	for (const runtime of runtimes.values()) {
+		const conv = runtime.registry.get(conversationId);
+		if (conv) return { cwd: conv.meta.cwd };
+	}
+	return undefined;
+}
+
+export interface WakeReceipt {
+	ok: boolean;
+	conversationId?: string;
+	sessionFile?: string;
+	resumed?: boolean;
+	error?: string;
+}
+
+/**
+ * 把一段文字投回「原对话」（定时任务触发，#1046）。三步，不允许换成别的对话：
+ *
+ * 1. 有活着的持有者（按转录文件或对话 id 命中）→ `noteConversation`（轮次在跑就 steer，否则起一轮）；
+ * 2. 没有持有者但给了转录 → 用 `scheduler:wake-<taskId>` 这个合成客户端按转录恢复后再投；
+ * 3. 都不行才回 `ok:false`，由上层照旧转无头执行（warning 提示保留）。
+ *
+ * 投递只等「受理」：一轮可能跑几分钟，不能让调度器的执行器一直卡着，所以只等一小段时间看有没有立刻的拒绝。
+ */
+export async function wakeConversation(
+	deps: {
+		isQuiesced: () => boolean;
+		attach: (clientId: string, send: FrameSender) => Promise<DispatchSession>;
+		runtimes: Map<string, ClientRuntime>;
+		sockets: ReadonlyMap<string, Set<FrameSender>>;
+	},
+	conversationId: string,
+	text: string,
+	opts: { sessionFile?: string; cwd?: string; taskId?: string } = {},
+): Promise<WakeReceipt> {
+	if (!text.trim()) return { ok: false, error: "触发指令为空" };
+	if (deps.isQuiesced()) return { ok: false, error: "服务器正忙（quiesced），请稍后重试" };
+	const settle = async (runtime: ClientRuntime, conv: Conversation, resumed: boolean): Promise<WakeReceipt> => {
+		const pending = runtime.noteConversation(conv.id, text);
+		pending.catch(() => {});
+		try {
+			await Promise.race([pending, new Promise<void>((done) => setTimeout(done, 1500))]);
+		} catch (error) {
+			return { ok: false, error: error instanceof Error ? error.message : String(error) };
+		}
+		return {
+			ok: true,
+			conversationId: conv.id,
+			...(conv.meta.sessionFile ? { sessionFile: conv.meta.sessionFile } : {}),
+			...(resumed ? { resumed: true } : {}),
+		};
+	};
+	const sessionFile = String(opts.sessionFile ?? "").trim();
+	// 1. 活持有者：先按转录，再按对话 id（老任务只存了运行时 id）。
+	const owner = sessionFile ? findElsewhereSessionOwner(deps.runtimes, deps.sockets, sessionFile, "") : null;
+	if (owner) {
+		const runtime = deps.runtimes.get(owner.ownerId);
+		const conv = runtime?.registry.get(owner.conversationId);
+		if (runtime && conv) return settle(runtime, conv, false);
+	}
+	if (!sessionFile) {
+		for (const runtime of deps.runtimes.values()) {
+			const conv = runtime.registry.get(conversationId);
+			if (conv) return settle(runtime, conv, false);
+		}
+		return { ok: false, error: "原对话已不在运行中，也没有记录转录文件" };
+	}
+	// 2. 没有持有者：按转录恢复。
+	try {
+		if (!existsSync(sessionFile)) return { ok: false, error: `转录文件不存在：${sessionFile}` };
+		const safe = String(opts.taskId ?? "task").replace(/[^A-Za-z0-9_-]/g, "") || "task";
+		const clientId = `scheduler:wake-${safe}`;
+		const cwd = String(opts.cwd ?? "").trim();
+		const cs = await deps.attach(clientId, () => {});
+		if (cwd && cs.cwd !== cwd) await cs.setCwd(cwd);
+		const runtime = deps.runtimes.get(clientId);
+		if (!runtime) return { ok: false, error: "无法为定时任务建立恢复通道" };
+		const conv = runtime.registry.bySessionFile(sessionFile) ?? runtime.openBackgroundConversation({ sessionFile });
+		return await settle(runtime, conv, true);
+	} catch (error) {
+		return { ok: false, error: error instanceof Error ? error.message : String(error) };
+	}
 }

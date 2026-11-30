@@ -44,6 +44,7 @@ import { createEngineExtrasHandlersFor } from "./engine-extras-handlers.js";
 import { createUiBridgeHandlersFor } from "./ui-bridge-handlers.js";
 import type { SessionSurface } from "./session-surface.js";
 import type { ClientFrames, ClientRuntimeOptions, NoteStructured } from "./client-runtime.js";
+import { queueSessionOf } from "../adapters/sdk/queue-requeue.js";
 import { createPromptEntry } from "./prompt-entry.js";
 import { dispatchToDelegate } from "./delegate-dispatch.js";
 
@@ -92,7 +93,6 @@ export interface DispatchRuntime {
 	setWorktreeInfo(info: WorktreeInfo | null): void;
 	/** 唯一喂轮出口（目标运行交接与 `prompt` handler 共用）。 */
 	feedTurn(text: string, queue?: boolean): Promise<void>;
-	/** 压缩门开后排空排队消息（#1048）。 */
 	drainParkedPrompts(conversationId: string): Promise<void>;
 	/** 把一句系统说明投回指定对话（`abortBash` / 后台任务通知）：带 `structured` 时落一条 custom 消息。 */
 	noteConversation(conversationId: string, text: string, structured?: NoteStructured): Promise<void>;
@@ -191,7 +191,7 @@ export function createDispatchHandlers(runtime: DispatchRuntime): DispatchAssemb
 			if (!runtime.isDisposed()) void runtime.optionalFrames()?.refreshSessions();
 		},
 		closeSession: (convId) => runtime.options.sessions?.close(convId),
-		sessionOf: (convId) => runtime.options.sessions?.get(convId)?.session,
+		sessionOf: (convId) => queueSessionOf(runtime.options.sessions?.get(convId)?.session),
 	});
 
 	/** 工作树：`git worktree` 的细节全在宿主，内核只编排「删当前树先回退 cwd → 刷帧」。 */

@@ -50,6 +50,8 @@ import {
 	checkParallelWork,
 	chatFromScheduler,
 	releaseSchedulerClient,
+	wakeConversation,
+	getConversationInfo,
 } from "./engine-coordination.js";
 import {
 	armOfflineRowExpiry,
@@ -571,24 +573,20 @@ export class CoreEngine implements EngineService {
 			conv,
 		);
 	}
-	chatFromScheduler(task: Parameters<typeof chatFromScheduler>[1]) {
-		return chatFromScheduler(
-			{
-				isQuiesced: () => this.isQuiesced(),
-				attach: (cid, send) => this.attach(cid, send),
-				runtimes: this.runtimes,
-			},
-			task,
-		);
+	private coordination() {
+		return {
+			isQuiesced: () => this.isQuiesced(),
+			attach: (cid: string, send: FrameSender) => this.attach(cid, send),
+			runtimes: this.runtimes,
+			sockets: this.sockets,
+			clearOffline: (cid: string) => this.clearOffline(cid),
+			notifyExternalRunning: () => this.notifyExternalRunning(),
+		};
 	}
-	releaseSchedulerClient(taskId: string): void {
-		releaseSchedulerClient(
-			{
-				runtimes: this.runtimes,
-				clearOffline: (cid) => this.clearOffline(cid),
-				notifyExternalRunning: () => this.notifyExternalRunning(),
-			},
-			taskId,
-		);
-	}
+	chatFromScheduler = (task: Parameters<typeof chatFromScheduler>[1]) => chatFromScheduler(this.coordination(), task);
+	/** 定时任务唤醒原对话（#1046）。 */
+	wakeConversation = (id: string, text: string, opts?: Parameters<typeof wakeConversation>[3]) =>
+		wakeConversation(this.coordination(), id, text, opts);
+	getConversation = (id: string) => getConversationInfo(this.runtimes, id);
+	releaseSchedulerClient = (taskId: string): void => releaseSchedulerClient(this.coordination(), taskId);
 }

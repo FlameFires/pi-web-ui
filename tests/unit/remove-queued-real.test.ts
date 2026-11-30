@@ -18,8 +18,7 @@ describe("撤回排队消息真的撤 SDK 队列（#1055）", () => {
 		const session: any = {
 			clearQueue: () => ({ steering: ["x", "y", "z"], followUp: ["f"] }),
 			steer,
-			sendUserMessage,
-			isDisposed: false,
+			followUp: sendUserMessage,
 		};
 		const conv: any = { id: "c1", queues: new ConversationQueues() };
 		const sent: any[] = [];
@@ -41,7 +40,7 @@ describe("撤回排队消息真的撤 SDK 队列（#1055）", () => {
 		const session: any = {
 			clearQueue: () => ({ steering: [], followUp: [] }),
 			steer: vi.fn(),
-			sendUserMessage: vi.fn(),
+			followUp: vi.fn(),
 		};
 		const conv: any = { id: "c1", queues: new ConversationQueues() };
 		const sent: any[] = [];

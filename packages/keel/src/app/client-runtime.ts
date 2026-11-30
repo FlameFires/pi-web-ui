@@ -25,6 +25,7 @@ import type { DispatchSession } from "../engine-service.js";
 import type { NativeCliConversation, SandboxInfo, WorktreeInfo } from "../protocol.js";
 import { NativeCliConversations, nativeCliConversationOf } from "../domains/native-cli/index.js";
 import { ComposerDraftsStore } from "../composer-drafts.js";
+import { isCompactionRejection, PromptParking } from "./prompt-parking.js";
 import { Conversation, ConversationRegistry, type ConversationInit } from "../kernel/conversation/index.js";
 import { createSnapshotBuilders, SnapshotPublisher, type SnapshotBuilders } from "../domains/snapshots/index.js";
 import { statsOfSession } from "../adapters/sdk/session-stats.js";
@@ -206,8 +207,7 @@ export class ClientRuntime {
 	 * 保留判据（`domains/sessions/retain.ts`）与腾位时的 info notice 都读它。
 	 */
 	private readonly turnInFlight = new Set<string>();
-	/** 压缩期间用户发来的消息（#1048）：门关时只在这里排队，压缩结束由 `drainParkedPrompts` 一次性投出。 */
-	private readonly parkedPrompts = new Map<string, string[]>();
+	private readonly parking = new PromptParking();
 	/** `conversations` 帧出口。 */ readonly pushConversations = () => {
 		this.surface().conversations().push();
 		this.options.onConversationChanged?.();
@@ -536,11 +536,8 @@ export class ClientRuntime {
 	async feedTurn(text: string, queue?: boolean, target?: Conversation): Promise<void> {
 		if (this.disposed) return;
 		const conv = target ?? this.registry.activeConv() ?? this.createConversation();
-		// 压缩门关着（#1048）：SDK 会拒收提示词，这里先排队，`compaction_end` 后自动发送。
-		if (conv.compaction) {
-			this.parkPrompt(conv, text);
-			return;
-		}
+		// 压缩门关着（#1048）：SDK 会拒收提示词，先排队，`compaction_end` 后自动发送。
+		if (conv.compaction) return this.parking.park(conv.id, text, this.options.transport);
 		// 从「受理」到「会话真的开起来」之间有一整段 await（ensure）：老 `conv.promptInFlight` 就是这一段。
 		this.turnInFlight.add(conv.id);
 		applyPromptAutoTitle(conv, text);
@@ -557,10 +554,9 @@ export class ClientRuntime {
 				await this.turns.start(conv, opened.session, text);
 			}
 		} catch (error) {
-			// 门态与 SDK 之间的竞态（压缩刚开始）：兜底排队，不把英文原文抛给用户。
-			if (/compaction is in progress/i.test(error instanceof Error ? error.message : String(error ?? ""))) {
-				this.parkPrompt(conv, text);
-			} else if (this.options.onTurnError) this.options.onTurnError(conv.id, error);
+			// 门态与 SDK 的竞态（压缩刚开始）：兜底排队，不把英文原文抛给用户。
+			if (isCompactionRejection(error)) this.parking.park(conv.id, text, this.options.transport);
+			else if (this.options.onTurnError) this.options.onTurnError(conv.id, error);
 			else console.error("[core] turn failed:", error);
 		} finally {
 			this.turnInFlight.delete(conv.id);
@@ -568,35 +564,12 @@ export class ClientRuntime {
 		}
 	}
 
-	private parkPrompt(conv: Conversation, text: string): void {
-		const queue = this.parkedPrompts.get(conv.id) ?? [];
-		if (queue.length >= 64) {
-			this.options.transport.send({
-				type: "notice",
-				level: "warning",
-				text: "对话待发消息积压过多，这条没有排队。",
-				textEn: "Too many pending messages for this conversation; this one was not queued.",
-			});
-			return;
-		}
-		queue.push(text);
-		this.parkedPrompts.set(conv.id, queue);
-		this.options.transport.send({
-			type: "notice",
-			level: "info",
-			text: "上下文压缩进行中：消息已排队，压缩结束后会自动发送。",
-			textEn: "Context compaction in progress: message queued and will be sent when it finishes.",
-		});
-	}
-
 	/** 压缩门开（`compaction_end` / 压缩失败）后排空该对话的排队消息（多条合并成一条）。 */
 	async drainParkedPrompts(conversationId: string): Promise<void> {
 		const conv = this.registry.get(conversationId);
 		if (!conv || conv.compaction || this.disposed) return;
-		const queue = this.parkedPrompts.get(conversationId);
-		if (!queue?.length) return;
-		this.parkedPrompts.delete(conversationId);
-		await this.feedTurn(queue.join("\n\n"), undefined, conv);
+		const text = this.parking.take(conversationId);
+		if (text) await this.feedTurn(text, undefined, conv);
 	}
 
 	/**

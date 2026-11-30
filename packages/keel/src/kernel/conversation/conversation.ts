@@ -41,6 +41,8 @@ export class Conversation {
 	private phaseState: ConversationPhase = "idle";
 	/** 压缩门态（#1042）：`compaction_start..compaction_end` 之间非空。 */
 	private compactionState: ConversationCompaction | null = null;
+	/** 本回合计时（#1054）：`beginTurn` 写 `startedAt`，`endTurn` 写 `finishedAt`；状态栏的每秒计时读它。 */
+	private turnTimingState: { startedAt: number; finishedAt?: number } | null = null;
 	/** 本对话的审批策略；空策略归一为 `undefined`，判空只认 `isApprovalPolicyEmpty`。 */
 	private approvalPolicyState: ApprovalPolicy | undefined;
 
@@ -74,14 +76,22 @@ export class Conversation {
 		return acceptsTurns(this.phaseState);
 	}
 
+	get turnTiming(): { startedAt: number; finishedAt?: number } | null {
+		return this.turnTimingState;
+	}
+
 	beginTurn(now: number): void {
 		if (!acceptsTurns(this.phaseState)) throw new ConversationPhaseError(this);
 		this.phaseState = transition(this.phaseState, "running");
+		this.turnTimingState = { startedAt: now };
 		this.touch(now);
 	}
 
 	endTurn(now: number): void {
 		this.phaseState = transition(this.phaseState, "idle");
+		if (this.turnTimingState && this.turnTimingState.finishedAt === undefined) {
+			this.turnTimingState = { ...this.turnTimingState, finishedAt: Math.max(now, this.turnTimingState.startedAt) };
+		}
 		this.touch(now);
 	}
 
