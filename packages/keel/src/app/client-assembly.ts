@@ -179,6 +179,7 @@ export function assembleClient(ctx: ClientAssemblyContext): {
 				text: `上下文压缩失败：${message}`,
 				textEn: `Context compaction failed: ${message}`,
 			});
+			void runtime.drainParkedPrompts(conv.id);
 		}
 	};
 

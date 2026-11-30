@@ -533,6 +533,7 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 								marker.finish(sessionFile);
 							}
 							runtime.publisher.request();
+							if (!conv.compaction) void runtime.drainParkedPrompts(conv.id);
 						});
 						return () => {
 							offPlugin();

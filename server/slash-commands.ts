@@ -299,7 +299,15 @@ export class SlashCommandsService {
 							textEn: "Current engine does not support manual context compaction",
 						});
 					}
-				} catch {}
+				} catch (error) {
+					const message = error instanceof Error ? error.message : String(error);
+					this.host.emit({
+						type: "notice",
+						level: "error",
+						text: `上下文压缩失败：${message}`,
+						textEn: `Context compaction failed: ${message}`,
+					});
+				}
 				return true;
 			case "cwd":
 				if (!args) {

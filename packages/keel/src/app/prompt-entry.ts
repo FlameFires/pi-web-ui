@@ -8,6 +8,7 @@ import type { PromptAttachment } from "../protocol.js";
 import type { ClientSettings } from "../settings-schema.js";
 import type { SnapshotPublisher } from "../domains/snapshots/index.js";
 import { appendAttachmentAsides } from "../domains/turns/index.js";
+import { markQueuedCompaction } from "./session-compaction.js";
 import { workspaceSwitchFailure } from "../domains/sessions/workspace.js";
 
 /** 附件 asides 要真会话实体（图片/视觉桥接看当前模型）：只列用到的那两个方法。 */
@@ -39,6 +40,8 @@ export interface PromptEntryDeps {
 	markPrompted?(conversationId: string): void;
 	/** 唯一喂轮出口。 */
 	feedTurn(text: string, queue?: boolean): Promise<void>;
+	/** 压缩门开后排空该对话排队的消息（#1048）。 */
+	drainParked?(conversationId: string): Promise<void>;
 	/** 只注册并激活一条对话（`botId` → 会话级 Bot 身份）。 */
 	createConversation(
 		init?: Partial<{ kind: "bot"; ephemeral: boolean; botId: string; botName: string; title: string }>,
@@ -201,6 +204,38 @@ export function createPromptEntry(deps: PromptEntryDeps): PromptEntry {
 				const conv = deps.registry.activeConv() ?? deps.createConversation();
 				const opened = deps.sessions ? await deps.sessions.ensure(conv) : undefined;
 				if (opened) await createSessionEditor(opened.session as unknown as EditSessionHost).reload();
+			},
+			// `/compact`（#1047）：与 `/reload` 同序——会话没开先开；先关门再压；失败如实报，成功回执。
+			compact: async (instructions) => {
+				const conv = deps.registry.activeConv() ?? deps.createConversation();
+				const opened = deps.sessions ? await deps.sessions.ensure(conv) : undefined;
+				const session = opened?.session as { compact?: (i?: string) => Promise<unknown> | unknown } | undefined;
+				if (!session?.compact) {
+					notice(
+						"warning",
+						"当前引擎不支持手动上下文压缩",
+						"Current engine does not support manual context compaction",
+					);
+					return;
+				}
+				markQueuedCompaction(conv, "manual");
+				deps.publisher.request();
+				try {
+					const result = (await session.compact(instructions)) as { tokensBefore?: number } | undefined;
+					const before = typeof result?.tokensBefore === "number" ? result.tokensBefore : undefined;
+					notice(
+						"info",
+						before ? `已压缩上下文（压缩前 ${before} tokens）` : "已压缩上下文",
+						before ? `Context compacted (was ${before} tokens)` : "Context compacted",
+					);
+				} catch (error) {
+					const message = error instanceof Error ? error.message : String(error);
+					notice("error", `上下文压缩失败：${message}`, `Context compaction failed: ${message}`);
+				} finally {
+					conv.setCompaction(null);
+					deps.publisher.request();
+					void deps.drainParked?.(conv.id);
+				}
 			},
 			refreshSessions: () => deps.refreshSessions(),
 			setPlanMode: (enabled) => deps.setPlanMode(enabled),

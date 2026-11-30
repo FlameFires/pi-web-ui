@@ -92,6 +92,8 @@ export interface DispatchRuntime {
 	setWorktreeInfo(info: WorktreeInfo | null): void;
 	/** 唯一喂轮出口（目标运行交接与 `prompt` handler 共用）。 */
 	feedTurn(text: string, queue?: boolean): Promise<void>;
+	/** 压缩门开后排空排队消息（#1048）。 */
+	drainParkedPrompts(conversationId: string): Promise<void>;
 	/** 把一句系统说明投回指定对话（`abortBash` / 后台任务通知）：带 `structured` 时落一条 custom 消息。 */
 	noteConversation(conversationId: string, text: string, structured?: NoteStructured): Promise<void>;
 	/** 推一帧 `conversations`（固化对话后由新转录重算这一帧）。 */
@@ -355,6 +357,7 @@ export function createDispatchHandlers(runtime: DispatchRuntime): DispatchAssemb
 		pushConversations: () => runtime.pushConversations(),
 		markPrompted: (conversationId) => surface.conversations().markPrompted(conversationId),
 		feedTurn: (text, queue) => runtime.feedTurn(text, queue),
+		drainParked: (conversationId) => runtime.drainParkedPrompts(conversationId),
 		createConversation: (init) => runtime.createConversation(init),
 		workspace: () => surface.workspace(),
 		setModel: (modelId) => models.setModel(modelId),
