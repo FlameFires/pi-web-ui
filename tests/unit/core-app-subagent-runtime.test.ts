@@ -258,4 +258,54 @@ describe("app · 子代理派发的运行态", () => {
 		expect(result.content[0].text).toContain("unavailable template: retired");
 		expect(sessions.ensure).not.toHaveBeenCalled();
 	});
+
+	it("#1060 显式 model 缺 provider 前缀时派发失败（工具报错给 AI，不再静默降级）", async () => {
+		const { tool } = makeSpawn();
+		// "gemini-2.5-pro" 没有 provider/ 前缀；工具层捕获错误以文本形式返回给 AI（非静默 warning）
+		const result = (await tool.execute(
+			"t1",
+			{ action: "spawn", prompt: "干活", model: "gemini-2.5-pro" },
+			undefined,
+			undefined,
+			{ cwd: "/work" },
+		)) as { content: { text: string }[] };
+		expect(result.content[0].text).toMatch(/缺少供应商前缀|provider prefix/);
+	});
+
+	it("#1060 显式 model 有前缀但不存在时派发失败（工具报错给 AI，不再静默降级）", async () => {
+		const { tool } = makeSpawn();
+		// "unknown/no-such-model" 有前缀但 modelMap 里没有；工具层报错给 AI
+		const result = (await tool.execute(
+			"t1",
+			{ action: "spawn", prompt: "干活", model: "unknown/no-such-model" },
+			undefined,
+			undefined,
+			{ cwd: "/work" },
+		)) as { content: { text: string }[] };
+		expect(result.content[0].text).toMatch(/不存在或供应商未注册|not found or provider not registered/);
+	});
+
+	it("#1060 模板绑定的 model 解析不到时派发失败（模板 model 属于显式指定）", async () => {
+		const { tool } = makeSpawn();
+		// 裸 id 无前缀 → 缺前缀错误（不是「供应商未注册」）
+		const result = (await tool.execute(
+			"t1",
+			{ action: "spawn", prompt: "干活", model: "gpt-5" },
+			undefined,
+			undefined,
+			{ cwd: "/work" },
+		)) as { content: { text: string }[] };
+		expect(result.content[0].text).toMatch(/缺少供应商前缀|provider prefix/);
+	});
+
+	it("#1060 全局默认模型解析不到时只 warning 不抛错（非显式指定，保留原语义）", async () => {
+		// subagentDefaultModel 设成一个不在 modelMap 里的合法格式 id
+		const { tool, childSession, parentModel } = makeSpawn({ subagentDefaultModel: "dashscope/unknown-model" });
+		// 不应抛错，应该降级到父对话模型
+		await tool.execute("t1", { action: "spawn", prompt: "干活", type: "inheritor" }, undefined, undefined, {
+			cwd: "/work",
+		});
+		// inheritor 模板 model 为空，默认模型解析不到，应降级到父对话模型
+		expect(childSession.setModel).toHaveBeenCalledWith(parentModel);
+	});
 });

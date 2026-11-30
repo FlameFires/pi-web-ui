@@ -140,6 +140,10 @@ export function createSubagentRuntime(options: SubagentRuntimeOptions): Subagent
 	/**
 	 * 子代理的模型：`显式请求 → 模板模型 → 全局子代理默认模型 → 派发者当前模型`。
 	 * 必须在 `applyThinkingLevel` 之前落到 SDK 会话上，这样思考强度能按新模型能力收敛。
+	 *
+	 * 失败语义（#1060）：
+	 * - **显式指定**（`spec.model` 或模板的 `model`）解析不到 → 抛错，让派发失败，调用方拿到确定信号；
+	 * - **继承来的默认值**（全局默认模型或派发者模型）解析不到 → warning + 跟随派发者模型（非退化）。
 	 */
 	const applyModel = async (
 		session: TurnCapableSession,
@@ -153,7 +157,11 @@ export function createSubagentRuntime(options: SubagentRuntimeOptions): Subagent
 			ownerRuntime.options.stateStore?.()?.getSettingsSnapshot(ownerRuntime.clientId)?.subagentDefaultModel?.trim() ||
 			runtime.options.stateStore?.()?.getSettingsSnapshot(runtime.clientId)?.subagentDefaultModel?.trim() ||
 			"";
-		const wantedId = spec.model?.trim() || template?.model?.trim() || defaultModel;
+
+		// 显式来源：调用方传的 model 或模板绑定的 model；继承来源：全局默认或派发者模型。
+		const explicitId = spec.model?.trim() || template?.model?.trim() || "";
+		const wantedId = explicitId || defaultModel;
+		const isExplicit = Boolean(explicitId);
 		const parentSession = (ownerRuntime.options.sessions ?? sessions).get(parentId)?.session;
 
 		if (wantedId) {
@@ -166,15 +174,33 @@ export function createSubagentRuntime(options: SubagentRuntimeOptions): Subagent
 					return;
 				} catch (error) {
 					const reason = error instanceof Error ? error.message : String(error);
+					if (isExplicit) {
+						throw new Error(
+							`子代理指定的模型设置失败：${wantedId}（${reason}）` +
+								`\nFailed to apply the requested subagent model: ${wantedId} (${reason})`,
+						);
+					}
 					sendWarning(
 						`子代理模型设置失败（将尝试跟随主对话）：${wantedId}（${reason}）`,
 						`Failed to set subagent model, falling back to parent: ${wantedId} (${reason})`,
 					);
 				}
+			} else if (isExplicit) {
+				// 显式指定但解析不到——区分「缺前缀」与「真没注册」两种原因。
+				if (!parsed) {
+					throw new Error(
+						`子代理指定的模型 id 缺少供应商前缀：${wantedId}（应写成 provider/model，例如 liteLLM/${wantedId}）` +
+							`\nSubagent model id is missing the provider prefix: ${wantedId} (expected format: provider/model, e.g. liteLLM/${wantedId})`,
+					);
+				}
+				throw new Error(
+					`子代理指定的模型不存在或供应商未注册：${wantedId}（用 /models 确认可用模型）` +
+						`\nSubagent model not found or provider not registered: ${wantedId} (use /models to list available models)`,
+				);
 			} else {
 				sendWarning(
-					`子代理模型不可用或供应商未注册（将尝试跟随主对话）：${wantedId}`,
-					`Subagent model unavailable or provider not registered, falling back to parent: ${wantedId}`,
+					`子代理默认模型不可用（将尝试跟随主对话）：${wantedId}`,
+					`Subagent default model unavailable, falling back to parent: ${wantedId}`,
 				);
 			}
 		}
