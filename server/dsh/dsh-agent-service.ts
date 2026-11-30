@@ -2584,10 +2584,10 @@ export class DshClientSession {
 		if (active.messages.length === 0 && active.terminals.list().length === 0) {
 			active.listed = true;
 			if (preset) await this.selectAgentPreset(preset);
-			else {
-				this.pushSettings();
-				this.flushSnapshot();
-			}
+			else this.pushSettings();
+			// 复用空白对话也必须强制全量：多引擎下切过来的客户端没有本引擎状态，
+			// 非强制帧会被出帧闸判为「未变」而跳过，前端就永远等不到新对话。
+			this.flushSnapshot(true);
 			this.emitConversations();
 			void this.ensureConversationWorkspace(active).catch(() => {});
 			onReady?.(active.id);
@@ -2595,11 +2595,16 @@ export class DshClientSession {
 		}
 		for (const conv of this.convs.values()) {
 			if (conv.id === this.activeId) continue;
-			if (conv.messages.length === 0) {
+			// 只复用同一工作区、没有终端的空白对话，否则在新项目点「新建」会被切回旧项目。
+			if (
+				conv.messages.length === 0 &&
+				normalizePathKey(conv.cwd) === normalizePathKey(this.cwd) &&
+				conv.terminals.list().length === 0
+			) {
 				conv.listed = true;
 				await this.switchConversation(conv.id);
 				if (preset) await this.selectAgentPreset(preset);
-				else this.flushSnapshot();
+				this.flushSnapshot(true);
 				this.emitConversations();
 				onReady?.(conv.id);
 				return true;

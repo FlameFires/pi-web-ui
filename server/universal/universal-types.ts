@@ -24,6 +24,8 @@ export interface UniversalConversation {
 	id: string;
 	title: string;
 	driverSessionId?: string;
+	/** True after rollback or fallback fork: next turn rebuilds context from local messages into a fresh engine session. */
+	pendingContextRebuild?: boolean;
 	createdAt: number;
 	turnTiming?: { startedAt: number; finishedAt?: number } | null;
 	updatedAt: number;

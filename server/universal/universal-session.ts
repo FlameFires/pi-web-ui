@@ -150,6 +150,26 @@ import {
 } from "../preset-share.js";
 
 const SNAPSHOT_INTERVAL_MS = 60;
+const MAX_REBUILT_CONTEXT_CHARS = 64_000;
+
+/**
+ * Formats prior local messages into a bounded context prefix used when an engine session
+ * must be rebuilt from scratch (after rollback, edit, retry, or fallback fork).
+ */
+function buildRebuiltContext(messages: readonly UiMessage[]): string {
+	const lines: string[] = [];
+	for (const message of messages) {
+		const body = messageTextWithQuotes(message).trim();
+		if (!body) continue;
+		lines.push(`[${message.role}] ${body}`);
+	}
+	if (lines.length === 0) return "";
+	let joined = lines.join("\n");
+	if (joined.length > MAX_REBUILT_CONTEXT_CHARS) {
+		joined = `...[earlier context truncated]\n${joined.slice(-MAX_REBUILT_CONTEXT_CHARS)}`;
+	}
+	return `Previous conversation context:\n${joined}`;
+}
 
 interface ActiveUniversalTurn {
 	conv: UniversalConversation;
@@ -1211,6 +1231,13 @@ export class UniversalSession implements DispatchSession {
 				void this.refreshSessions();
 			}
 
+			const effectiveRebuiltContext =
+				rebuiltContext ||
+				(!conv.driverSessionId && conv.pendingContextRebuild && conv.messages.length > 0
+					? buildRebuiltContext(conv.messages)
+					: "");
+			if (conv.pendingContextRebuild) conv.pendingContextRebuild = false;
+
 			const userMsg: UiMessage = {
 				id: `u-${now}-${randomUUID().slice(0, 6)}`,
 				role: "user",
@@ -1392,7 +1419,7 @@ export class UniversalSession implements DispatchSession {
 					driver.setInternalMcp?.(null);
 				}
 				await driver.sendPrompt(
-					rebuiltContext ? `${rebuiltContext}\n\n${finalPrompt}` : finalPrompt,
+					effectiveRebuiltContext ? `${effectiveRebuiltContext}\n\n${finalPrompt}` : finalPrompt,
 					effectiveAttachments,
 					guardedSink,
 				);
@@ -1707,15 +1734,35 @@ export class UniversalSession implements DispatchSession {
 
 	async retryLast(): Promise<void> {
 		const conv = this.activeConv;
+		if (this.activeTurns.has(conv.id)) {
+			await this.abortConversation(conv.id);
+		}
 		for (let i = conv.messages.length - 1; i >= 0; i--) {
 			const m = conv.messages[i];
-			if (m.role === "user") {
-				const textBlock = m.content.find((b) => b.type === "text");
-				if (textBlock && "text" in textBlock && typeof textBlock.text === "string") {
-					await this.prompt(textBlock.text);
-					return;
-				}
+			if (m.role !== "user") continue;
+			const retryText = messageTextWithQuotes(m).trim();
+			if (!retryText) continue;
+			let cutIdx = i;
+			while (
+				cutIdx > 0 &&
+				conv.messages[cutIdx - 1]?.role === "custom" &&
+				(conv.messages[cutIdx - 1] as { customType?: string })?.customType === "file"
+			) {
+				cutIdx--;
 			}
+			conv.messages.splice(cutIdx);
+			conv.driverSessionId = undefined;
+			conv.pendingContextRebuild = false;
+			const context = buildRebuiltContext(conv.messages);
+			conv.updatedAt = Date.now();
+			if (!conv.isEphemeral) {
+				await this.store.saveConversation(conv.cwd ?? this.cwd, conv);
+			}
+			this.emitConversations();
+			this.flushSnapshot(true);
+			void this.refreshSessions();
+			await this.prompt(retryText, undefined, undefined, conv, context);
+			return;
 		}
 	}
 
@@ -2065,6 +2112,8 @@ export class UniversalSession implements DispatchSession {
 		}
 
 		targetConv.messages = targetConv.messages.slice(0, idx);
+		targetConv.driverSessionId = undefined;
+		targetConv.pendingContextRebuild = targetConv.messages.length > 0;
 		targetConv.updatedAt = Date.now();
 		if (!targetConv.isEphemeral) {
 			await this.store.saveConversation(targetConv.cwd ?? this.cwd, targetConv);
@@ -2125,13 +2174,17 @@ export class UniversalSession implements DispatchSession {
 		}
 
 		const sourceDriver = this.conversationDriver(targetConv);
-		if (targetConv.driverSessionId && typeof sourceDriver.forkSession === "function") {
+		const isTailFork = count === targetConv.messages.length;
+		if (isTailFork && targetConv.driverSessionId && typeof sourceDriver.forkSession === "function") {
 			try {
 				const forkedSid = await sourceDriver.forkSession(targetConv.driverSessionId);
 				if (forkedSid) {
 					forkedConv.driverSessionId = forkedSid;
 				}
 			} catch {}
+		}
+		if (!forkedConv.driverSessionId && forkedMessages.length > 0) {
+			forkedConv.pendingContextRebuild = true;
 		}
 
 		this.conversations.set(forkedConv.id, forkedConv);
@@ -2181,7 +2234,8 @@ export class UniversalSession implements DispatchSession {
 		}
 		conv.messages.splice(cutIdx);
 		conv.driverSessionId = undefined;
-		const context = conv.messages.map((m) => `[${m.role}] ${messageTextWithQuotes(m)}`).join("\n");
+		conv.pendingContextRebuild = false;
+		const context = buildRebuiltContext(conv.messages);
 		conv.updatedAt = Date.now();
 		const activeTurn = this.activeTurns.get(conv.id);
 		if (activeTurn) activeTurn.followUpQueue.length = 0;
@@ -2192,7 +2246,7 @@ export class UniversalSession implements DispatchSession {
 		if (conv.messages.length > 0) this.flushSnapshot(true);
 		void this.refreshSessions();
 
-		await this.prompt(text, attachments, undefined, conv, context ? `Previous conversation context:\n${context}` : "");
+		await this.prompt(text, attachments, undefined, conv, context);
 	}
 
 	private sessionConversations(targetCwd: string): UniversalConversation[] {

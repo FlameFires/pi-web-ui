@@ -1,31 +1,56 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
 import type { SpawnedChild } from "../../spawn-child.js";
+import type {
+	AcpCancelMode,
+	AcpClientCapabilities,
+	AcpClientInfo,
+	AcpInitializeOptions,
+	AcpInitializeResult,
+	AcpNotification,
+	AcpRequestId,
+	AcpServerRequest,
+} from "./types.js";
 
-export type AcpRequestId = string | number;
+export type {
+	AcpInitializeOptions,
+	AcpInitializeResult,
+	AcpNotification,
+	AcpRequestId,
+	AcpServerRequest,
+} from "./types.js";
 
-export interface AcpServerRequest {
-	id: AcpRequestId;
-	method: string;
-	params: Record<string, any>;
-}
+const DEFAULT_PROTOCOL_VERSION = 1;
 
-export interface AcpNotification {
-	method: string;
-	params: Record<string, any>;
+const DEFAULT_CLIENT_CAPABILITIES: AcpClientCapabilities = {
+	elicitation: { form: {} },
+	_meta: { elicitation: { form: {} }, "terminal-auth": true },
+};
+
+const DEFAULT_CLIENT_INFO: AcpClientInfo = {
+	name: "keel",
+	title: "Keel",
+	version: "1.0.0",
+};
+
+const MAX_LINE_BUFFER_BYTES = 8 * 1024 * 1024;
+const MAX_STDERR_CHARS = 8_000;
+
+export class AcpRpcError extends Error {
+	constructor(
+		message: string,
+		readonly code: number,
+		readonly data?: unknown,
+	) {
+		super(message);
+		this.name = "AcpRpcError";
+	}
 }
 
 interface PendingRequest {
 	resolve: (value: any) => void;
 	reject: (error: Error) => void;
-	timer: ReturnType<typeof setTimeout>;
-}
-
-export interface AcpInitializeResult {
-	protocolVersion: number;
-	agentCapabilities?: Record<string, any>;
-	agentInfo?: { name?: string; title?: string; version?: string } | null;
-	authMethods?: unknown[];
+	timer?: ReturnType<typeof setTimeout>;
 }
 
 export class AcpConnection {
@@ -37,6 +62,7 @@ export class AcpConnection {
 	private closed = false;
 	private lastError?: Error;
 	private stderr = "";
+	private initResult?: AcpInitializeResult;
 	private readonly decoder = new StringDecoder("utf8");
 	readonly closedPromise: Promise<void>;
 	private resolveClosed!: () => void;
@@ -54,59 +80,97 @@ export class AcpConnection {
 		child.stdin.on("error", (error) => this.close(error));
 		child.stdout.on("data", (chunk: Buffer) => this.read(chunk));
 		child.stderr.on("data", (chunk: Buffer) => {
-			if (!this.closed) this.stderr = (this.stderr + chunk.toString()).slice(-8000);
+			if (!this.closed) this.stderr = (this.stderr + chunk.toString()).slice(-MAX_STDERR_CHARS);
 		});
 		child.on("error", (error) => this.close(error));
-		child.on("close", (code) => this.close(new Error(`${this.label} exited before completion (${code})`)));
+		child.on("close", (code) => {
+			const detail = this.stderr.trim();
+			const message = detail
+				? `${this.label} exited before completion (${code}): ${detail}`
+				: `${this.label} exited before completion (${code})`;
+			this.close(new Error(message));
+		});
+	}
+
+	get isClosed(): boolean {
+		return this.closed;
 	}
 
 	get closeError(): Error | undefined {
 		return this.lastError;
 	}
 
-	async initialize(): Promise<AcpInitializeResult> {
-		const result = await this.request<AcpInitializeResult>("initialize", {
-			protocolVersion: 1,
-			clientCapabilities: {
-				_meta: { elicitation: { form: true }, "terminal-auth": true },
-			},
-			clientInfo: { name: "keel", title: "Keel", version: "1.0.0" },
-		});
-		if (result.protocolVersion !== 1) {
-			throw new Error(`Unsupported ACP protocol version: ${result.protocolVersion}`);
+	get stderrOutput(): string {
+		return this.stderr;
+	}
+
+	get initializeResult(): AcpInitializeResult | undefined {
+		return this.initResult;
+	}
+
+	async initialize(options: AcpInitializeOptions = {}): Promise<AcpInitializeResult> {
+		const protocolVersion = options.protocolVersion ?? DEFAULT_PROTOCOL_VERSION;
+		const clientCapabilities = options.clientCapabilities ?? DEFAULT_CLIENT_CAPABILITIES;
+		const clientInfo = options.clientInfo ?? DEFAULT_CLIENT_INFO;
+		const result =
+			(await this.request<AcpInitializeResult>(
+				"initialize",
+				{
+					protocolVersion,
+					clientCapabilities,
+					clientInfo,
+				},
+				options.timeoutMs ?? 30_000,
+			)) ?? {};
+		if (typeof result.protocolVersion === "number" && result.protocolVersion !== protocolVersion) {
+			throw new Error(`Unsupported ${this.label} protocol version: ${result.protocolVersion}`);
 		}
+		this.initResult = {
+			...result,
+			protocolVersion: result.protocolVersion ?? protocolVersion,
+		};
 		this.send({ method: "initialized" });
-		return result;
+		return this.initResult;
 	}
 
 	request<T = any>(method: string, params: unknown, timeoutMs = 30_000): Promise<T> {
 		if (this.closed) return Promise.reject(this.closeError ?? new Error(`${this.label} is closed`));
 		const id = this.nextId++;
 		return new Promise<T>((resolve, reject) => {
-			const timer = setTimeout(() => {
-				this.pending.delete(id);
-				reject(new Error(`${this.label} request timed out: ${method}`));
-			}, timeoutMs);
-			timer.unref();
+			const timer =
+				timeoutMs > 0
+					? setTimeout(() => {
+							this.pending.delete(id);
+							reject(new Error(`${this.label} request timed out: ${method}`));
+						}, timeoutMs)
+					: undefined;
+			timer?.unref();
 			this.pending.set(id, { resolve, reject, timer });
 			if (!this.send({ id, method, params })) {
 				this.pending.delete(id);
-				clearTimeout(timer);
+				if (timer) clearTimeout(timer);
 				reject(new Error(`${this.label} stdin is closed`));
 			}
 		});
 	}
 
-	notify(method: string, params: unknown): void {
-		this.send({ method, params });
+	notify(method: string, params?: unknown): boolean {
+		return this.send(params === undefined ? { method } : { method, params });
 	}
 
-	respond(id: AcpRequestId, result: unknown): void {
-		this.send({ id, result });
+	respond(id: AcpRequestId, result: unknown): boolean {
+		return this.send({ id, result });
 	}
 
-	respondError(id: AcpRequestId, message: string): void {
-		this.send({ id, error: { code: -32000, message } });
+	respondError(id: AcpRequestId, message: string, code = -32000, data?: unknown): boolean {
+		return this.send({
+			id,
+			error: {
+				code,
+				message,
+				...(data !== undefined ? { data } : {}),
+			},
+		});
 	}
 
 	createQuestionController(): AbortController {
@@ -130,7 +194,12 @@ export class AcpConnection {
 		await Promise.allSettled(this.requests);
 	}
 
-	async cancel(sessionId: string): Promise<void> {
+	async cancel(sessionId: string, mode: AcpCancelMode = "request"): Promise<void> {
+		if (!sessionId || this.closed) return;
+		if (mode === "notification") {
+			this.notify("session/cancel", { sessionId });
+			return;
+		}
 		await this.request("session/cancel", { sessionId }, 2000).catch(() => undefined);
 	}
 
@@ -157,10 +226,14 @@ export class AcpConnection {
 	close(error?: Error): void {
 		if (this.closed) return;
 		this.closed = true;
+		this.buffer = "";
+		try {
+			this.decoder.end();
+		} catch {}
 		this.lastError = error ?? new Error(this.stderr.trim() || `${this.label} closed`);
 		this.abortQuestions();
 		for (const entry of this.pending.values()) {
-			clearTimeout(entry.timer);
+			if (entry.timer) clearTimeout(entry.timer);
 			entry.reject(this.lastError);
 		}
 		this.pending.clear();
@@ -181,7 +254,7 @@ export class AcpConnection {
 		if (this.closed) return;
 		try {
 			this.buffer += this.decoder.write(chunk);
-			if (this.buffer.length > 8 * 1024 * 1024) throw new Error(`${this.label} event exceeds limit`);
+			if (this.buffer.length > MAX_LINE_BUFFER_BYTES) throw new Error(`${this.label} event exceeds limit`);
 			let newline: number;
 			while ((newline = this.buffer.indexOf("\n")) >= 0) {
 				const line = this.buffer.slice(0, newline);
@@ -205,9 +278,23 @@ export class AcpConnection {
 			const entry = this.pending.get(message.id);
 			if (!entry) return;
 			this.pending.delete(message.id);
-			clearTimeout(entry.timer);
-			if (message.error) entry.reject(new Error(message.error.message ?? `${this.label} request failed`));
-			else entry.resolve(message.result);
+			if (entry.timer) clearTimeout(entry.timer);
+			if (message.error) {
+				const errObj = typeof message.error === "object" && message.error !== null ? message.error : {};
+				const code = typeof errObj.code === "number" ? errObj.code : -32000;
+				const baseMsg =
+					typeof errObj.message === "string" && errObj.message ? errObj.message : `${this.label} request failed`;
+				const detail =
+					typeof errObj.data === "string" && errObj.data.trim()
+						? errObj.data.trim()
+						: errObj.data && typeof errObj.data === "object" && typeof (errObj.data as any).details === "string"
+							? String((errObj.data as any).details).trim()
+							: "";
+				const errMsg = detail && !baseMsg.includes(detail) ? `${baseMsg}: ${detail}` : baseMsg;
+				entry.reject(new AcpRpcError(errMsg, code, errObj.data));
+			} else {
+				entry.resolve(message.result);
+			}
 			return;
 		}
 		if (typeof message.method !== "string") return;
@@ -216,9 +303,15 @@ export class AcpConnection {
 			const handling = Promise.resolve()
 				.then(() => this.onRequest({ id: message.id, method: message.method, params }))
 				.then(
-					(result) => this.respond(message.id, result),
-					(error) =>
-						this.respondError(message.id, error instanceof Error ? error.message : `Unsupported ${this.label} request`),
+					(result) => {
+						this.respond(message.id, result);
+					},
+					(error) => {
+						const code = error instanceof AcpRpcError ? error.code : -32000;
+						const msg = error instanceof Error ? error.message : `Unsupported ${this.label} request`;
+						const data = error instanceof AcpRpcError ? error.data : undefined;
+						this.respondError(message.id, msg, code, data);
+					},
 				);
 			this.requests.add(handling);
 			void handling.then(() => this.requests.delete(handling));

@@ -1,5 +1,5 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import type { Writable } from "node:stream";
 import { homedir, tmpdir } from "node:os";
@@ -567,7 +567,12 @@ export class ClaudeCodeDriver extends BaseAgentDriver {
 					this.activeStop = null;
 				}
 				if (!this.aborted) {
-					sink.onError(`Claude Code 进程启动失败: ${err.message}`);
+					const errno = (err as NodeJS.ErrnoException).code;
+					if (errno === "ENOENT" && this.cwd && !existsSync(this.cwd)) {
+						sink.onError(`Claude Code 进程启动失败: 工作目录不存在 (${this.cwd})`);
+					} else {
+						sink.onError(`Claude Code 进程启动失败: ${err.message}`);
+					}
 				}
 				resolve();
 			});

@@ -244,6 +244,16 @@ export class AgyDriver extends BaseAgentDriver {
 		return [];
 	}
 
+	resolveModelId(modelId?: string, thinkingLevel?: string): string | undefined {
+		const bare = (modelId ?? this.model).replace(/^agy\//, "");
+		if (!bare || bare === "default") return undefined;
+		const variant = this.variantToBase.get(bare);
+		const baseId = variant?.baseId ?? bare;
+		const level = thinkingLevel ?? variant?.level ?? this.thinkingLevel;
+		const meta = this.modelsMap.get(baseId);
+		return meta?.thinkingVariants?.[level] ?? bare;
+	}
+
 	getDiscoveryState() {
 		return this.discoveryStore?.getState("agy");
 	}

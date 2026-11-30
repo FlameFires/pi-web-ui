@@ -126,3 +126,34 @@ export function toCodexMcpOverrides(servers: Record<string, McpServerSpec>): {
 	}
 	return { args, env };
 }
+
+/** ACP `session/new` / `session/load` `mcpServers` list (ACP schema requires array-shaped `headers`/`env`). */
+export function toAcpMcpServers(
+	servers: Record<string, McpServerSpec>,
+): Array<
+	| { name: string; type: "http"; url: string; headers: Array<{ name: string; value: string }> }
+	| { name: string; command: string; args: string[]; env: Array<{ name: string; value: string }> }
+> {
+	const list: Array<
+		| { name: string; type: "http"; url: string; headers: Array<{ name: string; value: string }> }
+		| { name: string; command: string; args: string[]; env: Array<{ name: string; value: string }> }
+	> = [];
+	for (const [name, spec] of Object.entries(servers)) {
+		if (isRemoteSpec(spec) && spec.url) {
+			list.push({
+				name,
+				type: "http",
+				url: spec.url,
+				headers: Object.entries(spec.headers ?? {}).map(([k, v]) => ({ name: k, value: v })),
+			});
+		} else if (spec.command) {
+			list.push({
+				name,
+				command: spec.command,
+				args: spec.args ?? [],
+				env: Object.entries(spec.env ?? {}).map(([k, v]) => ({ name: k, value: v })),
+			});
+		}
+	}
+	return list;
+}

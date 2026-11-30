@@ -1790,9 +1790,9 @@ heartbeatTimer.unref?.();
 import { DshAgentService } from "./dsh/dsh-agent-service.js";
 import {
 	UniversalAgentService,
-	ClaudeCodeDriver,
+	ClaudeAcpDriver,
 	probeClaudeCode,
-	CodexDriver,
+	CodexAcpDriver,
 	AgyAcpDriver,
 	internalMcpRegistry,
 } from "./universal/index.js";
@@ -1900,7 +1900,7 @@ function ensureEngine(engine: EngineId): EngineService {
 				engine: "codex",
 				backgroundTasks,
 				internalMcpUrl: getInternalMcpUrl,
-				driverFactory: (cwd) => new CodexDriver(cwd, { agentDir: getAgentDir(), dataDir: DATA_DIR }),
+				driverFactory: (cwd) => new CodexAcpDriver(cwd, { agentDir: getAgentDir(), dataDir: DATA_DIR }),
 			});
 			for (let i = 0; i < sharedSocketCount; i++) codexServiceInstance.noteSocketOpen();
 			if (sharedQuiesced) codexServiceInstance.quiesce();
@@ -1933,7 +1933,7 @@ function ensureEngine(engine: EngineId): EngineService {
 				stateStore: sharedStateStore,
 				backgroundTasks,
 				internalMcpUrl: getInternalMcpUrl,
-				driverFactory: (cwd) => new ClaudeCodeDriver(cwd, { agentDir: getAgentDir(), dataDir: DATA_DIR }),
+				driverFactory: (cwd) => new ClaudeAcpDriver(cwd, { agentDir: getAgentDir(), dataDir: DATA_DIR }),
 			});
 			for (let i = 0; i < sharedSocketCount; i++) claudeServiceInstance.noteSocketOpen();
 			if (sharedQuiesced) claudeServiceInstance.quiesce();

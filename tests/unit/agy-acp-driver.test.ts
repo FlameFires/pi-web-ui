@@ -255,4 +255,38 @@ describe("Agy ACP driver", () => {
 		await aborting;
 		await done;
 	});
+
+	it("applies model and thought_level via ACP session methods without passing --model/--effort CLI flags", async () => {
+		const { makeDriver, sink } = setup();
+		const driver = makeDriver();
+		await driver.setModel("agy/gemini-4-carbon");
+		driver.setThinkingLevel("high");
+		const done = driver.sendPrompt("hello", undefined, sink as unknown as AgentEventSink);
+		await vi.waitFor(() => expect(sink.onTurnComplete).toHaveBeenCalledOnce());
+		await done;
+
+		const [, args] = spawnMock.mock.calls[0];
+		expect(args).toEqual([
+			"/cli path/agy.exe",
+			"--launcher-flag",
+			"acp",
+			"--stdio",
+			"--disable-telemetry",
+			"--dangerously-skip-permissions",
+		]);
+		expect(args).not.toContain("--model");
+		expect(args).not.toContain("--effort");
+
+		const child = spawnMock.mock.results[0]!.value as ReturnType<typeof makeChild>;
+		const configCalls = child.messages.filter((message) => message.method === "session/set_config_option");
+		const setModelCall = child.messages.find((message) => message.method === "session/set_model");
+		expect(configCalls.map((message) => message.params)).toEqual([
+			{ sessionId: "agy-session-1", configId: "model", value: "gemini-4-carbon" },
+			{ sessionId: "agy-session-1", configId: "thought_level", value: "high" },
+		]);
+		expect(setModelCall?.params).toEqual({
+			sessionId: "agy-session-1",
+			modelId: "gemini-4-carbon",
+		});
+	});
 });
