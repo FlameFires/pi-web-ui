@@ -4,7 +4,7 @@ pi-web-ui 是纯 Web 服务（Node + Express + WebSocket）；另有 **Electron 
 
 ## CLI
 
-`keel` 是主命令；`pwu`、`piwebui`、`pi-web-ui` 是兼容别名，所有子命令和选项通用。全局安装或更新后即可使用 `keel`。前台启动可传一个已有目录（相对或绝对路径，含空格时加引号），与 `--cwd` 不能同时使用；目录参数优先于 `PI_WEB_CWD`。与子命令同名的目录请使用 `./目录名` 或 `--cwd`。
+`keel` 是主命令；`pwu`、`piwebui`、`pi-web-ui` 是兼容别名，所有子命令和选项通用。全局安装或更新后即可使用 `keel`。前台启动可传一个已有目录（相对或绝对路径，含空格时加引号），与 `--cwd` 不能同时使用；目录参数优先于 `KEEL_CWD`。与子命令同名的目录请使用 `./目录名` 或 `--cwd`。
 
 ```bash
 keel .                                    # 以当前目录启动（等价于 keel start）
@@ -48,11 +48,11 @@ keel server status|start|restart|stop|uninstall
 ## 引擎选择
 
 默认使用 pi 引擎（`@earendil-works/pi-coding-agent` SDK，进程内）。用 `--engine dsh`
-（或设 `PI_WEB_ENGINE=dsh`）切换为 DeepSeek Harness（DSH）子进程引擎：
+（或设 `KEEL_ENGINE=dsh`）切换为 DeepSeek Harness（DSH）子进程引擎：
 
 ```bash
 pi-web-ui --engine dsh --port 9000 --cwd /path        # flag 优先
-PI_WEB_ENGINE=dsh pi-web-ui --port 9000 --cwd /path   # 环境变量后备
+KEEL_ENGINE=dsh pi-web-ui --port 9000 --cwd /path   # 环境变量后备
 ```
 
 - **运行中可切换**：界面中的引擎选择器可在 pi、DSH、Claude Code、Codex 与 Durable 间切换；启动参数设置默认引擎。
@@ -71,22 +71,22 @@ DSH 引擎把官方 `@deepseek-ai/dsh` 运行时作为子进程拉起，需要�
 npm i -g @deepseek-ai/dsh@0.1.1-rc.2   # 全局安装（自带嵌套运行时树，约 196 包）
 ```
 
-运行时树解析顺序：`PI_WEB_DSH_RUNTIME`（显式指定）→ 本包 node_modules →
+运行时树解析顺序：`KEEL_DSH_RUNTIME`（显式指定）→ 本包 node_modules →
 `execPath` 邻近 node_modules → `npm root -g`。三种布局（本包全量安装 / fnm / 全局）
-都能命中；解析失败时服务启动会报错并给出提示。诊断：`PI_WEB_DSH_DEBUG=1` 把
+都能命中；解析失败时服务启动会报错并给出提示。诊断：`KEEL_DSH_DEBUG=1` 把
 运行时 RPC 帧与生命周期事件打到 stderr。
 
 ### DSH 环境变量速览
 
-| 变量                                | 默认              | 作用                                                                            |
-| ----------------------------------- | ----------------- | ------------------------------------------------------------------------------- |
-| `PI_WEB_ENGINE`                     | `pi`              | 引擎：`pi` / `dsh` / `claude` / `codex` / `durable`（启动默认值，界面可热切换） |
-| `PI_WEB_DSH_RUNTIME`                | 自动解析          | 运行时树根（node_modules 根，含 `@deepseek-ai/dsh-base`）                       |
-| `PI_WEB_DSH_DATA_DIR`               | `PI_WEB_DATA_DIR` | DSH 专用数据目录（用户 patch 层 `<dir>/dsh-patches/*.yml`）                     |
-| `PI_WEB_DSH_PATCH_DIR`              | 空                | 用户 patch 目录显式覆盖（优先级高于推导）                                       |
-| `PI_WEB_DSH_QUESTION_TIMEOUT_MS`    | `600000`          | 模型 ask_user_question 提问桥超时（前端倒计时）                                 |
-| `PI_WEB_DSH_SESSION_RETENTION_DAYS` | `90`              | 会话 JSONL 保留天数（0 = 关闭清理）                                             |
-| `PI_WEB_DSH_DEBUG`                  | 空                | `1` 时输出运行时诊断到 stderr                                                   |
+| 变量                              | 默认            | 作用                                                                            |
+| --------------------------------- | --------------- | ------------------------------------------------------------------------------- |
+| `KEEL_ENGINE`                     | `pi`            | 引擎：`pi` / `dsh` / `claude` / `codex` / `durable`（启动默认值，界面可热切换） |
+| `KEEL_DSH_RUNTIME`                | 自动解析        | 运行时树根（node_modules 根，含 `@deepseek-ai/dsh-base`）                       |
+| `KEEL_DSH_DATA_DIR`               | `KEEL_DATA_DIR` | DSH 专用数据目录（用户 patch 层 `<dir>/dsh-patches/*.yml`）                     |
+| `KEEL_DSH_PATCH_DIR`              | 空              | 用户 patch 目录显式覆盖（优先级高于推导）                                       |
+| `KEEL_DSH_QUESTION_TIMEOUT_MS`    | `600000`        | 模型 ask_user_question 提问桥超时（前端倒计时）                                 |
+| `KEEL_DSH_SESSION_RETENTION_DAYS` | `90`            | 会话 JSONL 保留天数（0 = 关闭清理）                                             |
+| `KEEL_DSH_DEBUG`                  | 空              | `1` 时输出运行时诊断到 stderr                                                   |
 
 完整列表见 `docs/env-vars.md`。
 
@@ -94,7 +94,7 @@ npm i -g @deepseek-ai/dsh@0.1.1-rc.2   # 全局安装（自带嵌套运行时树
 
 DSH 引擎在官方配置之上叠加两层 patch：内置 `override.patch.yml` + 用户层。用户把
 `*.yml`（cordis patch 语法，与官方 `cordis.patch.yml` 同构）放进
-`<dataDir>/dsh-patches/`（或 `PI_WEB_DSH_PATCH_DIR` 指定目录），launcher 按文件名序
+`<dataDir>/dsh-patches/`（或 `KEEL_DSH_PATCH_DIR` 指定目录），launcher 按文件名序
 在 override 之后加载；设置面板「界面插件」页签可查看列表并重扫（重扫会重启运行时）。
 
 ### 服务安装（systemd / launchd）加引擎
@@ -105,7 +105,7 @@ DSH 引擎在官方配置之上叠加两层 patch：内置 `override.patch.yml` 
 pi-web-ui server install --engine dsh --port 9000 --cwd /path
 ```
 
-Linux 的 `server install` 会把调用者环境中的 `PI_WEB_TOKEN` 一并写入 systemd unit。
+Linux 的 `server install` 会把调用者环境中的 `KEEL_TOKEN` 一并写入 systemd unit。
 端口为 1–1023（例如 80/443）时，自动添加以下配置，让服务以原用户运行而无需 root：
 
 ```ini
@@ -118,27 +118,27 @@ AmbientCapabilities=CAP_NET_BIND_SERVICE
 示例（在普通用户的 Bash 中运行，无需在整条命令前加 sudo）：
 
 ```bash
-read -rsp 'PI_WEB_TOKEN: ' PI_WEB_TOKEN; echo
-export PI_WEB_TOKEN
-PI_WEB_HOST=0.0.0.0 PI_WEB_PORT=80 pi-web-ui server install --cwd "$HOME/projects/pi-web-cwd"
-unset PI_WEB_TOKEN
+read -rsp 'KEEL_TOKEN: ' KEEL_TOKEN; echo
+export KEEL_TOKEN
+KEEL_HOST=0.0.0.0 KEEL_PORT=80 pi-web-ui server install --cwd "$HOME/projects/pi-web-cwd"
+unset KEEL_TOKEN
 ```
 
 unit 以 root 所有、0600 权限安装；配置通过 stdin 交给安装命令，token 不进入命令行参数。
 重新安装会 daemon-reload 并重启服务，使修改后的配置立即生效（会中断当前连接）。
-每次重新安装都应再次提供 `PI_WEB_TOKEN`；未提供时生成的 unit 不含该变量，显式空值则清除鉴权口令。
+每次重新安装都应再次提供 `KEEL_TOKEN`；未提供时生成的 unit 不含该变量，显式空值则清除鉴权口令。
 `--print` 仍不安装、不提权，但会打印包含 token 的完整 unit，请勿公开其输出。
 环境变量不是秘密存储：systemd 的管理接口及服务进程仍可能暴露环境，不要仅依赖文件权限保护凭据。
 监听 `0.0.0.0` 前请确认网络访问范围；公网部署应使用 TLS 反代，HTTP 本身不加密口令。
 
-DSH 专属运行时变量（`PI_WEB_DSH_RUNTIME` 等）仍需手动加入服务配置。
-`PI_WEB_TOKEN` 没有命令行 flag；非 Linux 平台仍需手动编辑服务配置：
+DSH 专属运行时变量（`KEEL_DSH_RUNTIME` 等）仍需手动加入服务配置。
+`KEEL_TOKEN` 没有命令行 flag；非 Linux 平台仍需手动编辑服务配置：
 
 ```ini
 # systemd: /etc/systemd/system/pi-web-ui.service 的 [Service] 段
-Environment=PI_WEB_DSH_RUNTIME=/usr/local/lib/node_modules
-Environment=PI_WEB_DSH_DATA_DIR=/var/lib/pi-web-ui
-Environment=PI_WEB_TOKEN=s3cret
+Environment=KEEL_DSH_RUNTIME=/usr/local/lib/node_modules
+Environment=KEEL_DSH_DATA_DIR=/var/lib/pi-web-ui
+Environment=KEEL_TOKEN=s3cret
 # reload: sudo systemctl daemon-reload && sudo systemctl restart pi-web-ui
 ```
 
@@ -146,15 +146,15 @@ Environment=PI_WEB_TOKEN=s3cret
 <!-- launchd: ~/Library/LaunchAgents/com.xingshuyin.keel.plist 的 dict 内 -->
 <key>EnvironmentVariables</key>
 <dict>
-    <key>PI_WEB_DSH_RUNTIME</key><string>/usr/local/lib/node_modules</string>
-    <key>PI_WEB_TOKEN</key><string>s3cret</string>
+    <key>KEEL_DSH_RUNTIME</key><string>/usr/local/lib/node_modules</string>
+    <key>KEEL_TOKEN</key><string>s3cret</string>
 </dict>
 <!-- reload: launchctl bootout gui/$(id -u)/com.xingshuyin.keel && \
             launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.xingshuyin.keel.plist -->
 ```
 
 注意：launchd/systemd 运行环境极简（无 PATH/无 locale），全局 `dsh` 若装在用户目录
-（如 `~/.local`），请用 `PI_WEB_DSH_RUNTIME` 显式指定，否则解析不到。
+（如 `~/.local`），请用 `KEEL_DSH_RUNTIME` 显式指定，否则解析不到。
 
 ## 子路径反代（nginx 挂在 /pi/ 等路径下）
 

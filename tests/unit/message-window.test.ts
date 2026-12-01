@@ -60,12 +60,12 @@ describe("readMessageWindowConfig", () => {
 	it("缺省 300 条；off/0/false/no 关闭；非法值回落默认", () => {
 		expect(readMessageWindowConfig({} as NodeJS.ProcessEnv).windowSize).toBe(DEFAULT_HISTORY_WINDOW);
 		for (const off of ["0", "off", "false", "no"]) {
-			expect(readMessageWindowConfig({ PI_WEB_HISTORY_WINDOW: off } as NodeJS.ProcessEnv).windowSize).toBe(0);
+			expect(readMessageWindowConfig({ KEEL_HISTORY_WINDOW: off } as NodeJS.ProcessEnv).windowSize).toBe(0);
 		}
-		expect(readMessageWindowConfig({ PI_WEB_HISTORY_WINDOW: "abc" } as NodeJS.ProcessEnv).windowSize).toBe(
+		expect(readMessageWindowConfig({ KEEL_HISTORY_WINDOW: "abc" } as NodeJS.ProcessEnv).windowSize).toBe(
 			DEFAULT_HISTORY_WINDOW,
 		);
-		expect(readMessageWindowConfig({ PI_WEB_HISTORY_WINDOW: "50" } as NodeJS.ProcessEnv).windowSize).toBe(50);
+		expect(readMessageWindowConfig({ KEEL_HISTORY_WINDOW: "50" } as NodeJS.ProcessEnv).windowSize).toBe(50);
 	});
 });
 

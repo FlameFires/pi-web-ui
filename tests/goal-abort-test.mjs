@@ -71,9 +71,9 @@ function mkWaiters() {
 		cwd: PROJ,
 		env: {
 			...process.env,
-			PI_WEB_PORT: String(PORT),
-			PI_WEB_DATA_DIR: mkdtempSync(join(tmpdir(), "pi-web-abort-")),
-			PI_WEB_CWD: PROJ,
+			KEEL_PORT: String(PORT),
+			KEEL_DATA_DIR: mkdtempSync(join(tmpdir(), "pi-web-abort-")),
+			KEEL_CWD: PROJ,
 		},
 		stdio: ["ignore", "ignore", "pipe"],
 	});

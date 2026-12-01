@@ -27,6 +27,7 @@ import {
 } from "react-icons/lu";
 import { BROWSER_PAGE_TOOL_NAME } from "../../../server/tool-manager.js";
 import { appSend, useAppGlobals } from "../app-globals";
+import { useBgTasks } from "../bg-task-state";
 import { focusComposer } from "../composer-bridge";
 import { isDesktopShell } from "../desktop";
 import { openBarItemContextMenu } from "../features/bar/bar-context-menu";
@@ -59,6 +60,7 @@ export function BarItem({
 	view,
 	termOpen,
 	gitOpen,
+	worktreesOpen,
 	plugins,
 	onViewChange,
 	onOpenPanel,
@@ -78,9 +80,9 @@ export function BarItem({
 	onCreateCli,
 }: BarItemProps) {
 	const t = useT();
-	const { engine, tabs } = useAppGlobals();
-	const isDsh = engine === "dsh";
+	const { tabs } = useAppGlobals();
 	const quietMode = useQuietMode();
+	const bgTasks = useBgTasks(chat.state?.messages, chat.state?.conversationId);
 	const layout = chat.settings?.uiLayout;
 	const state = chat.state;
 
@@ -267,7 +269,7 @@ export function BarItem({
 			iconNode = <LuFolders className="bar-item-icon" />;
 			labelText = named(t("worktreeViewTitle"));
 			extraClasses = "chip worktree-entry";
-			isActive = view === "worktrees";
+			isActive = view === "worktrees" || worktreesOpen === true;
 			isTab = true;
 			tipOverride = t("worktreeEntryTip", { count: paths.size });
 			badgeNode = (
@@ -278,7 +280,7 @@ export function BarItem({
 					)}
 				</>
 			);
-			onClick = () => onViewChange?.(view === "worktrees" ? "chat" : "worktrees");
+			onClick = () => onViewChange?.("worktrees");
 			break;
 		}
 		case "host:git":
@@ -314,7 +316,6 @@ export function BarItem({
 			onClick = () => onCreateCli();
 			break;
 		case "host:new-ephemeral-chat":
-			if (isDsh) return null;
 			iconNode = <LuMessageSquareDashed className="bar-item-icon" />;
 			labelText = named(t("newChatEphemeral"));
 			extraClasses = "chip newchat ephemeral-chat-btn";
@@ -357,15 +358,19 @@ export function BarItem({
 			extraClasses = "chip";
 			onClick = () => onOpenGlobalSearch?.();
 			break;
-		case "host:tasks":
+		case "host:tasks": {
 			iconNode = <FiLayers className="bar-item-icon" />;
 			labelText = named(t("bgTasks"));
 			extraClasses = "chip bg-task-chip";
-			if (chat.bgServers.length > 0) {
-				badgeNode = <span className="bg-task-badge bar-item-badge">{chat.bgServers.length}</span>;
+			// 徽标 = 面板里能看到的条目数：常驻服务 + 运行中的插件任务 + 未清除的终态任务。
+			// 终态要用户显式清除才消失（与插件终端的 `/bg-clear` 同语义）。
+			const bgTaskBadge = chat.bgServers.length + bgTasks.counts.running + bgTasks.counts.finished;
+			if (bgTaskBadge > 0) {
+				badgeNode = <span className="bg-task-badge bar-item-badge">{bgTaskBadge}</span>;
 			}
 			onClick = () => onOpenBgTasks?.();
 			break;
+		}
 		case "host:zen-mode":
 			iconNode = <FiFeather className="bar-item-icon" />;
 			labelText = named(t("zenMode"));

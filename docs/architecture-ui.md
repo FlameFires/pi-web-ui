@@ -13,7 +13,9 @@
 - [工作树入口](#工作树入口)
 - [对话协作工具兼容](#对话协作工具兼容)
 - [消息操作](#消息操作)
+- [底栏用量与上下文曲线](#底栏用量与上下文曲线)
 - [安静模式（issue #956）](#安静模式issue-956)
+- [后台任务（`pi-background-tasks` 通知与底栏管理）](#后台任务pi-background-tasks-通知与底栏管理issue-1061)
 - [HTTP 请求（`web/src/api-client.ts` 单源）](#http-请求websrcapi-clientts-单源)
 - [随手问独立小窗](#随手问独立小窗)
 - [主题切换](#主题切换)
@@ -96,9 +98,9 @@ React + Capacitor 手机客户端、Hub 账号隔离推送与设备切换见 [`m
 
 ## 工作树入口
 
-Git 工作树通过顶栏 `host:worktrees` 项目入口显示数量与未提交改动状态点，不再自动弹出或常驻警告横幅。入口参与统一布局及溢出菜单，点击切到 `worktrees` 页内视图；列表展示主仓库、当前工作树、完整分支名与路径，长文本换行。切换操作等待服务端 cwd/currentPath 确认后返回聊天，失败不提前退出；移除收在每项管理详情，确认后沿用非强制删除。
+Git 工作树通过顶栏 `host:worktrees` 项目入口显示数量与未提交改动状态点，不再自动弹出或常驻警告横幅。入口参与统一布局及溢出菜单，点击打开 `WorktreeModal` 浮层（`web/src/components/WorktreeBanner.tsx`）——**工作树不再是 `worktrees` 页内视图**：`view` 保持 `chat`，聊天区、输入框、抽屉都不动，浮层关掉即回到原样。开关单源在 `App` 的 `worktreeOpen`（入口 `onViewChange("worktrees")` 由 `use-workspace-navigation` 的 `handleViewChange` 翻成开/关），高亮走 `BarItem` 的 `worktreesOpen`。列表展示主仓库、当前工作树、完整分支名与路径，长文本换行。切换操作等 `pendingWorktreeSwitch` 拿到服务端 cwd/currentPath 确认后才关窗，失败不提前退出；移除收在每项管理详情，确认后沿用非强制删除。验证：`tests/unit/worktree-banner.test.ts`。
 
-`useWorktreeRefresh` 独立于详情页挂载，通过 `refresh_worktrees` 请求重新检测服务端事实：页面可见时每 30 秒一次，窗口重新聚焦或页面恢复可见时立即刷新；隐藏页面暂停检测。响应绑定发起时的项目 cwd，切项目后不得发布旧项目结果。不再使用旧横幅的 localStorage 忽略状态。
+`useWorktreeRefresh` 独立于浮层挂载，通过 `refresh_worktrees` 请求重新检测服务端事实：页面可见时每 30 秒一次，窗口重新聚焦或页面恢复可见时立即刷新；隐藏页面暂停检测；浮层每次打开也会立即刷新一次。响应绑定发起时的项目 cwd，切项目后不得发布旧项目结果。不再使用旧横幅的 localStorage 忽略状态。
 
 ## 对话协作工具兼容
 
@@ -125,6 +127,31 @@ pi 的 `schedule` 创建任务时单独持久化创建来源（稳定 SDK 会话
 - 主题零适配：折叠行与留白只用既有 class 家族（`.msg-*` / `.msg-collapsed`）和既有令牌，不新增主题变量——38 个主题（含改写 `.msg-*` 的 `aetheris` 等）一份都不用改。
 
 验证：`tests/unit/quiet-mode-fold.test.ts`（turn 边界、协作信封、错误与流式保留、多轮独立折叠、轮末活动并入、计数与偏好归一化）、`tests/unit/quiet-mode-toggle.test.ts`（顶栏条目登记 + 两处渲染点接线 + 翻转落盘）。
+
+## 底栏用量与上下文曲线
+
+**事实源**：`web/src/usage-series.ts`（差分 / 汇总 / 曲线口径，纯逻辑）、`web/src/usage-history.ts`（采样账本 + localStorage）、`web/src/components/UsagePanel.tsx`（面板）、`web/src/features/bar/BarStatusItems.tsx` 的 `BarCostItem`（入口）。样式在 `web/src/styles/statusbar.css` 的 `.usage-*`。
+
+- **入口**：底栏费用格的数字本身是按钮（`.bar-item-cost-btn`），点开与上下文格同风格的跟随面板（`useFloatingPanel` + 叠栈层级）。插件占用的 `/额度` 小尾巴仍是独立按钮，两者互斥：开一个就收起另一个。
+- **数据边界**：只统计**当前会话**，采样只住浏览器（`pi-web-ui:usage-history:v1`，每会话最多 240 条、最多 8 个会话，按最后采样时间淘汰），不上报服务端、不写服务端磁盘。刷新后续上同一会话的曲线，换会话各自一份。
+- **采样点**：`use-chat.ts` 每帧调 `recordUsageSample`，读数（费用 / 四类 token / 上下文）与上一条完全相同就直接返回，所以只有真的花钱或涨上下文时才落一条；流式期间**只有上下文在长**时按「至少隔 2s、至少动 256 token」节流，免得一场长回复把上限刷满、挤掉前面的回合。
+- **口径**：`total` 是会话累计（费用与 token 相加，上下文是水平值）；`delta` 按**引擎**分别做差分（切引擎换了一套计数器，跨引擎做差分会把新引擎的累计值读成负数；计数器回退按 0 而非负数），首条没有基线按 0。汇总表的 `total` 取该引擎最后一条读数，`delta` 取各点增量之和。
+- **展示**：汇总表按引擎给出费用与输入 / 输出 / 缓存读 / 上下文；曲线默认四条（费用、输入、输出、上下文），缓存读写可点开，每指标各自按自身峰值缩放（费用与 token 量级差几个数量级），悬停显示该点的真实值。多引擎时提供引擎筛选，只影响曲线焦点。
+
+验证：`tests/unit/usage-series.test.ts`（差分 / 多引擎聚合 / 汇总口径）、`tests/unit/usage-history.test.ts`（重复帧不重复记、上下文节流、跨刷新续上、坏数据、上限）、`tests/unit/usage-panel.test.ts`（面板渲染与增量 / 总量切换）。
+
+## 后台任务（`pi-background-tasks` 通知与底栏管理，issue #1061）
+
+**事实源**：正文/快照解析单源 `web/src/bg-task-notification.ts`（纯函数）、对话任务派生单源 `web/src/bg-task-registry.ts`（`collectBgTasks` / `BG_TOOL_NAMES`）、清除状态单源 `web/src/bg-task-state.ts`（`useBgTasks`，localStorage）、条目形状 `web/src/bg-task-entry.ts`；渲染接入 `web/src/components/BgTaskNotificationCard.tsx`（聊天卡）、`web/src/components/BgTasksModal.tsx`（底栏面板）；样式在 `web/src/styles.css` 的 `.bgn-*` 与 `web/src/styles/topbar.css` 的 `.bg-task-chat`。
+
+- **数据只从转录来**：任务状态变化时宿主落一条 `customType: "background-task-notification"` 的 custom 消息（`display: true`，正文给人/模型看，`details.job` 是同一时刻的 **`BgJobRow`**），并把任务快照写进 `bash({background:true})` / `bg_task` 的工具结果 `details.job` / `details.jobs`。宿主不扫 `<dataDir>/bg-tasks` 自己另算：这两样就是可回放的唯一事实源，刷新/重连/重开对话后任务列表原样回来。
+- **运行中 / 终态都要能管**：运行中的行有**停止**键（发 `kill_background_server` + `job:<id>` token，仅当条目带了 `taskId`）；终态的行有**清除**键（`forget`，只隐藏不杀进程）。通知不是 notice 帧就能了事 —— notice 不会进转录，面板看不见。
+- **正文永不裸露**：`Message.tsx` 对该 customType 走专属分支，渲染成「任务名 + id + 状态 + 输出文件」卡片；`<task-id>`/`<guidance>` 之类标签一个都不进 DOM（展开才显示 `summary`/`guidance` 原文）。解析失败（缺 `task-id` 等）时返回 `null`，原文照旧显示——宁可难看，不可假装看懂。
+- **状态词表单源**：`bg-task-list.ts` 的 `normalizeBgTaskStatus` 同时认列表里的 `done`/`error`/`stopped` 与快照里的 `completed`/`failed`/`killed`；认不出的状态不当任务。
+- **底栏口径**：`host:tasks` 徽标 = 常驻服务（`bgServers`）+ 运行中的插件任务 + **未清除**的终态任务。运行中永远可见；终态要用户显式清除（逐条 × 或「清除已结束」）才从列表与徽标消失，与插件终端的 `/bg-clear` 同语义。清除记录按对话存在 `pi-web-ui:bg-tasks-cleared:<conversationId>`（单对话上限 200 条），不进服务端设置、不进协议。
+- **后到者赢**：同一 `task-id` 后发生的证据覆盖先发生的（`bg_run` 的 running → 终态通知），所以运行中到终态的状态切换不需要任何额外状态机。
+
+验证：`tests/unit/bg-task-notification.test.ts`（正文解析 / 快照归一 / 派生与清除语义）、`tests/unit/bg-task-notification-card.test.ts`（卡片渲染且原始标签不漏到界面）、`tests/unit/bg-tasks-modal-chat.test.ts`（面板里的运行中/终态、逐条与批量清除、空态）。
 
 ## HTTP 请求（`web/src/api-client.ts` 单源）
 

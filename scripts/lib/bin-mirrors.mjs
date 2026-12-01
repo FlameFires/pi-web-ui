@@ -20,4 +20,10 @@ export const MIRRORS = [
 		source: "shared/data-dir.ts",
 		guard: "tests/unit/bin-mirror.test.ts",
 	},
+	{
+		distPath: "dist/shared/env-compat.js",
+		targetPath: "bin/lib/env-compat.mjs",
+		source: "shared/env-compat.ts",
+		guard: "tests/unit/bin-mirror.test.ts",
+	},
 ];

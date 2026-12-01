@@ -57,10 +57,10 @@ try {
 	proc = spawn(serverPath, [join(REPO, "dist", "server", "index.js")], {
 		env: {
 			...process.env,
-			PI_WEB_PORT: String(PORT),
-			PI_WEB_DATA_DIR: dataDir,
-			PI_WEB_CWD: workDir,
-			PI_WEB_TOKEN: "",
+			KEEL_PORT: String(PORT),
+			KEEL_DATA_DIR: dataDir,
+			KEEL_CWD: workDir,
+			KEEL_TOKEN: "",
 		},
 		stdio: ["ignore", "pipe", "pipe"],
 	});

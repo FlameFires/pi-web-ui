@@ -131,6 +131,12 @@ export function resolveToolHeadline(args: {
 			if (!bg) return null;
 			return { text: bg, title: bg, prefix: "\u25c9 ", className: "toolcall-query" };
 		}
+		// keel 自己的后台工具：`{action, jobId}`，标题就显示「动作 + 目标任务」。
+		case "bg_task": {
+			const bg = parseBgTaskAction(argumentsText);
+			if (!bg) return null;
+			return { text: bg, title: bg, prefix: "\u25c9 ", className: "toolcall-query" };
+		}
 		default: {
 			if (hints.path) {
 				return {
@@ -376,4 +382,14 @@ function parseBgTaskId(argsText?: string): string | null {
 	const id = cleanShort(o.taskId, 14);
 	if (id) return id;
 	return cleanShort(o.name, 40);
+}
+
+/** `bg_task({action, jobId})` → `list` / `status mx4ebvd502`。 */
+function parseBgTaskAction(argsText?: string): string | null {
+	const o = safeJsonObj(argsText);
+	if (!o) return null;
+	const action = cleanShort(o.action, 12);
+	if (!action) return null;
+	const id = cleanShort(o.jobId, 14) ?? cleanShort(o.taskId, 14);
+	return id ? `${action} ${id}` : action;
 }

@@ -47,20 +47,20 @@ describe("conversation bugfix regressions", () => {
 
 	it("routes prompt, set_cwd, and rename_project to pi when cliOverlayActive is true", async () => {
 		const piCs = { cwd: "/tmp", newChat: vi.fn(), setEngineActive: vi.fn() } as unknown as DispatchSession;
-		const dshCs = { cwd: "/tmp", newChat: vi.fn(), setEngineActive: vi.fn() } as unknown as DispatchSession;
+		const codexCs = { cwd: "/tmp", newChat: vi.fn(), setEngineActive: vi.fn() } as unknown as DispatchSession;
 		const makeSvc = (cs: DispatchSession) =>
 			({
 				attach: vi.fn(async () => cs),
 				detach: vi.fn(),
 			}) as unknown as EngineService;
 		const piService = makeSvc(piCs);
-		const dshService = makeSvc(dshCs);
+		const codexService = makeSvc(codexCs);
 
 		const broker = new MultiEngineBroker({
 			clientId: "c1",
-			initialEngine: "dsh",
-			allEngines: ["pi", "dsh"],
-			ensureEngine: (engine) => (engine === "pi" ? piService : dshService),
+			initialEngine: "codex",
+			allEngines: ["pi", "codex"],
+			ensureEngine: (engine) => (engine === "pi" ? piService : codexService),
 			probeEngine: async () => ({ installed: true }),
 			send: vi.fn(),
 			sendShared: vi.fn(),
@@ -88,50 +88,50 @@ describe("conversation bugfix regressions", () => {
 	it("marks background engine active conversation unread when it finishes streaming", () => {
 		tempDir = mkdtempSync(join(tmpdir(), "pi-conv-bugfix-"));
 		const index = new UnifiedSessionIndex(tempDir);
-		index.syncEngineSessions("dsh", "/tmp", [
+		index.syncEngineSessions("codex", "/tmp", [
 			{
-				path: "/tmp/dsh-1.jsonl",
-				sessionId: "dsh-sess-1",
+				path: "/tmp/codex-1.jsonl",
+				sessionId: "codex-sess-1",
 				cwd: "/tmp",
-				firstMessage: "DSH Task",
+				firstMessage: "Codex Task",
 				modified: 1,
 				messageCount: 1,
 			},
 		]);
 
 		index.syncEngineConversations(
-			"dsh",
+			"codex",
 			[
 				{
-					id: "dsh-conv-1",
-					title: "DSH Task",
+					id: "codex-conv-1",
+					title: "Codex Task",
 					cwd: "/tmp",
-					sessionId: "dsh-sess-1",
-					sessionFile: "/tmp/dsh-1.jsonl",
+					sessionId: "codex-sess-1",
+					sessionFile: "/tmp/codex-1.jsonl",
 					isStreaming: true,
 					messageCount: 1,
 					isSubagent: false,
 				},
 			],
-			"dsh-conv-1",
+			"codex-conv-1",
 			false,
 		);
 
 		index.syncEngineConversations(
-			"dsh",
+			"codex",
 			[
 				{
-					id: "dsh-conv-1",
-					title: "DSH Task",
+					id: "codex-conv-1",
+					title: "Codex Task",
 					cwd: "/tmp",
-					sessionId: "dsh-sess-1",
-					sessionFile: "/tmp/dsh-1.jsonl",
+					sessionId: "codex-sess-1",
+					sessionFile: "/tmp/codex-1.jsonl",
 					isStreaming: false,
 					messageCount: 2,
 					isSubagent: false,
 				},
 			],
-			"dsh-conv-1",
+			"codex-conv-1",
 			false,
 		);
 
@@ -240,25 +240,25 @@ describe("conversation bugfix regressions", () => {
 
 	it("serializes MultiEngineBroker routeMessage so prompt after cross-engine new_chat routes to the new engine", async () => {
 		const piCs = { cwd: "/tmp", setEngineActive: vi.fn() } as unknown as DispatchSession;
-		const dshCs = { cwd: "/tmp", setEngineActive: vi.fn() } as unknown as DispatchSession;
-		let resolveDshAttach!: (cs: DispatchSession) => void;
-		const dshAttachPromise = new Promise<DispatchSession>((resolve) => {
-			resolveDshAttach = resolve;
+		const codexCs = { cwd: "/tmp", setEngineActive: vi.fn() } as unknown as DispatchSession;
+		let resolveCodexAttach!: (cs: DispatchSession) => void;
+		const codexAttachPromise = new Promise<DispatchSession>((resolve) => {
+			resolveCodexAttach = resolve;
 		});
 		const piService = {
 			attach: vi.fn(async () => piCs),
 			detach: vi.fn(),
 		} as unknown as EngineService;
-		const dshService = {
-			attach: vi.fn(() => dshAttachPromise),
+		const codexService = {
+			attach: vi.fn(() => codexAttachPromise),
 			detach: vi.fn(),
 		} as unknown as EngineService;
 
 		const broker = new MultiEngineBroker({
 			clientId: "c1",
 			initialEngine: "pi",
-			allEngines: ["pi", "dsh"],
-			ensureEngine: (engine) => (engine === "pi" ? piService : dshService),
+			allEngines: ["pi", "codex"],
+			ensureEngine: (engine) => (engine === "pi" ? piService : codexService),
 			probeEngine: async () => ({ installed: true }),
 			send: vi.fn(),
 			sendShared: vi.fn(),
@@ -267,15 +267,15 @@ describe("conversation bugfix regressions", () => {
 		});
 
 		await broker.attachInitial();
-		const newChatPromise = broker.routeMessage({ type: "new_chat", engine: "dsh" });
+		const newChatPromise = broker.routeMessage({ type: "new_chat", engine: "codex" });
 		const promptPromise = broker.routeMessage({ type: "prompt", text: "after switch" });
 
 		await Promise.resolve();
-		resolveDshAttach(dshCs);
+		resolveCodexAttach(codexCs);
 
 		const [newChatRes, promptRes] = await Promise.all([newChatPromise, promptPromise]);
-		expect(newChatRes.targetCs).toBe(dshCs);
-		expect(promptRes.targetCs).toBe(dshCs);
+		expect(newChatRes.targetCs).toBe(codexCs);
+		expect(promptRes.targetCs).toBe(codexCs);
 	});
 
 	it("syncs rename_project and remove_project across attached engines and keeps background sessions frames", async () => {
@@ -292,19 +292,19 @@ describe("conversation bugfix regressions", () => {
 			pushProjects: vi.fn(),
 			refreshSessions: vi.fn(),
 		} as unknown as DispatchSession;
-		const dshCs = {
+		const codexCs = {
 			cwd: "/work",
 			renameProject: vi.fn(async (path: string, name: string) => {
-				sinks.get("dsh")?.({ type: "projects", projects: [{ path, name, lastUsed: 20 }] });
+				sinks.get("codex")?.({ type: "projects", projects: [{ path, name, lastUsed: 20 }] });
 			}),
 			removeProject: vi.fn(async () => {
-				sinks.get("dsh")?.({ type: "projects", projects: [] });
+				sinks.get("codex")?.({ type: "projects", projects: [] });
 			}),
 			pushProjects: vi.fn(),
 			refreshSessions: vi.fn(),
 		} as unknown as DispatchSession;
 
-		const makeSvc = (engine: "pi" | "dsh", cs: DispatchSession) =>
+		const makeSvc = (engine: "pi" | "codex", cs: DispatchSession) =>
 			({
 				attach: vi.fn(async (_cid: string, sink: (msg: ServerMessage) => void) => {
 					sinks.set(engine, sink);
@@ -316,8 +316,8 @@ describe("conversation bugfix regressions", () => {
 		const broker = new MultiEngineBroker({
 			clientId: "c1",
 			initialEngine: "pi",
-			allEngines: ["pi", "dsh"],
-			ensureEngine: (engine) => (engine === "pi" ? makeSvc("pi", piCs) : makeSvc("dsh", dshCs)),
+			allEngines: ["pi", "codex"],
+			ensureEngine: (engine) => (engine === "pi" ? makeSvc("pi", piCs) : makeSvc("codex", codexCs)),
 			probeEngine: async () => ({ installed: true }),
 			send: (m) => {
 				sent.push(m);
@@ -328,15 +328,15 @@ describe("conversation bugfix regressions", () => {
 		});
 
 		await broker.attachInitial();
-		await broker.ensureAttached("dsh");
+		await broker.ensureAttached("codex");
 		sinks.get("pi")?.({ type: "projects", projects: [{ path: "/work", name: "OldName", lastUsed: 10 }] });
-		sinks.get("dsh")?.({ type: "projects", projects: [{ path: "/work", name: "OldName", lastUsed: 20 }] });
+		sinks.get("codex")?.({ type: "projects", projects: [{ path: "/work", name: "OldName", lastUsed: 20 }] });
 
-		await broker.switchActiveEngine("dsh", { skipSnapshot: true });
+		await broker.switchActiveEngine("codex", { skipSnapshot: true });
 		sent.length = 0;
 
 		await broker.routeMessage({ type: "rename_project", path: "/work", name: "NewName" });
-		await dshCs.renameProject?.("/work", "NewName");
+		await codexCs.renameProject?.("/work", "NewName");
 		const projectMsgs = sent.filter((m): m is Extract<ServerMessage, { type: "projects" }> => m.type === "projects");
 		expect(projectMsgs.at(-1)?.projects[0]?.name).toBe("NewName");
 		expect(piCs.renameProject).toHaveBeenCalledWith("/work", "NewName");
@@ -352,27 +352,27 @@ describe("conversation bugfix regressions", () => {
 
 		sent.length = 0;
 		await broker.routeMessage({ type: "remove_project", path: "/work" });
-		await dshCs.removeProject("/work");
+		await codexCs.removeProject("/work");
 		const afterRemove = sent.filter((m): m is Extract<ServerMessage, { type: "projects" }> => m.type === "projects");
 		expect(afterRemove.at(-1)?.projects).toEqual([]);
 	});
 
 	it("preserves cliOverlayActive when cross-engine new_chat fails because target engine is not installed", async () => {
 		const piCs = { cwd: "/tmp", setEngineActive: vi.fn() } as unknown as DispatchSession;
-		const dshCs = { cwd: "/tmp", setEngineActive: vi.fn() } as unknown as DispatchSession;
+		const codexCs = { cwd: "/tmp", setEngineActive: vi.fn() } as unknown as DispatchSession;
 		const makeSvc = (cs: DispatchSession) =>
 			({
 				attach: vi.fn(async () => cs),
 				detach: vi.fn(),
 			}) as unknown as EngineService;
 		const piSvc = makeSvc(piCs);
-		const dshSvc = makeSvc(dshCs);
+		const codexSvc = makeSvc(codexCs);
 
 		const broker = new MultiEngineBroker({
 			clientId: "c1",
-			initialEngine: "dsh",
-			allEngines: ["pi", "dsh", "claude"],
-			ensureEngine: (engine) => (engine === "pi" ? piSvc : dshSvc),
+			initialEngine: "codex",
+			allEngines: ["pi", "codex", "claude"],
+			ensureEngine: (engine) => (engine === "pi" ? piSvc : codexSvc),
 			probeEngine: async (engine) => ({ installed: engine !== "claude" }),
 			send: vi.fn(),
 			sendShared: vi.fn(),
@@ -392,7 +392,7 @@ describe("conversation bugfix regressions", () => {
 
 	it("records sessionEngineMap from search_sessions results so switching a search hit routes to its engine", async () => {
 		const piCs = { cwd: "/tmp", setEngineActive: vi.fn() } as unknown as DispatchSession;
-		const dshCs = {
+		const codexCs = {
 			cwd: "/tmp",
 			setEngineActive: vi.fn(),
 			searchSessions: vi.fn(async () => {}),
@@ -401,7 +401,7 @@ describe("conversation bugfix regressions", () => {
 			listModels: vi.fn(async () => {}),
 		} as unknown as DispatchSession;
 		const sinks = new Map<string, (msg: ServerMessage) => void>();
-		const makeSvc = (engine: "pi" | "dsh", cs: DispatchSession) =>
+		const makeSvc = (engine: "pi" | "codex", cs: DispatchSession) =>
 			({
 				attach: vi.fn(async (_cid: string, sink: (msg: ServerMessage) => void) => {
 					sinks.set(engine, sink);
@@ -413,8 +413,8 @@ describe("conversation bugfix regressions", () => {
 		const broker = new MultiEngineBroker({
 			clientId: "c1",
 			initialEngine: "pi",
-			allEngines: ["pi", "dsh"],
-			ensureEngine: (engine) => (engine === "pi" ? makeSvc("pi", piCs) : makeSvc("dsh", dshCs)),
+			allEngines: ["pi", "codex"],
+			ensureEngine: (engine) => (engine === "pi" ? makeSvc("pi", piCs) : makeSvc("codex", codexCs)),
 			probeEngine: async () => ({ installed: true }),
 			send: vi.fn(),
 			sendShared: vi.fn(),
@@ -423,16 +423,16 @@ describe("conversation bugfix regressions", () => {
 		});
 
 		await broker.attachInitial();
-		await broker.ensureAttached("dsh");
+		await broker.ensureAttached("codex");
 		await broker.routeMessage({ type: "search_sessions", reqId: 9, query: "needle" });
-		sinks.get("dsh")?.({
+		sinks.get("codex")?.({
 			type: "session_search_results",
 			reqId: 9,
 			query: "needle",
 			ok: true,
 			results: [
 				{
-					path: "/dsh/sess-9/session.jsonl",
+					path: "/codex/sess-9/session.jsonl",
 					sessionId: "sess-9",
 					modified: 100,
 					messageCount: 2,
@@ -442,7 +442,7 @@ describe("conversation bugfix regressions", () => {
 			],
 		});
 
-		const routed = await broker.routeMessage({ type: "switch_session", path: "/dsh/sess-9/session.jsonl" });
-		expect(routed.targetCs).toBe(dshCs);
+		const routed = await broker.routeMessage({ type: "switch_session", path: "/codex/sess-9/session.jsonl" });
+		expect(routed.targetCs).toBe(codexCs);
 	});
 });

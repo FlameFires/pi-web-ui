@@ -13,9 +13,9 @@ console.log("data-dir:", DATA_DIR);
 const server = spawn(process.execPath, ["dist/server/index.js"], {
 	env: {
 		...process.env,
-		PI_WEB_PORT: String(PORT),
-		PI_WEB_DATA_DIR: DATA_DIR,
-		PI_WEB_CWD: process.cwd(),
+		KEEL_PORT: String(PORT),
+		KEEL_DATA_DIR: DATA_DIR,
+		KEEL_CWD: process.cwd(),
 		PI_CODING_AGENT_DIR: join(DATA_DIR, "agent"),
 	},
 	stdio: ["ignore", "pipe", "pipe"],

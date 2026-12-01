@@ -99,7 +99,11 @@ describe("ClaudeAcpDriver", () => {
 					{ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "hello" } },
 					"claude-acp-1",
 				);
-				c.emitUpdate({ sessionUpdate: "usage_update", size: 200_000 }, "claude-acp-1");
+				// 引擎报的是会话累计成本（CLI 的 total_cost_usd），宿主取差分
+				c.emitUpdate(
+					{ sessionUpdate: "usage_update", size: 200_000, cost: { amount: 0.75, currency: "USD" } },
+					"claude-acp-1",
+				);
 				return {
 					stopReason: "end_turn",
 					usage: { inputTokens: 80, cachedReadTokens: 20, outputTokens: 15, totalTokens: 95 },
@@ -132,15 +136,47 @@ describe("ClaudeAcpDriver", () => {
 		expect(sink.onTurnComplete).toHaveBeenCalledWith({
 			model: "sonnet",
 			usage: {
-				inputTokens: 60,
+				// Anthropic 的 input_tokens 不含缓存计数：80 已是净输入，不能再减 cached(20)
+				inputTokens: 80,
 				cacheReadTokens: 20,
 				outputTokens: 15,
+				costUSD: 0.75,
+				costBasis: "cumulative",
 				contextTokens: 95,
 				contextWindow: 200_000,
 			},
 		});
 		const initCall = child.messages.find((m) => m.method === "initialize");
 		expect(initCall?.params?.clientCapabilities?.elicitation?.form).toEqual({});
+	});
+
+	it("外部服务商模型不把 usage_update.size 当窗口（适配器对未知 id 只报 1M 兜底）", async () => {
+		resolveAcpLaunchMock.mockReturnValue({ file: "node", args: ["/bin/claude-agent-acp"] });
+		const child = makeFakeAcpChild((msg, c) => {
+			if (msg.method === "initialize") return { protocolVersion: 1, agentCapabilities: { loadSession: true } };
+			if (msg.method === "session/new") return { sessionId: "claude-acp-ext" };
+			if (msg.method === "session/prompt") {
+				// 实测 auto/deepseek-v4.1-flash 经网关：used 是真占用，size 是适配器的 1M 猜测值
+				c.emitUpdate({ sessionUpdate: "usage_update", used: 12_913, size: 1_000_000 }, "claude-acp-ext");
+				return {
+					stopReason: "end_turn",
+					usage: { inputTokens: 12_142, cachedReadTokens: 768, outputTokens: 3, totalTokens: 12_913 },
+				};
+			}
+			return {};
+		});
+		spawnMock.mockReturnValueOnce(child);
+
+		const driver = new ClaudeAcpDriver(process.cwd(), { acpExecutablePath: "claude-agent-acp" });
+		await driver.setModel("magpie/auto/deepseek-v4.1-flash");
+		const sink = makeSink();
+		await driver.sendPrompt("hi", undefined, sink as unknown as AgentEventSink);
+
+		const meta = (sink.onTurnComplete as ReturnType<typeof vi.fn>).mock.calls[0][0];
+		expect(meta.usage.contextTokens).toBe(12_913);
+		expect(meta.usage.contextWindow).toBeUndefined();
+		// 外部模型的 input_tokens 也不含缓存，不再重复扣
+		expect(meta.usage.inputTokens).toBe(12_142);
 	});
 
 	it("bridges Claude AskUserQuestion elicitation with anyOf multi-select, preview, and _custom fields", async () => {
@@ -298,7 +334,8 @@ describe("CodexAcpDriver", () => {
 		expect(sink.onTurnComplete).toHaveBeenCalledWith({
 			model: "gpt-5.4",
 			usage: {
-				inputTokens: 40,
+				// codex-acp 的 toTokenCount() 已扣过缓存：50 已是净输入
+				inputTokens: 50,
 				cacheReadTokens: 10,
 				outputTokens: 12,
 			},

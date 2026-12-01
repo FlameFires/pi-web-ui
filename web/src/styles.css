@@ -10,7 +10,6 @@
 @import "./styles/template.css" layer(base);
 @import "./styles/engine.css" layer(base);
 @import "./styles/tpl.css" layer(base);
-@import "./styles/dsh.css" layer(base);
 @import "./styles/preset.css" layer(base);
 @import "./styles/prompt.css" layer(base);
 @import "./styles/smart.css" layer(base);
@@ -5058,6 +5057,172 @@
 		word-break: break-word;
 	}
 
+	.plugin-settings-form {
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+		min-width: 0;
+		max-width: 100%;
+		padding: 12px;
+		border: 1px solid var(--border-soft);
+		border-radius: 10px;
+		background: var(--bg-elev2);
+		color: var(--text);
+	}
+
+	.plugin-settings-fields {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		min-width: 0;
+		max-width: 100%;
+	}
+
+	.plugin-settings-field {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		align-items: center;
+		column-gap: 16px;
+		row-gap: 4px;
+		min-width: 0;
+		max-width: 100%;
+		padding: 8px 2px;
+		font-size: 12.5px;
+	}
+
+	.plugin-settings-field + .plugin-settings-field {
+		border-top: 1px solid var(--border-soft);
+	}
+
+	.plugin-settings-field.is-wide {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.plugin-settings-label {
+		display: flex;
+		flex-direction: column;
+		gap: 3px;
+		min-width: 0;
+		max-width: 100%;
+	}
+
+	.plugin-settings-label-text {
+		font-size: 12.5px;
+		font-weight: 600;
+		color: var(--text);
+		overflow-wrap: anywhere;
+		word-break: break-word;
+	}
+
+	.plugin-settings-hint {
+		display: block;
+		min-width: 0;
+		max-width: 100%;
+		font-size: 11px;
+		line-height: 1.55;
+		color: var(--text-dim);
+		overflow-wrap: anywhere;
+		word-break: break-word;
+	}
+
+	.plugin-settings-control {
+		display: flex;
+		align-items: center;
+		justify-content: flex-end;
+		min-width: 0;
+		max-width: 100%;
+	}
+
+	.plugin-settings-control input[type="checkbox"] {
+		accent-color: var(--accent);
+		width: 16px;
+		height: 16px;
+		flex: none;
+		cursor: pointer;
+	}
+
+	.plugin-settings-control input:not([type="checkbox"]),
+	.plugin-settings-control select,
+	.plugin-settings-field.is-wide textarea {
+		min-width: 0;
+		max-width: 100%;
+		box-sizing: border-box;
+		background: var(--bg-elev3);
+		border: 1px solid var(--border);
+		border-radius: 8px;
+		color: var(--text);
+		padding: 7px 10px;
+		font-size: 12px;
+		font-family: inherit;
+		outline: none;
+	}
+
+	.plugin-settings-control input:not([type="checkbox"]),
+	.plugin-settings-control select {
+		width: 220px;
+	}
+
+	.plugin-settings-field.is-wide textarea {
+		width: 100%;
+		resize: vertical;
+		line-height: 1.5;
+		margin-top: 4px;
+	}
+
+	.plugin-settings-control input:focus,
+	.plugin-settings-control select:focus,
+	.plugin-settings-field.is-wide textarea:focus {
+		border-color: var(--accent);
+	}
+
+	.plugin-settings-actions {
+		display: flex;
+		gap: 8px;
+		justify-content: flex-end;
+		flex-wrap: wrap;
+		padding-top: 4px;
+		border-top: 1px solid var(--border-soft);
+	}
+
+	.plugin-settings-actions .btn {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		font-size: 12px;
+		padding: 6px 12px;
+		background: var(--bg-elev);
+		border: 1px solid var(--border);
+		border-radius: 8px;
+		color: var(--text);
+		cursor: pointer;
+	}
+
+	.plugin-settings-actions .btn.primary {
+		background: var(--accent);
+		border-color: var(--accent);
+		color: var(--accent-contrast, #fff);
+	}
+
+	.plugin-settings-actions .btn:disabled {
+		opacity: 0.45;
+		cursor: not-allowed;
+	}
+
+	@media (max-width: 640px) {
+		.plugin-settings-field {
+			grid-template-columns: minmax(0, 1fr);
+		}
+
+		.plugin-settings-control {
+			justify-content: flex-start;
+		}
+
+		.plugin-settings-control input:not([type="checkbox"]),
+		.plugin-settings-control select {
+			width: 100%;
+		}
+	}
+
 	/* 叠栈壳（web/src/overlay-stack.ts）：自己只负责层级，不画背景也不拦点击，
 	   内部浮层写的 z-index 都在这个壳子里排序，于是一层套一层也不会互相顶掉。 */
 	.overlay-layer {
@@ -6361,9 +6526,8 @@
 	display: none;
 }
 
-/* 悬停操作按钮平时完全隐藏，仅 hover 显示，且背景透明 */
+/* 悬停操作按钮平时完全隐藏，仅 hover 显示；背景走 sidebar.css 的实色（禁改回 transparent，否则会透出被它盖住的转圈圆环） */
 .lp-panel .lp-row .lp-del {
-	background: transparent;
 	border: none;
 }
 
@@ -6593,4 +6757,184 @@
 }
 .bgc-raw {
 	margin-top: 6px;
+}
+
+/* 后台任务完成通知卡（`pi-background-tasks` 的 customType）—— 把插件给模型看的 XML 正文
+   换成结构化通知：任务名 + 状态 + 输出文件；展开才看 summary/guidance 原文。 */
+.bgn {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	min-width: 0;
+	max-width: 100%;
+	margin-top: 8px;
+	padding: 8px 10px;
+	border: 1px solid var(--border-soft);
+	border-radius: 8px;
+	background: var(--chip-bg, var(--code-bg));
+}
+.bgn-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+	max-width: 100%;
+}
+.bgn-toggle {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	flex: 1 1 auto;
+	min-width: 0;
+	padding: 0;
+	background: transparent;
+	border: 0;
+	color: var(--text);
+	font-size: 12.5px;
+	text-align: left;
+	cursor: pointer;
+}
+.bgn-toggle:disabled {
+	cursor: default;
+}
+.bgn-caret {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	width: 12px;
+	color: var(--text-dim);
+}
+.bgn-name {
+	min-width: 0;
+	font-weight: 600;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.bgn-id {
+	flex: none;
+	font-family: var(--mono);
+	font-size: 11px;
+	color: var(--text-faint);
+}
+.bgn-status {
+	flex: none;
+	padding: 0 6px;
+	border: 1px solid var(--border-soft);
+	border-radius: 999px;
+	font-size: 11px;
+	line-height: 1.6;
+	color: var(--text-dim);
+}
+.bgn-status.running {
+	color: var(--accent);
+	border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.bgn-status.completed {
+	color: var(--green);
+	border-color: color-mix(in srgb, var(--green) 35%, transparent);
+}
+.bgn-status.failed {
+	color: var(--red-text, var(--red));
+	border-color: color-mix(in srgb, var(--red, #ef4444) 35%, transparent);
+}
+.bgn-status.killed {
+	color: var(--amber-text, var(--amber));
+	border-color: color-mix(in srgb, var(--amber, #f59e0b) 35%, transparent);
+}
+.bgn-exit {
+	flex: none;
+	font-family: var(--mono);
+	font-size: 11px;
+	color: var(--red-text, var(--red));
+}
+.bgn-copy {
+	display: inline-flex;
+	align-items: center;
+	flex: none;
+	padding: 0 2px;
+	background: transparent;
+	border: 0;
+	color: var(--text-dim);
+	cursor: pointer;
+}
+.bgn-copy:hover {
+	color: var(--text);
+}
+.bgn-command {
+	display: flex;
+	gap: 6px;
+	min-width: 0;
+	max-width: 100%;
+	font-family: var(--mono);
+	font-size: 11.5px;
+	color: var(--text-dim);
+}
+.bgn-command code {
+	min-width: 0;
+	color: var(--text);
+	overflow-wrap: anywhere;
+	word-break: break-word;
+}
+.bgn-prompt {
+	flex: none;
+	color: var(--text-faint);
+}
+.bgn-output {
+	min-width: 0;
+	max-width: 100%;
+}
+.bgn-path {
+	display: block;
+	min-width: 0;
+	max-width: 100%;
+	padding: 0;
+	background: transparent;
+	border: 0;
+	text-align: left;
+	font-family: var(--mono);
+	font-size: 11px;
+	color: var(--text-faint);
+	overflow-wrap: anywhere;
+	word-break: break-word;
+	cursor: pointer;
+}
+.bgn-path:hover {
+	color: var(--accent);
+}
+.bgn-error {
+	max-height: 160px;
+	margin: 0;
+	overflow: auto;
+	font-family: var(--mono);
+	font-size: 11.5px;
+	color: var(--red-text, var(--red));
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	word-break: break-word;
+}
+.bgn-detail {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	padding-top: 6px;
+	border-top: 1px dashed var(--border-soft);
+}
+.bgn-detail-row {
+	display: flex;
+	gap: 8px;
+	min-width: 0;
+	max-width: 100%;
+	font-size: 12px;
+}
+.bgn-detail-label {
+	flex: none;
+	color: var(--text-dim);
+}
+.bgn-detail-value {
+	min-width: 0;
+	color: var(--text);
+	overflow-wrap: anywhere;
+	word-break: break-word;
 }

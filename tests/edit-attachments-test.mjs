@@ -26,9 +26,9 @@ async function startServer(dataDir) {
 		cwd: REPO_ROOT,
 		env: {
 			...process.env,
-			PI_WEB_PORT: String(PORT),
-			PI_WEB_DATA_DIR: dataDir,
-			PI_WEB_CWD: REPO_ROOT,
+			KEEL_PORT: String(PORT),
+			KEEL_DATA_DIR: dataDir,
+			KEEL_CWD: REPO_ROOT,
 		},
 		stdio: ["ignore", "ignore", "pipe"],
 	});

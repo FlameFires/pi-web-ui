@@ -113,11 +113,11 @@ const server = spawn("node", [join(REPO_ROOT, "dist/server/index.js")], {
 	cwd: workDir,
 	env: {
 		...process.env,
-		PI_WEB_PORT: String(PORT),
-		PI_WEB_DATA_DIR: dataDir,
+		KEEL_PORT: String(PORT),
+		KEEL_DATA_DIR: dataDir,
 		PI_CODING_AGENT_DIR: agentDir,
-		PI_WEB_CWD: workDir,
-		PI_WEB_PLUGIN_CATALOG_URL: "",
+		KEEL_CWD: workDir,
+		KEEL_PLUGIN_CATALOG_URL: "",
 	},
 	stdio: "ignore",
 });
@@ -184,6 +184,34 @@ send({ type: "set_model", modelId: "mock/mock-model" });
 await sleep(500);
 
 try {
+	// 计划看板必须随快照下发：只靠 `plan_updated` 帧的话，下一帧快照（客户端整体替换 `state`）
+	// 会把看板抹掉——表现为「plan_update 工具调了但没效果」。
+	script = [
+		{
+			name: "plan_update",
+			args: {
+				steps: [
+					{ id: "probe-1", title: "第一步", status: "done" },
+					{ id: "probe-2", title: "第二步", status: "in_progress" },
+				],
+			},
+		},
+	];
+	const planReply = await promptAndWait("列个计划", "plan_update 回执");
+	check(
+		"plan_update 工具真的执行（回执回到模型）",
+		/Plan updated successfully/.test(planReply),
+		planReply.slice(0, 120),
+	);
+	send({ type: "get_state" });
+	await waitFor(() => Array.isArray(snapshot?.plan?.steps) && snapshot.plan.steps.length === 2, "snapshot.plan");
+	check("计划随快照下发（不是只靠 plan_updated 帧）", snapshot?.plan?.steps?.length === 2);
+	check("activeStepId 指向在跑的步骤", snapshot?.plan?.activeStepId === "probe-2");
+	// 清掉探针计划：后面的用例与「看板清空」路径都不受影响。
+	script = [];
+	send({ type: "plan_update", steps: [] });
+	await sleep(300);
+
 	send({ type: "set_plan_mode", enabled: true });
 	await waitFor(() => snapshot?.planMode === true, "planMode=true in snapshot");
 	check("set_plan_mode{true} → 快照 planMode=true", snapshot?.planMode === true);

@@ -46,9 +46,6 @@ export function reduceSnapshots(state: ChatState, action: Action): ChatState | u
 					? ({
 							models: [],
 							defaultModel: null,
-							dsh: null,
-							dshPatches: null,
-							dshMarket: null,
 							dshPresets: null,
 							dshPermission: null,
 							claudePermission: null,

@@ -256,18 +256,18 @@ export function nativeCliModelLaunch(
 		};
 	}
 	const provider = "pi_web_ui";
-	env.PI_WEB_CLI_API_KEY = connection.apiKey;
+	env.KEEL_CLI_API_KEY = connection.apiKey;
 	const settings: Record<string, string | boolean> = {
 		model_provider: provider,
 		[`model_providers.${provider}.name`]: "pi-web-ui",
 		[`model_providers.${provider}.base_url`]: connection.baseUrl,
-		[`model_providers.${provider}.env_key`]: "PI_WEB_CLI_API_KEY",
+		[`model_providers.${provider}.env_key`]: "KEEL_CLI_API_KEY",
 		// Modern Codex CLI removed `wire_api = "chat"` and only accepts `"responses"`.
 		[`model_providers.${provider}.wire_api`]: connection.wireApi ?? "responses",
 		[`model_providers.${provider}.requires_openai_auth`]: false,
 	};
 	const envHeaders = Object.entries(connection.headers ?? {}).map(([name, value], index) => {
-		const key = `PI_WEB_CLI_HEADER_${index}`;
+		const key = `KEEL_CLI_HEADER_${index}`;
 		env[key] = value;
 		return `${JSON.stringify(name)}=${JSON.stringify(key)}`;
 	});

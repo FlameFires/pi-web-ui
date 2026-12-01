@@ -52,16 +52,16 @@ open -a /Applications/keel.app
 
 非便攜模式下，Electron 自身狀態位於系統的 Electron `userData` 目錄；服務資料預設在其 `data/` 子目錄。`userData` 的具體位置受系統與應用名影響，應結合啟動日誌確認，不要將安裝目錄當成資料目錄。
 
-| 配置                       | 實際行為                                                                                              |
-| -------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `PI_WEB_DATA_DIR`          | 覆蓋 WebUI 配置、外掛等資料目錄；非便攜預設 `<userData>/data`，與 CLI 的 `~/.pi-web` 分開             |
-| `PI_CODING_AGENT_DIR`      | 覆蓋 pi 配置、認證與會話目錄；非便攜預設共享 `~/.pi/agent`                                            |
-| `PI_WEB_CWD`               | 覆蓋初始工作區；非便攜程式碼預設使用者主目錄，建議顯式指定專案目錄，避免把整個家目錄作為工作區        |
-| `PI_WEB_PORT`              | 顯式指定時優先嚐試該埠；未設時優先 `8790`，所選端口占用則退回隨機空閒口                               |
-| `PI_WEB_HEALTH_TIMEOUT_MS` | 等待 `/api/health` 的毫秒數，預設 `60000`；正數最少 `1000`，非法值或非正數回落預設值                  |
-| 訪問口令環境變數           | 設定服務訪問口令；桌面視窗首次載入時帶 `?token=` 完成鑑權，隨後前端清除 URL 中的 token                |
-| `PI_WEB_DESKTOP_URL`       | 僅開發模式可將視窗指向已有服務；打包版忽略，見下文聯調方式                                            |
-| `PI_WEB_SDK=bundled`       | 強制使用自帶 pi SDK；預設會在檢測到機器上更新的 pi 副本時跟隨，詳情見 [環境變數](../docs/env-vars.md) |
+| 配置                     | 實際行為                                                                                              |
+| ------------------------ | ----------------------------------------------------------------------------------------------------- |
+| `KEEL_DATA_DIR`          | 覆蓋 WebUI 配置、外掛等資料目錄；非便攜預設 `<userData>/data`，與 CLI 的 `~/.pi-web` 分開             |
+| `PI_CODING_AGENT_DIR`    | 覆蓋 pi 配置、認證與會話目錄；非便攜預設共享 `~/.pi/agent`                                            |
+| `KEEL_CWD`               | 覆蓋初始工作區；非便攜程式碼預設使用者主目錄，建議顯式指定專案目錄，避免把整個家目錄作為工作區        |
+| `KEEL_PORT`              | 顯式指定時優先嚐試該埠；未設時優先 `8790`，所選端口占用則退回隨機空閒口                               |
+| `KEEL_HEALTH_TIMEOUT_MS` | 等待 `/api/health` 的毫秒數，預設 `60000`；正數最少 `1000`，非法值或非正數回落預設值                  |
+| 訪問口令環境變數         | 設定服務訪問口令；桌面視窗首次載入時帶 `?token=` 完成鑑權，隨後前端清除 URL 中的 token                |
+| `KEEL_DESKTOP_URL`       | 僅開發模式可將視窗指向已有服務；打包版忽略，見下文聯調方式                                            |
+| `KEEL_SDK=bundled`       | 強制使用自帶 pi SDK；預設會在檢測到機器上更新的 pi 副本時跟隨，詳情見 [環境變數](../docs/env-vars.md) |
 
 固定埠讓 Chromium 的 Origin 保持穩定，有助於保留主題、面板寬度等 localStorage 設定；回落隨機埠後，這些按 Origin 儲存的介面狀態可能不同。桌面 sidecar 固定監聽 `127.0.0.1`；需要遠端部署請參考[部署文件](../docs/deployment.md)。
 
@@ -90,14 +90,14 @@ npm run desktop:dev     # 編譯桌面殼，再以 Electron 啟動本地 sidecar
 
 ```bash
 # POSIX shell
-PI_WEB_DESKTOP_URL=http://localhost:5173 npm run desktop:dev
+KEEL_DESKTOP_URL=http://localhost:5173 npm run desktop:dev
 ```
 
 ```powershell
 # PowerShell
-$env:PI_WEB_DESKTOP_URL = 'http://localhost:5173'
+$env:KEEL_DESKTOP_URL = 'http://localhost:5173'
 npm run desktop:dev
-Remove-Item Env:PI_WEB_DESKTOP_URL
+Remove-Item Env:KEEL_DESKTOP_URL
 ```
 
 此 override 直接使用已有地址，不另起 sidecar；聯調資料與埠由單獨啟動的開發服務決定。

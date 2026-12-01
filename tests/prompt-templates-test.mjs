@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 
 function resolveNodePath() {
-	if (process.env.PI_WEB_NODE) return process.env.PI_WEB_NODE;
+	if (process.env.KEEL_NODE) return process.env.KEEL_NODE;
 	try {
 		return realpathSync(process.execPath);
 	} catch {}
@@ -27,8 +27,8 @@ const NODE = resolveNodePath();
 
 const PORT = 30000 + Math.floor(Math.random() * 10000);
 const workdir = mkdtempSync(join(tmpdir(), "piweb-tpl-"));
-process.env.PI_WEB_PORT = String(PORT);
-process.env.PI_WEB_CWD = workdir;
+process.env.KEEL_PORT = String(PORT);
+process.env.KEEL_CWD = workdir;
 
 const server = spawn(NODE, [join(ROOT, "dist", "server", "index.js")], {
 	cwd: ROOT,

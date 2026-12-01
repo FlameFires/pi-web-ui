@@ -85,7 +85,7 @@ const hasOverride = async (page, token) => (await row(page, token).locator(".pro
 
 async function main() {
 	if (!CHROME_PATH) {
-		console.log("⏭ SKIP：未找到 Chrome（设 PI_WEB_CHROME 或安装 Chrome/playwright chromium）");
+		console.log("⏭ SKIP：未找到 Chrome（设 KEEL_CHROME 或安装 Chrome/playwright chromium）");
 		return;
 	}
 	mkdirSync(WORK, { recursive: true });
@@ -96,9 +96,9 @@ async function main() {
 		cwd: REPO,
 		env: {
 			...process.env,
-			PI_WEB_PORT: String(port),
-			PI_WEB_CWD: WORK,
-			PI_WEB_DATA_DIR: DATA_DIR,
+			KEEL_PORT: String(port),
+			KEEL_CWD: WORK,
+			KEEL_DATA_DIR: DATA_DIR,
 			PI_CODING_AGENT_DIR: AGENT_DIR,
 		},
 		stdio: ["ignore", "pipe", "pipe"],

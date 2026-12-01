@@ -195,7 +195,7 @@
 		},
 		{
 			"file": "web/src/components/GlobalSearchModal.tsx",
-			"text": "该页面未在此实例启用（PI_WEB_TABS）",
+			"text": "该页面未在此实例启用（KEEL_TABS）",
 			"count": 1,
 			"reason": "pending"
 		},
@@ -429,7 +429,7 @@
 		},
 		{
 			"file": "web/src/components/SCMPanel.tsx",
-			"text": "Git 页面未在此实例启用（PI_WEB_TABS）",
+			"text": "Git 页面未在此实例启用（KEEL_TABS）",
 			"count": 1,
 			"reason": "pending"
 		},

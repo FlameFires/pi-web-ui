@@ -13,7 +13,7 @@ const PICKER_BUNDLE = join(EXT_DIR, "dist", "picker.js");
 const BIND_BUNDLE = join(EXT_DIR, "dist", "bind.js");
 
 const EDGE_CANDIDATES = [
-	process.env.PI_WEB_EDGE,
+	process.env.KEEL_EDGE,
 	"C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
 	"C:/Program Files/Microsoft/Edge/Application/msedge.exe",
 	"/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
@@ -33,7 +33,7 @@ const check = (name, ok, extra = "") => {
 };
 
 if (!EDGE) {
-	console.log("… SKIP：没找到 Edge（设 PI_WEB_EDGE 可指定路径）");
+	console.log("… SKIP：没找到 Edge（设 KEEL_EDGE 可指定路径）");
 	process.exit(0);
 }
 if (!existsSync(PICKER_BUNDLE) || !existsSync(BIND_BUNDLE)) {
@@ -74,9 +74,9 @@ const server = spawn("node", ["dist/server/index.js"], {
 	cwd: REPO_ROOT,
 	env: {
 		...process.env,
-		PI_WEB_PORT: String(PORT),
-		PI_WEB_CWD: workdir,
-		PI_WEB_DATA_DIR: dataDir,
+		KEEL_PORT: String(PORT),
+		KEEL_CWD: workdir,
+		KEEL_DATA_DIR: dataDir,
 		PI_CODING_AGENT_DIR: agentDir,
 	},
 	stdio: "ignore",

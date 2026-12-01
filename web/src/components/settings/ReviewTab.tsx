@@ -12,13 +12,11 @@ type ReviewSettingsSlice = Pick<UiSettingsState, "goalModeEnabled" | "reviewProm
 export function ReviewTab({
 	settings,
 	delegateMode,
-	isDsh,
 	onPatch,
 	onToggleReviewSkill,
 }: {
 	settings: ReviewSettingsSlice;
 	delegateMode: boolean;
-	isDsh: boolean;
 	onPatch: (patch: Partial<Pick<UiSettingsState, "goalModeEnabled" | "reviewPrompt">>) => void;
 	onToggleReviewSkill: (skill: UiSkillInfo) => void;
 }) {
@@ -62,15 +60,7 @@ export function ReviewTab({
 				}}
 				onChange={(e) => setReviewPromptDraft(e.target.value)}
 			/>
-			<div className="set-field-label">
-				{t("settingsReviewSkills")}
-				{isDsh && (
-					<>
-						{" "}
-						<HintTip text={t("dshReviewPromptNote")} />
-					</>
-				)}
-			</div>
+			<div className="set-field-label">{t("settingsReviewSkills")}</div>
 			{settings.reviewSkills.length === 0 ? (
 				<p className="set-empty">{t("noSkills")}</p>
 			) : (

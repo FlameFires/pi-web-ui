@@ -64,11 +64,12 @@ export function buildClientFrames(opts: {
 			await pushProjects({ transport, clientId, cwd: runtime.cwd, source: projectSource });
 		},
 		refreshSessions: async () => {
+			if (!runtime.cwd) return;
 			await pushSessionsFor(runtime.cwd, runtime.historyRoot());
 		},
 		// 侧栏展开非当前项目或钉子落在目标项目时，按 targetCwd 扫对应的会话目录并推帧。
 		refreshSessionsFor: async (targetCwd: string) => {
-			if (resolveFsPath(targetCwd) === resolveFsPath(runtime.cwd)) {
+			if (runtime.cwd && resolveFsPath(targetCwd) === resolveFsPath(runtime.cwd)) {
 				await frames.refreshSessions();
 				return;
 			}

@@ -10,17 +10,6 @@ export const ENGINE_CATALOG = {
 		cliModelArgs: "provider-model",
 		cliRequiresArgs: false,
 	},
-	dsh: {
-		id: "dsh",
-		name: "DSH",
-		packageName: "@deepseek-ai/dsh",
-		cliPackageName: "@deepseek-harness-tui/dsh-tui",
-		acpPackageName: null,
-		installCommand: "npm i -g @deepseek-ai/dsh @deepseek-harness-tui/dsh-tui",
-		cliCommand: "dsh-tui",
-		cliModelArgs: null,
-		cliRequiresArgs: false,
-	},
 	claude: {
 		id: "claude",
 		name: "Claude Code",

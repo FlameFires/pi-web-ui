@@ -33,9 +33,9 @@ cpSync(join(fileURLToPath(new URL("..", import.meta.url)), "plugins", "mermaid")
 	recursive: true,
 });
 
-process.env.PI_WEB_PORT = String(PORT);
-process.env.PI_WEB_CWD = workdir;
-process.env.PI_WEB_DATA_DIR = dataDir;
+process.env.KEEL_PORT = String(PORT);
+process.env.KEEL_CWD = workdir;
+process.env.KEEL_DATA_DIR = dataDir;
 process.env.PI_CODING_AGENT_DIR = agentDir;
 const CLIENT_ID = "fence-render-client";
 const READING_CONTEXT = Array.from({ length: 80 }, (_, i) => `${i + 1}. Mermaid theme regression context`).join("\n");
@@ -111,7 +111,7 @@ function seedMessage() {
 
 async function main() {
 	if (!CHROME_PATH) {
-		console.log("⏭ SKIP：未找到 Chrome（设 PI_WEB_CHROME 或安装 Chrome/playwright chromium）");
+		console.log("⏭ SKIP：未找到 Chrome（设 KEEL_CHROME 或安装 Chrome/playwright chromium）");
 		return;
 	}
 	await waitServer();

@@ -30,11 +30,11 @@ const server = spawn(process.execPath, ["dist/server/index.js"], {
 	cwd: repo,
 	env: {
 		...process.env,
-		PI_WEB_PORT: String(port),
-		PI_WEB_HOST: "127.0.0.1",
-		PI_WEB_DATA_DIR: join(root, "data"),
-		PI_WEB_CWD: workspace,
-		PI_WEB_TOKEN: "",
+		KEEL_PORT: String(port),
+		KEEL_HOST: "127.0.0.1",
+		KEEL_DATA_DIR: join(root, "data"),
+		KEEL_CWD: workspace,
+		KEEL_TOKEN: "",
 	},
 	stdio: ["ignore", "ignore", "pipe"],
 });

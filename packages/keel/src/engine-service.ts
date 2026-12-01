@@ -1,7 +1,7 @@
 /**
  * 引擎服务契约（唯一事实源）：一次运行里「谁能接客户端」与「一个会话能干什么」。
  *
- * 五个引擎（pi / dsh / claude / codex / durable）都实现 `EngineService`，
+ * 四个引擎（pi / claude / codex / durable）都实现 `EngineService`，
  * 每个引擎内部会话实现 `DispatchSession`。契约住在这里而不是 `index.ts`：
  * 入口是装配代码，服务模块反过来 import 它会把「入口当类型库用」，形成难以看清的循环边。
  */
@@ -79,6 +79,17 @@ export interface DispatchSession {
 	restartBgJob?(taskId: string): void;
 	setBackgroundKeep(port: number, keep: boolean): boolean;
 	cleanBackgroundLeftovers(minutesOverride?: number): Promise<number[]>;
+	/**
+	 * 往指定对话的转录里追加一条**结构化旁述**（custom 消息 + `details`，不触发新一轮）。
+	 *
+	 * 后台任务的状态通知就靠它落地：面板的「本对话的后台任务」只从转录派生，
+	 * 只发一个 notice 帧它看不见，任务会永远停在 running。
+	 * 不实现 = 该引擎只能发 notice（调用方按能力探测，不假装成功）。
+	 */
+	noteStructured?(
+		conversationId: string,
+		message: { customType: string; text: string; details?: unknown },
+	): Promise<void>;
 	newChat(
 		preset?: string,
 		ephemeral?: boolean,
@@ -317,12 +328,6 @@ export interface DispatchSession {
 		reviewDisabledSkills?: string[];
 	}): Promise<void>;
 	reloadExtensions(): Promise<void>;
-	listDshPatches?(): Promise<void>;
-	rescanDshPatches?(): Promise<void>;
-	installDshPatch?(spec: string, id?: string): Promise<void>;
-	toggleDshPatch?(name: string, enabled: boolean): Promise<void>;
-	deleteDshPatch?(name: string): Promise<void>;
-	fetchDshMarket?(force?: boolean): Promise<void>;
 	refreshAgentPresets?(): Promise<void>;
 	selectAgentPreset?(preset: string): Promise<void>;
 	setDefaultAgentPreset?(preset: string): Promise<void>;

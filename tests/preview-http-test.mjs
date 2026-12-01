@@ -22,7 +22,7 @@ const outsideDir = mkdtempSync(join(tmpdir(), "pi-web-preview-outside-"));
 writeFileSync(join(outsideDir, "secret.txt"), "SECRET-225-MUST-NOT-LEAK\n");
 
 proc = spawn(serverPath, [join(import.meta.dirname, "..", "dist", "server", "index.js")], {
-	env: { ...process.env, PI_WEB_PORT: String(PORT), PI_WEB_DATA_DIR: join(workspace, ".data"), PI_WEB_CWD: workspace },
+	env: { ...process.env, KEEL_PORT: String(PORT), KEEL_DATA_DIR: join(workspace, ".data"), KEEL_CWD: workspace },
 	stdio: ["ignore", "pipe", "pipe"],
 });
 proc.stderr.on("data", (d) => process.stderr.write(`[server] ${d}`));

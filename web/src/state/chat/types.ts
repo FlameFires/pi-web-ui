@@ -8,8 +8,6 @@ import type {
 	CommandDef,
 	ConnStatus,
 	ConversationSummary,
-	DshMarketPlugin,
-	DshPatchFileInfo,
 	DshPermissionOption,
 	ElsewhereRunning,
 	EngineStatus,
@@ -161,18 +159,6 @@ export interface PluginInstallInspectState {
 	manifest?: { id?: string; name?: string; version?: string; description?: string; permissions?: string[] };
 }
 
-export interface DshEngineState {
-	patches: { patchDir: string; files: DshPatchFileInfo[] } | null;
-	market: {
-		count: number;
-		updated?: string;
-		categories: Record<string, { en: string; zh: string }>;
-		plugins: DshMarketPlugin[];
-	} | null;
-	presets: { presets: UiAgentPreset[]; defaultPreset: string } | null;
-	permission: { options: DshPermissionOption[]; defaultPreset: string } | null;
-}
-
 export interface ChatState {
 	status: ConnStatus;
 	ready: boolean;
@@ -262,7 +248,12 @@ export interface ChatState {
 	goal: GoalStatus;
 	settings: UiSettingsState | null;
 	bgServers: BgServer[];
-	projectScripts: { cwd: string; scripts: Record<string, string> } | null;
+	projectScripts: {
+		cwd: string;
+		scripts: Record<string, string>;
+		packageManager?: "npm" | "pnpm" | "yarn" | "bun";
+		extraCommands?: Array<{ name: string; command: string; description?: string; source?: string }>;
+	} | null;
 	/** Built-in scheduled tasks (issue #184, global list, all projects). */
 	schedulerTasks: SchedulerTaskView[];
 	pluginPanelGroups: PluginPanelGroup[];
@@ -362,14 +353,6 @@ export interface ChatState {
 		models?: string[];
 		reason?: string;
 	}[];
-	dsh: DshEngineState | null;
-	dshPatches: { patchDir: string; files: DshPatchFileInfo[] } | null;
-	dshMarket: {
-		count: number;
-		updated?: string;
-		categories: Record<string, { en: string; zh: string }>;
-		plugins: DshMarketPlugin[];
-	} | null;
 	dshPresets: { presets: UiAgentPreset[]; defaultPreset: string } | null;
 	dshPermission: { options: DshPermissionOption[]; defaultPreset: string } | null;
 	claudePermission: { modes: string[]; current: string } | null;
@@ -643,7 +626,13 @@ export type Action =
 			result: { ok: boolean; skillId: string; content: string; error?: string };
 	  }
 	| { type: "bg_servers"; servers: BgServer[] }
-	| { type: "project_scripts"; cwd: string; scripts: Record<string, string> }
+	| {
+			type: "project_scripts";
+			cwd: string;
+			scripts: Record<string, string>;
+			packageManager?: "npm" | "pnpm" | "yarn" | "bun";
+			extraCommands?: Array<{ name: string; command: string; description?: string; source?: string }>;
+	  }
 	| { type: "scheduler_tasks"; tasks: SchedulerTaskView[] }
 	| { type: "plugin_panel_items"; groups: PluginPanelGroup[] }
 	| { type: "plugins"; plugins: UiPluginInfo[]; epoch: number }
@@ -689,18 +678,6 @@ export type Action =
 	| { type: "plugin_permission_resolved"; id: string }
 	| { type: "plugin_path_request"; req: { id: string; pluginId: string; path: string; reason?: string } }
 	| { type: "plugin_path_resolved"; id: string }
-	| {
-			type: "dsh_patches";
-			patchDir: string;
-			files: DshPatchFileInfo[];
-	  }
-	| {
-			type: "dsh_market_data";
-			count: number;
-			updated?: string;
-			categories: Record<string, { en: string; zh: string }>;
-			plugins: DshMarketPlugin[];
-	  }
 	| { type: "dsh_presets"; presets: UiAgentPreset[]; defaultPreset: string }
 	| { type: "dsh_permission"; options: DshPermissionOption[]; defaultPreset: string }
 	| { type: "claude_permission"; modes: string[]; current: string }

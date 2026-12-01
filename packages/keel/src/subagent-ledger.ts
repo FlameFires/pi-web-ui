@@ -104,7 +104,7 @@ export function ledgerBootId(): string {
 }
 
 export function ledgerMaxRunsFromEnv(env: NodeJS.ProcessEnv = process.env): number {
-	const raw = Number(env.PI_WEB_SUBAGENT_LEDGER_MAX_RUNS);
+	const raw = Number(env.KEEL_SUBAGENT_LEDGER_MAX_RUNS);
 	if (!Number.isFinite(raw) || raw < 0) return LEDGER_DEFAULT_MAX_RUNS;
 	return Math.floor(raw);
 }

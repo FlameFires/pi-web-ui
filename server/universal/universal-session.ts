@@ -43,6 +43,7 @@ import type { BackgroundTaskService } from "../background-task-service.js";
 import { ModelAdminService } from "../model-admin.js";
 import { WebUIContext } from "../webui-context.js";
 import type { BaseAgentDriver, AgentEventSink, AgentTurnMeta } from "./driver-base.js";
+import { turnCostOf } from "./turn-cost.js";
 import {
 	CLAUDE_CODE_MODELS,
 	ClaudeCodeDriver,
@@ -247,7 +248,11 @@ export class UniversalSession implements DispatchSession {
 	private skillsCache: DiscoveredSkill[] = [];
 
 	private disposed = false;
-	private engineActive = true;
+	// 构造时并不知道本引擎是不是客户端的活动引擎：MultiEngineBroker.ensureAttached 挂载完会立刻
+	// setEngineActive(engine === activeEngine)。若默认 true，后台挂载的引擎会在归属确定前的 attach
+	// 帧里把「服务启动目录的空白对话」当活动对话推进合并侧栏——用户看到一条 cwd=服务启动目录的
+	// 幻影「新对话」。默认 false，等归属确定（setEngineActive）后再亮出活动空白对话。
+	private engineActive = false;
 	private rev = 1;
 	private version = 1;
 	private activeConvId: string;
@@ -303,6 +308,14 @@ export class UniversalSession implements DispatchSession {
 	>();
 	private modelsListed = false;
 	private firstModelListId?: string;
+	/**
+	 * 引擎运行时自报的上下文窗口（ACP `usage_update.size`、codex `modelContextWindow`）。
+	 * 出帧时窗口只有一个来源 `resolveCurrentModelContextMeta()`，记在这里它才读得到；
+	 * 否则手里握着真窗口也会被覆盖成 0，底栏只能显示「用量 / 未知」。
+	 */
+	private readonly runtimeContextWindows = new Map<string, number>();
+	/** 每对话的累计成本读数基线（累计口径的成本取差分用）。 */
+	private readonly costBaselines = new Map<string, number>();
 
 	private readonly driverFactory?: DriverFactory;
 	private onRunEvent?: (event: PluginRunEvent) => void;
@@ -570,10 +583,6 @@ export class UniversalSession implements DispatchSession {
 		} else if (opts.driver.id === "codex") {
 			this.currentModel = "default";
 			this.thinkingLevel = "medium";
-		} else if (opts.driver.id === "dsh") {
-			this.currentModel = "deepseek/deepseek-v4-flash";
-			this.thinkingLevel = "high";
-			this.seedDefaultDshModels();
 		} else {
 			this.currentModel = (opts.driver as any).currentModel ?? "default";
 		}
@@ -689,20 +698,6 @@ export class UniversalSession implements DispatchSession {
 		}
 	}
 
-	private seedDefaultDshModels(): void {
-		const defaults = [
-			{ id: "deepseek-v4-flash", name: "DeepSeek V4 Flash", vision: false },
-			{ id: "deepseek-v4-pro", name: "DeepSeek V4 Pro", vision: false },
-			{ id: "deepseek-v4-flash-vision-exp", name: "DeepSeek V4 Flash Vision (exp)", vision: true },
-		];
-		for (const d of defaults) {
-			const canonicalId = `deepseek/${d.id}`;
-			const entry = { id: d.id, name: d.name, provider: "deepseek", vision: d.vision };
-			this.modelsMap.set(canonicalId, entry);
-			this.modelsMap.set(d.id, entry);
-		}
-	}
-
 	private resolveCurrentModelInfo(): { id: string; name: string; provider: string; vision: boolean } {
 		const found = this.modelsMap.get(this.currentModel);
 		if (found) return found;
@@ -721,8 +716,8 @@ export class UniversalSession implements DispatchSession {
 
 		return {
 			id: this.currentModel,
-			name: this.currentModel === "deepseek-v4-flash" ? "DeepSeek V4 Flash" : this.currentModel,
-			provider: this.driver.id === "dsh" ? "deepseek" : this.driver.id,
+			name: this.currentModel,
+			provider: this.driver.id,
 			vision: true,
 		};
 	}
@@ -754,7 +749,42 @@ export class UniversalSession implements DispatchSession {
 				source: mapped.contextWindowSource ?? "discovered",
 			};
 		}
+		const runtime = this.runtimeContextWindows.get(this.currentModel);
+		if (typeof runtime === "number" && runtime > 0) {
+			return { contextWindow: runtime, source: "discovered" };
+		}
 		return { contextWindow: 0, source: "unknown" };
+	}
+
+	/** 记下引擎报的真实窗口（只认引擎给的，不用本地推导值回填，免得自证循环）。 */
+	private noteRuntimeContextWindow(contextWindow: number | undefined): void {
+		if (typeof contextWindow !== "number" || !Number.isFinite(contextWindow) || contextWindow <= 0) return;
+		if (this.runtimeContextWindows.get(this.currentModel) === contextWindow) return;
+		this.runtimeContextWindows.set(this.currentModel, contextWindow);
+	}
+
+	/**
+	 * 结算一回合的成本（USD）：通用底座里唯一的成本出口。
+	 *
+	 * 口径由引擎自己的 `computeTurnCost` 定：默认「引擎报什么算什么」（累计读数取差分），
+	 * 只报 token 的引擎覆盖它按自家价目表算。差分基线按对话存（引擎的累计读数每对话一条）。
+	 */
+	private settleTurnCost(
+		conv: UniversalConversation,
+		driver: BaseAgentDriver,
+		meta: AgentTurnMeta | undefined,
+	): number {
+		const input = {
+			usage: meta?.usage,
+			reading: { usd: meta?.costUSD ?? meta?.usage?.costUSD, basis: meta?.usage?.costBasis },
+			spentUSD: conv.stats?.cost ?? 0,
+			lastCumulativeUSD: this.costBaselines.get(conv.id),
+		};
+		// 测试里的假驱动可能没有这个方法（不是真 `BaseAgentDriver`），退回同一份纯函数。
+		const compute = typeof driver.computeTurnCost === "function" ? driver.computeTurnCost.bind(driver) : turnCostOf;
+		const result = compute(input);
+		if (typeof result.lastCumulativeUSD === "number") this.costBaselines.set(conv.id, result.lastCumulativeUSD);
+		return result.costUSD;
 	}
 
 	private resolveCurrentModelContextWindow(): number {
@@ -1529,10 +1559,10 @@ export class UniversalSession implements DispatchSession {
 			conv.stats.tokens.cacheWrite += u.cacheWriteTokens ?? 0;
 			conv.stats.tokens.total = conv.stats.tokens.input + conv.stats.tokens.output;
 
-			const turnCost = meta.costUSD ?? u.costUSD ?? 0;
-			conv.stats.cost += turnCost;
-
-			const win = meta.contextWindow ?? u.contextWindow ?? this.resolveCurrentModelContextWindow();
+			conv.stats.cost += this.settleTurnCost(conv, turn.driver, meta);
+			const reportedWin = meta.contextWindow ?? u.contextWindow;
+			this.noteRuntimeContextWindow(reportedWin);
+			const win = reportedWin ?? this.resolveCurrentModelContextWindow();
 			const promptTokens = (u.inputTokens ?? 0) + (u.cacheReadTokens ?? 0) + (u.cacheWriteTokens ?? 0);
 			const turnOutput = u.outputTokens ?? 0;
 			const totalCtx = meta.contextTokens ?? u.contextTokens ?? (promptTokens > 0 ? promptTokens + turnOutput : null);
@@ -4009,7 +4039,7 @@ export class UniversalSession implements DispatchSession {
 		assertEngineWorkspaceSupported(this.sandboxes, cwd, this.engine);
 		if (this.switchingProject || this.disposed) throw new Error("Workspace is switching");
 		const generation = this.projectGeneration;
-		const maxSubagents = Number(process.env.PI_WEB_MAX_SUBAGENTS) || 8;
+		const maxSubagents = Number(process.env.KEEL_MAX_SUBAGENTS) || 8;
 		const liveCount = this.getLiveSubagentsCount();
 		if (liveCount >= maxSubagents) {
 			throw new Error(
@@ -4215,9 +4245,7 @@ export class UniversalSession implements DispatchSession {
 					conv.stats.tokens.cacheRead += meta.usage.cacheReadTokens ?? 0;
 					conv.stats.tokens.cacheWrite += meta.usage.cacheWriteTokens ?? 0;
 					conv.stats.tokens.total = conv.stats.tokens.input + conv.stats.tokens.output;
-					if (typeof meta.costUSD === "number") {
-						conv.stats.cost += meta.costUSD;
-					}
+					conv.stats.cost += this.settleTurnCost(conv, subDriver, meta);
 				}
 				if (!conv.isEphemeral) {
 					this.store.queueWrite(cwd, conv);

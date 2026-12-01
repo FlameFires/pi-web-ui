@@ -2,6 +2,7 @@ import { lazy, Suspense, type Dispatch, type MutableRefObject, type SetStateActi
 import { createPortal } from "react-dom";
 import { FiRefreshCw } from "react-icons/fi";
 import type { AppSendContext } from "../app-globals";
+import { useBgTasks } from "../bg-task-state";
 import { BannerContainer } from "../components/BannerContainer";
 import { DeferredMount } from "../components/DeferredMount";
 import { DesktopSplitResizer } from "../components/DesktopSplitResizer";
@@ -220,6 +221,8 @@ export function AppModals({
 	reloadThemes,
 }: AppModalsProps) {
 	const t = useT();
+	// 对话内后台任务（`pi-background-tasks`）：从转录派生，清除状态是本机展示偏好。
+	const bgTasks = useBgTasks(chat.state?.messages, chat.state?.conversationId);
 
 	return (
 		<>
@@ -341,7 +344,9 @@ export function AppModals({
 				<Suspense fallback={null}>
 					<BgTasksModal
 						servers={chat.bgServers}
-						projectScripts={chat.projectScripts}
+						tasks={bgTasks.tasks}
+						onClearFinished={bgTasks.clearFinished}
+						onClearTask={bgTasks.clearTask}
 						plugins={chat.plugins}
 						epoch={chat.pluginsEpoch}
 						send={send}

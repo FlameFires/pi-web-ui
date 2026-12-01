@@ -190,7 +190,7 @@ export function parseGitExtensionSource(entry: string): GitExtensionSource | nul
 }
 
 export function isGitExtensionCheckEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-	const v = (env.PI_WEB_GIT_EXTENSION_CHECK ?? "").trim().toLowerCase();
+	const v = (env.KEEL_GIT_EXTENSION_CHECK ?? "").trim().toLowerCase();
 	return v !== "0" && v !== "false" && v !== "no" && v !== "off";
 }
 

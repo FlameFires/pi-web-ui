@@ -22,7 +22,7 @@
 ## 二、组合模板与来源 token
 
     token 列表（server/prompt-composer.ts 的 PROMPT_TOKENS，默认顺序即自然拼装顺序）：
-        {{soul}}        角色（agent 人物设定；有 SYSTEM.md 时其内容，否则内置默认 =「六条工程准则」，**纯英文**，所有界面语言同一份）
+        {{soul}}        角色（agent 人物设定；有 SYSTEM.md 时其内容，否则内置默认 =「工程准则 7 条 + 交付纪律 3 条」，**纯英文**，所有界面语言同一份）
         {{context}}     <project_context>（AGENTS.md / CLAUDE.md 收集结果）
         {{tools}}       按需工具列表（Available tools / On-demand tools）+ “In addition…” 句
         {{markers}}     内置标记工具引导（markers 开启时）
@@ -46,7 +46,7 @@
         2. 全局级：<agentDir>/SYSTEM.md
         3. 都没有 → undefined → SDK 默认分支拼出内置模板（persona + tools +
            guidelines + pi_docs）。注意：这段 SDK 自带文本**不是** pi-web-ui 的内置默认，
-           内置默认（六条工程准则 + 上面那套顺序）由组合渲染产出。
+           内置默认（工程准则 + 交付纪律 + 上面那套顺序）由组合渲染产出。
     组合模式下 systemPromptOverride 返回灵魂槽位（= SYSTEM.md 原文，没有就 undefined；
     子代理模板 replace 时是模板 —— 见下一条 soul）
     → 组合模板激活时 before_agent_start 整体换掉提示词（`{{soul}}` 用同一份），

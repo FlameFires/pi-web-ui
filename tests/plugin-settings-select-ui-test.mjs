@@ -132,16 +132,16 @@ async function optionsOf(page, labelText) {
 
 async function main() {
 	if (!CHROME_PATH) {
-		console.log("⏭ SKIP：未找到 Chrome（设 PI_WEB_CHROME 或安装 Chrome/playwright chromium）");
+		console.log("⏭ SKIP：未找到 Chrome（设 KEEL_CHROME 或安装 Chrome/playwright chromium）");
 		return;
 	}
 	server = spawn(process.execPath, [join(REPO, "dist", "server", "index.js")], {
 		cwd: REPO,
 		env: {
 			...process.env,
-			PI_WEB_PORT: String(PORT),
-			PI_WEB_CWD: WORK,
-			PI_WEB_DATA_DIR: DATA_DIR,
+			KEEL_PORT: String(PORT),
+			KEEL_CWD: WORK,
+			KEEL_DATA_DIR: DATA_DIR,
 			PI_CODING_AGENT_DIR: AGENT_DIR,
 		},
 		stdio: ["ignore", "pipe", "pipe"],

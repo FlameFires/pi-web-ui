@@ -1,4 +1,4 @@
-import { renameSync } from "node:fs";
+import { existsSync, renameSync } from "node:fs";
 import * as fsPromises from "node:fs/promises";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { readFileSyncRetry, writeJsonAtomicSync } from "./atomic-file.js";
@@ -409,11 +409,12 @@ export class ClientStateStore {
 		}
 		const state = (all[clientId] ??= { projects: [] });
 		this.touchClient(all, clientId);
-		state.lastCwd = cwd;
+		if (cwd) state.lastCwd = cwd;
 		const now = Date.now();
 		const promote = opts?.promote !== false;
 		// Also persist in global settings so new tabs and sessions inherit it immediately
 		const globalState = (all[ClientStateStore.GLOBAL_SETTINGS_KEY] ??= { projects: [] });
+		if (cwd) globalState.lastCwd = cwd;
 		if (promote) {
 			state.projects = [
 				{ path: cwd, lastUsed: now },
@@ -456,6 +457,7 @@ export class ClientStateStore {
 		state.removedProjects = removed;
 
 		const globalState = (all[ClientStateStore.GLOBAL_SETTINGS_KEY] ??= { projects: [] });
+		if (globalState.lastCwd && normalizePathKey(globalState.lastCwd) === targetKey) delete globalState.lastCwd;
 		const globalRemoved = (globalState.removedProjects ?? []).filter((p) => normalizePathKey(p) !== targetKey);
 		globalRemoved.push(cwd);
 		globalState.removedProjects = globalRemoved;
@@ -484,6 +486,32 @@ export class ClientStateStore {
 			}
 		}
 		return result;
+	}
+
+	/**
+	 * 返回上次打开且仍有效的项目目录（跳过已删除墓碑与不存在的本地目录）。
+	 * 用于服务端无 `--cwd` 启动时恢复上次工作区；若无有效记录则返回 `undefined`。
+	 */
+	getLastCwd(clientId?: string): string | undefined {
+		const all = this.load();
+		const removed = new Set(this.getRemovedProjects(clientId ?? "").map(normalizePathKey));
+		const candidates: string[] = [];
+		const push = (p: string | undefined) => {
+			if (typeof p === "string" && p.trim()) candidates.push(p.trim());
+		};
+		if (clientId) push(all[clientId]?.lastCwd);
+		push(all[ClientStateStore.GLOBAL_SETTINGS_KEY]?.lastCwd);
+		const byActive = Object.entries(all)
+			.filter(([id]) => id !== ClientStateStore.GLOBAL_SETTINGS_KEY)
+			.sort(([, a], [, b]) => (b.lastActive ?? 0) - (a.lastActive ?? 0));
+		for (const [, st] of byActive) push(st.lastCwd);
+		for (const proj of all[ClientStateStore.GLOBAL_SETTINGS_KEY]?.projects ?? []) push(proj.path);
+
+		for (const candidate of candidates) {
+			if (removed.has(normalizePathKey(candidate))) continue;
+			if (/^(?:ssh|device):\/\//i.test(candidate) || existsSync(candidate)) return candidate;
+		}
+		return undefined;
 	}
 
 	/**
@@ -1370,9 +1398,7 @@ export class ClientStateStore {
 
 	getClientEngine(clientId: string): EngineId | undefined {
 		const eng = this.load()[clientId]?.engine;
-		return eng === "dsh" || eng === "pi" || eng === "codex" || eng === "claude" || eng === "agy" || eng === "durable"
-			? eng
-			: undefined;
+		return eng === "pi" || eng === "codex" || eng === "claude" || eng === "agy" || eng === "durable" ? eng : undefined;
 	}
 
 	saveClientEngine(clientId: string, engine: EngineId): void {
@@ -1385,9 +1411,7 @@ export class ClientStateStore {
 
 	getDefaultEngine(): EngineId | undefined {
 		const eng = this.load()[ClientStateStore.GLOBAL_SETTINGS_KEY]?.defaultEngine;
-		return eng === "dsh" || eng === "pi" || eng === "codex" || eng === "claude" || eng === "agy" || eng === "durable"
-			? eng
-			: undefined;
+		return eng === "pi" || eng === "codex" || eng === "claude" || eng === "agy" || eng === "durable" ? eng : undefined;
 	}
 
 	saveDefaultEngine(engine: EngineId): void {

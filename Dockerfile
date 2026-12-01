@@ -16,7 +16,6 @@ WORKDIR /install
 RUN apt-get update \
     && apt-get install -y --no-install-recommends python3 make g++ \
     && rm -rf /var/lib/apt/lists/*
-RUN npm i -g @deepseek-ai/dsh@0.1.1-rc.2
 COPY --from=build /tmp/pkg/pi-web-ui-*.tgz /tmp/app.tgz
 RUN npm install -g /tmp/app.tgz && rm -f /tmp/app.tgz
 

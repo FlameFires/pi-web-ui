@@ -602,7 +602,10 @@ export function TerminalPanel({
 				type="button"
 				className="panel-refresh"
 				title={termLabel("host:term-cmd-refresh", t("rerun"))}
-				onClick={() => appSend({ type: "list_commands" })}
+				onClick={() => {
+					appSend({ type: "list_commands" });
+					appSend({ type: "project_scripts" });
+				}}
 			>
 				<FiRefreshCw />
 			</button>
@@ -630,6 +633,16 @@ export function TerminalPanel({
 	};
 
 	const runningCount = chat.terminals.filter((item) => item.running).length;
+
+	const projectScriptEntries = useMemo(() => Object.entries(chat.projectScripts?.scripts ?? {}), [chat.projectScripts]);
+	const projectExtraCommands = useMemo(() => chat.projectScripts?.extraCommands ?? [], [chat.projectScripts]);
+	const projectPm = chat.projectScripts?.packageManager ?? "npm";
+	const formatPkgRun = (name: string) => (projectPm === "yarn" ? `yarn ${name}` : `${projectPm} run ${name}`);
+
+	useEffect(() => {
+		if (!cmdRailOpen) return;
+		appSend({ type: "project_scripts" });
+	}, [cmdRailOpen, chat.state?.cwd]);
 
 	const commandsBody = editing ? (
 		<div className="cmd-form">
@@ -686,7 +699,9 @@ export function TerminalPanel({
 		</div>
 	) : (
 		<>
-			{chat.commands.length === 0 && <div className="panel-empty">{t("noCommands")}</div>}
+			{chat.commands.length === 0 && projectScriptEntries.length === 0 && projectExtraCommands.length === 0 && (
+				<div className="panel-empty">{t("noCommands")}</div>
+			)}
 			{chat.commands.map((c, i) => (
 				<div key={i} className="cmd-item">
 					<button type="button" className="cmd-run" title={t("clickToRun")} onClick={() => runCommand(c)}>
@@ -710,6 +725,50 @@ export function TerminalPanel({
 					</button>
 				</div>
 			))}
+			{(projectScriptEntries.length > 0 || projectExtraCommands.length > 0) && (
+				<>
+					<div className="bg-task-kicker" style={{ padding: "8px 10px 4px" }}>
+						<span>{t("bgTaskQuickStart")}</span>
+					</div>
+					{projectScriptEntries.map(([name, cmd]) => {
+						const fullCmd = formatPkgRun(name);
+						const def: CommandDef = {
+							name: fullCmd,
+							command: fullCmd,
+							...(chat.projectScripts?.cwd ? { cwd: chat.projectScripts.cwd } : {}),
+						};
+						return (
+							<div key={`script:${name}`} className="cmd-item" title={cmd}>
+								<button type="button" className="cmd-run" title={t("clickToRun")} onClick={() => runCommand(def)}>
+									<FiPlay />
+								</button>
+								<button type="button" className="cmd-main" title={cmd} onClick={() => runCommand(def)}>
+									<span className="cmd-name">{fullCmd}</span>
+									<span className="cmd-command">{cmd}</span>
+								</button>
+							</div>
+						);
+					})}
+					{projectExtraCommands.map((item) => {
+						const def: CommandDef = {
+							name: item.command,
+							command: item.command,
+							...(chat.projectScripts?.cwd ? { cwd: chat.projectScripts.cwd } : {}),
+						};
+						return (
+							<div key={`extra:${item.source ?? ""}:${item.name}`} className="cmd-item" title={item.command}>
+								<button type="button" className="cmd-run" title={t("clickToRun")} onClick={() => runCommand(def)}>
+									<FiPlay />
+								</button>
+								<button type="button" className="cmd-main" title={item.command} onClick={() => runCommand(def)}>
+									<span className="cmd-name">{item.command}</span>
+									{item.description ? <span className="cmd-command">{item.description}</span> : null}
+								</button>
+							</div>
+						);
+					})}
+				</>
+			)}
 		</>
 	);
 

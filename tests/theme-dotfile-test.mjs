@@ -38,10 +38,10 @@ const server = spawn("node", ["dist/server/index.js"], {
 	cwd: PROJ,
 	env: {
 		...process.env,
-		PI_WEB_PORT: String(PORT),
-		PI_WEB_CWD: BASE,
-		PI_WEB_DATA_DIR: DATA_DIR,
-		PI_WEB_TOKEN: "",
+		KEEL_PORT: String(PORT),
+		KEEL_CWD: BASE,
+		KEEL_DATA_DIR: DATA_DIR,
+		KEEL_TOKEN: "",
 	},
 	stdio: "ignore",
 });

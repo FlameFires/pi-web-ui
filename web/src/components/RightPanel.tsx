@@ -407,6 +407,11 @@ export const RightPanel = memo(function RightPanel({
 	}, [files, currentPath]);
 
 	useEffect(() => {
+		if (!cwd) {
+			lastCwd.current = cwd;
+			setLoading(false);
+			return;
+		}
 		if (cwd !== lastCwd.current) {
 			const isInitialMount = lastCwd.current === undefined;
 			lastCwd.current = cwd;

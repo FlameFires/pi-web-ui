@@ -5,7 +5,6 @@ import { join } from "node:path";
 import express from "express";
 import type { Server } from "node:http";
 import { ClientStateStore } from "../../server/client-state.js";
-import { DshAgentService } from "../../server/dsh/dsh-agent-service.js";
 import { UniversalSessionStore, UniversalSession, BaseAgentDriver } from "../../server/universal/index.js";
 import type { AgentCapabilities, AgentEventSink, InternalMcpEndpoint } from "../../server/universal/driver-base.js";
 import { internalMcpRegistry } from "../../server/universal/internal-mcp.js";
@@ -72,7 +71,7 @@ class HttpMcpProbeDriver extends BaseAgentDriver {
 	dispose(): void {}
 }
 
-describe("多引擎设置工具可见性端到端测试 (pi / dsh / claude / codex / durable)", () => {
+describe("多引擎设置工具可见性端到端测试 (pi / claude / codex / durable)", () => {
 	let dir: string;
 	let httpServer: Server | null = null;
 	let mcpUrl = "";
@@ -201,75 +200,6 @@ describe("多引擎设置工具可见性端到端测试 (pi / dsh / claude / cod
 		expect(activeSet.has("patch")).toBe(false);
 
 		await engine.disposeAll();
-	});
-
-	it("2. DSH 引擎：按设置过滤并实时同步内置桥接工具与插件工具，pushSettings 回传真实状态", async () => {
-		const stateStore = new ClientStateStore(join(dir, "client-state.json"));
-		stateStore.saveSettings("c-dsh", {
-			disabledAgentTools: ["patch"],
-			disabledPluginTools: ["demo_plugin_tool"],
-		});
-
-		const pluginCalls: Array<{ args: Record<string, unknown> }> = [];
-		const syncTools = vi.fn().mockResolvedValue({ registered: [], count: 0 });
-		const toolsCallResult = vi.fn().mockResolvedValue({ ok: true });
-		const fakeRuntime = {
-			alive: true,
-			cwd: dir,
-			setWorkingDirectory: vi.fn(async (_sid: string, path: string) => path),
-			syncTools,
-			toolsCallResult,
-			listTools: vi.fn(async () => ({ tools: [] })),
-			listSkills: vi.fn(async () => ({ skills: [] })),
-			setDisabledSkills: vi.fn(async () => ({ ok: true })),
-			close: vi.fn(async () => {}),
-			kill: vi.fn(async () => {}),
-		};
-
-		const service = new DshAgentService(dir, stateStore, dir, dir);
-		service.pluginToolsProvider = () => [makePluginTool("demo_plugin_tool", pluginCalls)];
-		const sent: ServerMessage[] = [];
-		const cs = (await service.attach("c-dsh", (m) => sent.push(m))) as any;
-
-		// pushSettings 应回传真实的 disabledAgentTools / disabledPluginTools
-		cs.pushSettings();
-		const settingsMsg = [...sent].reverse().find((m) => m.type === "settings_state") as any;
-		expect(settingsMsg?.settings?.disabledAgentTools).toContain("patch");
-		expect(settingsMsg?.settings?.disabledPluginTools).toContain("demo_plugin_tool");
-
-		// 初始同步不应包含被禁用的 patch 和 demo_plugin_tool，但应包含启用的 browser_page / present_files / bg_task
-		await cs.syncPluginTools(fakeRuntime);
-		const firstSynced = (syncTools.mock.calls[0]?.[0] as Array<{ name: string }>).map((t) => t.name);
-		expect(firstSynced).toContain("browser_page");
-		expect(firstSynced).toContain("present_files");
-		expect(firstSynced).toContain("bg_task");
-		expect(firstSynced).not.toContain("patch");
-		expect(firstSynced).not.toContain("demo_plugin_tool");
-
-		// 被禁用的工具调用应被拒绝
-		await cs.handleToolCallRequest(
-			{ id: "c1", name: "demo_plugin_tool", args: { msg: "x" } },
-			{ runtime: fakeRuntime },
-		);
-		expect(toolsCallResult).toHaveBeenCalledWith("c1", expect.stringContaining("demo_plugin_tool"), true);
-
-		// 在设置中开启 patch 和 demo_plugin_tool，应自动重新同步并可执行
-		syncTools.mockClear();
-		toolsCallResult.mockClear();
-		cs.runtime = fakeRuntime;
-		await cs.setSettings({ disabledAgentTools: [], disabledPluginTools: [] });
-		const secondSynced = (syncTools.mock.calls[0]?.[0] as Array<{ name: string }>).map((t) => t.name);
-		expect(secondSynced).toContain("patch");
-		expect(secondSynced).toContain("demo_plugin_tool");
-
-		await cs.handleToolCallRequest(
-			{ id: "c2", name: "demo_plugin_tool", args: { msg: "hi" } },
-			{ runtime: fakeRuntime },
-		);
-		expect(toolsCallResult).toHaveBeenCalledWith("c2", "ok:demo_plugin_tool:hi", false);
-		expect(pluginCalls).toHaveLength(1);
-
-		await service.disposeAll();
 	});
 
 	it.each(["claude", "codex", "durable"] as const)(

@@ -38,6 +38,14 @@ export class AgyAcpDriver extends AcpAgentDriver {
 		return "Agy ACP";
 	}
 
+	/**
+	 * agy（Gemini）的 `usage.inputTokens` 已含缓存（`promptTokenCount` 含 cached），
+	 * 所以这里明确保留基类默认：`parseAcpUsage` 要减一次才是不含缓存的净输入。
+	 */
+	protected override get acpUsageInputIncludesCache(): boolean {
+		return true;
+	}
+
 	protected override getCurrentModel(): string {
 		return this.model;
 	}

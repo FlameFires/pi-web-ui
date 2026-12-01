@@ -49,10 +49,10 @@ try {
 	server = spawn("node", ["dist/server/index.js"], {
 		env: {
 			...process.env,
-			PI_WEB_PORT: String(PORT),
-			PI_WEB_DATA_DIR: dataDir,
+			KEEL_PORT: String(PORT),
+			KEEL_DATA_DIR: dataDir,
 			PI_CODING_AGENT_DIR: fakeAgentDir,
-			PI_WEB_CWD: process.cwd(),
+			KEEL_CWD: process.cwd(),
 		},
 		stdio: ["ignore", "pipe", "pipe"],
 	});

@@ -1,7 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { VERSION } from "@earendil-works/pi-coding-agent";
-import { runtimeBaseCandidates } from "./dsh/preset-clones.js";
 import { runProcess } from "./run-process.js";
 import type { EngineStatus } from "./protocol.js";
 import { probeClaudeCode } from "./universal/drivers/claude-code.js";
@@ -112,66 +111,6 @@ export function probePi(): EngineStatus {
 	};
 }
 
-export async function probeDsh(force = false): Promise<EngineStatus> {
-	const pkgName = ENGINE_PACKAGES.dsh.packageName;
-
-	try {
-		const globalProbe = probeGlobalPackage(pkgName, { refresh: force });
-		if (globalProbe.installed) {
-			return { id: "dsh", installed: true, packageName: pkgName, version: globalProbe.version };
-		}
-	} catch {}
-
-	try {
-		for (const root of runtimeBaseCandidates()) {
-			if (!root) continue;
-			const dshPkgJson = join(root, "@deepseek-ai", "dsh", "package.json");
-			if (existsSync(dshPkgJson)) {
-				try {
-					const pkg = JSON.parse(readFileSync(dshPkgJson, "utf8")) as { version?: string };
-					return { id: "dsh", installed: true, packageName: pkgName, version: pkg.version };
-				} catch {
-					return { id: "dsh", installed: true, packageName: pkgName };
-				}
-			}
-
-			const flatBase = join(root, "@deepseek-ai", "dsh-base", "cordis.patch.yml");
-			const flatBoot = join(root, "@deepseek-ai", "dsh-app-boot", "lib", "index.js");
-			if (existsSync(flatBase) && existsSync(flatBoot)) {
-				return { id: "dsh", installed: true, packageName: pkgName };
-			}
-
-			const nestedBase = join(
-				root,
-				"@deepseek-ai",
-				"dsh",
-				"node_modules",
-				"@deepseek-ai",
-				"dsh-base",
-				"cordis.patch.yml",
-			);
-			const nestedBoot = join(
-				root,
-				"@deepseek-ai",
-				"dsh",
-				"node_modules",
-				"@deepseek-ai",
-				"dsh-app-boot",
-				"lib",
-				"index.js",
-			);
-			if (existsSync(nestedBase) && existsSync(nestedBoot)) {
-				return { id: "dsh", installed: true, packageName: pkgName };
-			}
-		}
-	} catch {}
-
-	const cliProbe = await probeEngineCliVersion("dsh");
-	if (cliProbe.available) return { id: "dsh", installed: true, packageName: pkgName, version: cliProbe.version };
-
-	return { id: "dsh", installed: false, packageName: pkgName };
-}
-
 export async function probeClaude(force = false): Promise<EngineStatus> {
 	const pkgName = ENGINE_PACKAGES.claude.packageName;
 	try {
@@ -237,8 +176,6 @@ export async function probeEngine(
 	let result: EngineStatus;
 	if (id === "pi") {
 		result = probePi();
-	} else if (id === "dsh") {
-		result = await probeDsh(force);
 	} else if (id === "claude") {
 		result = await probeClaude(force);
 	} else if (id === "codex") {

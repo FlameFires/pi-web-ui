@@ -35,7 +35,7 @@ import { RightPanel } from "../components/RightPanel";
 import { SideDock } from "../components/SideDock";
 import { ToolApprovalDialog } from "../components/ToolApprovalDialog";
 import { TopBar } from "../components/TopBar";
-import { WorktreeView } from "../components/WorktreeBanner";
+import { WorktreeModal } from "../components/WorktreeBanner";
 import { useT } from "../i18n";
 import { isRasterImage } from "../image-paste";
 import { recordModelUsage } from "../model-usage";
@@ -73,6 +73,9 @@ export interface WorkspaceShellProps {
 	locale: string;
 	view: ViewName;
 	setView: Dispatch<SetStateAction<ViewName>>;
+	/** 工作树浮层开关（入口不再把聊天区换成 `worktrees` 页）。 */
+	worktreeOpen: boolean;
+	setWorktreeOpen: Dispatch<SetStateAction<boolean>>;
 	handleViewChange: (v: ViewName) => void;
 	zenMode: boolean;
 	toggleZenMode: () => void;
@@ -197,7 +200,6 @@ export interface WorkspaceShellProps {
 	setRightTab: Dispatch<SetStateAction<string>>;
 	refreshWorktrees: () => void;
 	pendingWorktreeSwitch: MutableRefObject<{ source: string; target: string } | null>;
-	focusComposer: () => void;
 	pluginViews: LoadedPluginView[];
 	failedPluginViews: string[];
 	bottomDockTabs: BottomDockTab[];
@@ -217,6 +219,8 @@ export function WorkspaceShell({
 	locale,
 	view,
 	setView,
+	worktreeOpen,
+	setWorktreeOpen,
 	handleViewChange,
 	zenMode,
 	toggleZenMode,
@@ -338,7 +342,6 @@ export function WorkspaceShell({
 	setRightTab,
 	refreshWorktrees,
 	pendingWorktreeSwitch,
-	focusComposer,
 	pluginViews,
 	failedPluginViews,
 	bottomDockTabs,
@@ -405,6 +408,7 @@ export function WorkspaceShell({
 				view={view}
 				termOpen={termDrawerOpen && !sharedReadOnly}
 				gitOpen={gitDrawerOpen}
+				worktreesOpen={worktreeOpen}
 				plugins={enabledPlugins}
 				uiPrimary={uiPrimary}
 				uiOverflow={uiOverflow}
@@ -1072,6 +1076,33 @@ export function WorkspaceShell({
 													<div className="sound-hint" role="status">
 														Read-only conversation. Questions and approvals remain available above.
 													</div>
+												) : chat.state && !chat.state.cwd ? (
+													<div className="inputbar" style={{ flexShrink: 0 }} role="status">
+														<div
+															style={{
+																display: "flex",
+																alignItems: "center",
+																justifyContent: "space-between",
+																gap: "12px",
+																padding: "12px 16px",
+																borderRadius: "16px",
+																border: "1px solid var(--border)",
+																background: "var(--bg-elevated, var(--panel))",
+																color: "var(--text-muted)",
+																fontSize: "13px",
+															}}
+														>
+															<span>请先打开一个项目再开始对话</span>
+															<button
+																type="button"
+																className="btn primary"
+																style={{ whiteSpace: "nowrap", flexShrink: 0 }}
+																onClick={openProjectPicker}
+															>
+																{t("openProject")}
+															</button>
+														</div>
+													</div>
 												) : (
 													<ChatInput
 														composerLeading={uiSlots["composer.leading"]}
@@ -1203,23 +1234,17 @@ export function WorkspaceShell({
 								/>
 							</DeferredMount>
 						</div>
-						{view === "worktrees" && (
-							<div className="view-pane">
-								<WorktreeView
-									worktree={chat.state?.worktree}
-									onRefresh={refreshWorktrees}
-									onSwitch={(path) => {
-										pendingWorktreeSwitch.current = { source: chat.state?.cwd ?? "", target: path };
-										send({ type: "switch_worktree", path });
-									}}
-									onRemove={(path) => send({ type: "remove_worktree", path })}
-									onBack={() => {
-										setView("chat");
-										focusComposer();
-									}}
-								/>
-							</div>
-						)}
+						<WorktreeModal
+							open={worktreeOpen}
+							worktree={chat.state?.worktree}
+							onRefresh={refreshWorktrees}
+							onSwitch={(path) => {
+								pendingWorktreeSwitch.current = { source: chat.state?.cwd ?? "", target: path };
+								send({ type: "switch_worktree", path });
+							}}
+							onRemove={(path) => send({ type: "remove_worktree", path })}
+							onClose={() => setWorktreeOpen(false)}
+						/>
 						<div className={`view-pane ${view === "devices" ? "" : "hidden"}`}>
 							<DeferredMount active={view === "devices"}>
 								<DeviceCenter
@@ -1272,6 +1297,7 @@ export function WorkspaceShell({
 					setSettingsOpen(true);
 				}}
 				onViewChange={handleViewChange}
+				worktreesOpen={worktreeOpen}
 				onOpenGlobalSearch={() => setGlobalSearchOpen(true)}
 				onOpenBgTasks={() => setBgTasksOpen(true)}
 			/>

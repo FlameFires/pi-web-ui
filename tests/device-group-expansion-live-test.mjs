@@ -12,7 +12,7 @@ import { CHROME_PATH } from "./lib/chrome.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 await access(join(root, "dist/server/index.js"));
-assert.ok(CHROME_PATH, "Real Chrome required; set PI_WEB_CHROME");
+assert.ok(CHROME_PATH, "Real Chrome required; set KEEL_CHROME");
 const { startDeviceHub } = await import("../dist/server/device-center/main.js");
 const artifacts = join(root, "artifacts/group-expansion", new Date().toISOString().replace(/[:.]/g, "-"));
 await mkdir(artifacts, { recursive: true });
@@ -401,17 +401,17 @@ try {
 			cwd: root,
 			env: {
 				...process.env,
-				PI_WEB_PORT: String(servicePort),
-				PI_WEB_HOST: "127.0.0.1",
-				PI_WEB_CWD: workspace,
-				PI_WEB_DATA_DIR: data,
+				KEEL_PORT: String(servicePort),
+				KEEL_HOST: "127.0.0.1",
+				KEEL_CWD: workspace,
+				KEEL_DATA_DIR: data,
 				PI_CODING_AGENT_DIR: agent,
-				PI_WEB_SDK: "bundled",
-				PI_WEB_PLUGIN_CATALOG_URL: "off",
-				PI_WEB_PLUGIN_CATALOG_INSTALL: "0",
-				PI_WEB_TOKEN: "",
-				PI_WEB_HUB_ADMIN_TOKEN: "expansion-admin",
-				PI_WEB_TOOL_LAZY_LOADING: "0",
+				KEEL_SDK: "bundled",
+				KEEL_PLUGIN_CATALOG_URL: "off",
+				KEEL_PLUGIN_CATALOG_INSTALL: "0",
+				KEEL_TOKEN: "",
+				KEEL_HUB_ADMIN_TOKEN: "expansion-admin",
+				KEEL_TOOL_LAZY_LOADING: "0",
 			},
 			stdio: ["ignore", "pipe", "pipe"],
 		},

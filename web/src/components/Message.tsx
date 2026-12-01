@@ -4,6 +4,8 @@ import type { PromptAttachment, TextQuote, ToolStatus, UiMessage } from "../type
 import { readTextQuote } from "../../../server/text-quote.js";
 import { TextQuoteCard } from "./TextQuoteCard";
 import { Markdown, PluginWidgetBlock } from "./Markdown";
+import { BgTaskNotificationCard } from "./BgTaskNotificationCard";
+import { BG_TASK_NOTIFICATION_TYPE, bgTaskFromMessage } from "../bg-task-notification";
 import { appResourceCrossOrigin, appResourceUrl } from "../base-url";
 import type { EditPromptAttachment } from "../question-attachments";
 import { useI18n, useT } from "../i18n";
@@ -264,6 +266,14 @@ export const Message = memo(function Message({
 		return -1;
 	}, [message.role, message.content]);
 
+	const bgTaskNotification = useMemo(
+		() =>
+			message.role === "custom" && message.customType === BG_TASK_NOTIFICATION_TYPE
+				? bgTaskFromMessage(userText, message.details)
+				: null,
+		[message.role, message.customType, message.details, userText],
+	);
+
 	const collabMeta = useMemo(() => {
 		if (message.role !== "user") return null;
 		for (const b of message.content) {
@@ -318,7 +328,9 @@ export const Message = memo(function Message({
 									? t("attachment")
 									: message.customType === "background-job-done"
 										? t("bgTaskJobKind")
-										: `${t("plugin")} · ${message.customType ?? t("unknown")}`
+										: message.customType === BG_TASK_NOTIFICATION_TYPE
+											? t("bgTaskNotificationLabel")
+											: `${t("plugin")} · ${message.customType ?? t("unknown")}`
 						: collabMeta
 							? collabMeta.isNotice
 								? `${t("subagentBadge")} · ${t("subagentCompletionNotice")}`
@@ -629,6 +641,8 @@ export const Message = memo(function Message({
 							<TextQuoteCard quote={fileQuote} forceOpen={searchActive} />
 						) : isBgJobDone && bgJobDetails?.jobId ? (
 							<BackgroundJobCard details={bgJobDetails} />
+						) : bgTaskNotification ? (
+							<BgTaskNotificationCard task={bgTaskNotification} />
 						) : isFileAttachment ? (
 							<AttachmentCard message={message} forceOpen={searchActive} />
 						) : skillBlock ? (

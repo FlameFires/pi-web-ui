@@ -444,14 +444,26 @@ describe("ACP protocol helpers", () => {
 			}),
 		).toEqual({ output: "[diff a.ts]\n+line" });
 		expect(
-			parseAcpUsage({ inputTokens: 100, cachedReadTokens: 30, outputTokens: 25, totalTokens: 125 }, 64_000),
+			parseAcpUsage(
+				{ inputTokens: 100, cachedReadTokens: 30, outputTokens: 25, totalTokens: 125 },
+				{ contextWindow: 64_000, contextUsed: 4_200 },
+			),
 		).toEqual({
 			inputTokens: 70,
 			cacheReadTokens: 30,
 			outputTokens: 25,
-			contextTokens: 125,
+			contextTokens: 4_200,
 			contextWindow: 64_000,
 		});
+		// 适配器已自己扣过缓存的（claude / codex）不再重复减
+		expect(
+			parseAcpUsage({ inputTokens: 100, cachedReadTokens: 30, outputTokens: 25 }, { inputIncludesCache: false })
+				?.inputTokens,
+		).toBe(100);
+		// 没有 usage_update.used 时退回回合累加值（旧行为，保底不丢数）
+		expect(
+			parseAcpUsage({ inputTokens: 100, cachedReadTokens: 30, outputTokens: 25, totalTokens: 125 })?.contextTokens,
+		).toBe(125);
 		const params = {
 			options: [
 				{ optionId: "allow-1", kind: "allow_once" },
@@ -587,6 +599,37 @@ describe("AcpAgentDriver", () => {
 		expect(child.messages.find((m) => m.id === "custom-1")?.result).toEqual({ content: "hello" });
 		expect(child.messages.find((m) => m.id === "unknown-1")?.error).toMatchObject({ code: -32601 });
 		expect(driver.getActiveSessionId()).toBe("fresh-1");
+	});
+
+	it("把 usage_update 的 used/size 当成上下文占用与窗口回给底座", async () => {
+		let pendingPromptId: number | undefined;
+		const child = makeFakeChild((msg) => {
+			if (msg.method === "initialize") return { protocolVersion: 1, agentCapabilities: { loadSession: true } };
+			if (msg.method === "session/new") return { sessionId: "acp-ctx" };
+			if (msg.method === "session/prompt") {
+				pendingPromptId = msg.id;
+				child.emitUpdate({ sessionUpdate: "usage_update", used: 41_000, size: 200_000 });
+				child.emitUpdate({ sessionUpdate: "usage_update", used: 52_500, size: 200_000 });
+				return undefined;
+			}
+			return undefined;
+		});
+		spawnMock.mockReturnValueOnce(child);
+
+		const sink = makeSink();
+		const driver = new TestAcpDriver(process.cwd());
+		const done = driver.sendPrompt("run", undefined, sink as unknown as AgentEventSink);
+		await vi.waitFor(() => expect(pendingPromptId).toBeDefined());
+		// 回合累加值是各轮之和（1000+200），不能当占用：占用只能是最后一条 usage_update.used。
+		child.emitJson({
+			id: pendingPromptId,
+			result: { stopReason: "end_turn", usage: { inputTokens: 1000, outputTokens: 200, totalTokens: 1200 } },
+		});
+		await done;
+
+		const meta = (sink.onTurnComplete as ReturnType<typeof vi.fn>).mock.calls[0][0];
+		expect(meta.usage.contextTokens).toBe(52_500);
+		expect(meta.usage.contextWindow).toBe(200_000);
 	});
 
 	it("forks natively when sessionCapabilities.fork is advertised and returns empty string otherwise", async () => {

@@ -52,12 +52,11 @@ import {
 import { PRESENT_FILES_TOOL_NAME } from "../../../server/tool-manager.js";
 import { useCopyFeedback } from "../use-copy-feedback";
 import { parseFileMutationArgs } from "../file-diff";
-import { parseBgTaskSnapshot } from "../bg-task-list";
+import { bgTaskEntriesFromToolResult } from "../bg-task-registry";
 import { ToolCallBody } from "../features/toolcall/ToolCallBody";
 import { ToolCallCapsule } from "../features/toolcall/ToolCallCapsule";
 import { ToolCallImages } from "../features/toolcall/ToolCallImages";
 import {
-	BG_TOOL_NAMES,
 	extractToolResultText,
 	filterValidImageBlocks,
 	hasToolResultMarkdown,
@@ -76,6 +75,7 @@ export type { ToolCallBlockProps, ToolView } from "../features/toolcall/toolcall
 
 const TOOL_ICONS: Record<string, ReactNode> = {
 	bash: <FiTerminal />,
+	bg_task: <FiLayers />,
 	delegate_task: <FiLayers />,
 	conversation: <FiUsers />,
 	read: <FiFileText />,
@@ -112,6 +112,7 @@ const DEFAULT_TOOL_ICON: ReactNode = <FiTool />;
 
 const TOOL_ICON_CLASSES: Record<string, string> = {
 	bash: "toolcall-icon tc-tone-exec",
+	bg_task: "toolcall-icon tc-tone-exec",
 	sftp: "toolcall-icon tc-tone-exec",
 	read: "toolcall-icon tc-tone-read",
 	ls: "toolcall-icon tc-tone-read",
@@ -200,11 +201,11 @@ const ToolCallCard = memo(function ToolCallCard({
 		return extractToolResultText(view, t).output;
 	}, [shown, view, t]);
 
-	const bgTaskSnapshot = useMemo(
-		() => (BG_TOOL_NAMES.has(block.name) && output.length > 0 ? parseBgTaskSnapshot(output) : null),
-		[block.name, output],
+	const bgTaskEntries = useMemo(
+		() => bgTaskEntriesFromToolResult({ toolName: block.name, details: view.result?.details, text: output }),
+		[block.name, view.result?.details, output],
 	);
-	const hasBgCluster = Boolean(bgTaskSnapshot && bgTaskSnapshot.items.length > 0);
+	const hasBgCluster = bgTaskEntries.length > 0;
 
 	const resultImages = useMemo(() => {
 		if (!showImages) return [];
@@ -475,7 +476,7 @@ const ToolCallCard = memo(function ToolCallCard({
 					isFileChange={isFileChange}
 					bashCommand={bashCommand}
 					hasBgCluster={hasBgCluster}
-					bgTaskSnapshot={bgTaskSnapshot}
+					bgTaskEntries={bgTaskEntries}
 					hasBotDraftDetail={Boolean(botDraftDetail)}
 					uiToolCardFooter={uiToolCardFooter}
 					onUiAction={onUiAction}

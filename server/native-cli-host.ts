@@ -63,7 +63,7 @@ export interface NativeCliHostTerminals extends NativeCliTerminalsHandle {
 }
 
 export interface NativeCliHostOptions {
-	/** CLI 转录与 hook 暂存目录的根（宿主 `PI_WEB_DATA_DIR`）。 */
+	/** CLI 转录与 hook 暂存目录的根（宿主 `KEEL_DATA_DIR`）。 */
 	dataDir: string;
 	/** 该对话的 PTY 管理器（内核按对话递出来的那一支；`cwd` 只用于懒建时定根）。 */
 	terminalsOf(conversationId: string, cwd?: string): NativeCliHostTerminals | undefined;

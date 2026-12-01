@@ -85,6 +85,12 @@ function mergeAcpUsage(prev: AgentTurnUsage | undefined, next: AgentTurnUsage | 
 			: prev.contextWindow !== undefined
 				? { contextWindow: prev.contextWindow }
 				: {}),
+		// 成本读数是会话累计值（不是每轮增量）：取最后一条，不能相加。
+		...(next.costUSD !== undefined
+			? { costUSD: next.costUSD, ...(next.costBasis ? { costBasis: next.costBasis } : {}) }
+			: prev.costUSD !== undefined
+				? { costUSD: prev.costUSD, ...(prev.costBasis ? { costBasis: prev.costBasis } : {}) }
+				: {}),
 	};
 }
 
@@ -125,6 +131,24 @@ export abstract class AcpAgentDriver extends BaseAgentDriver {
 	/** How `session/cancel` is sent on abort. Defaults to `"request"` for broad compatibility. */
 	protected get cancelMode(): AcpCancelMode {
 		return "request";
+	}
+
+	/**
+	 * `usage_update.size` 对当前模型是否可信。
+	 *
+	 * 适配器认识这个模型时 `size` 是真值；不认识时只能报兜底猜测值（claude 适配器对未知 id
+	 * 一律报 1M）。不可信时不把 `size` 当窗口：底栏宁可显示「未知」，也不要一个假的分母。
+	 */
+	protected get contextWindowTrusted(): boolean {
+		return true;
+	}
+
+	/**
+	 * 适配器报的 `inputTokens` 是否已包含缓存计数（默认 true，见 `parseAcpUsage`）。
+	 * 已包含的需要减一次才是不含缓存的净输入；已减过的再减就会少算。
+	 */
+	protected get acpUsageInputIncludesCache(): boolean {
+		return true;
 	}
 
 	/** Override to customize ACP `initialize` capabilities or client info. */
@@ -361,6 +385,10 @@ export abstract class AcpAgentDriver extends BaseAgentDriver {
 		let promptInFlight = false;
 		let usage: AgentTurnUsage | undefined;
 		let contextWindow: number | undefined;
+		/** `usage_update.used`: 最近一次 API 调用的 prompt+output，即真实上下文占用。 */
+		let contextUsed: number | undefined;
+		/** `usage_update.cost`: 引擎的会话累计成本读数（宿主取差分）。 */
+		let cost: { amount?: number; currency?: string } | undefined;
 		const startedTools = new Set<string>();
 		const endedTools = new Set<string>();
 		const pendingAsyncElicitations = new Set<Promise<{ replyText: string | null }>>();
@@ -497,8 +525,21 @@ export abstract class AcpAgentDriver extends BaseAgentDriver {
 						const partial = extractAcpToolOutput(update, this.name);
 						if (partial.output) sink.onToolUpdate(id, partial.output);
 					}
-				} else if (kind === "usage_update" && typeof update.size === "number") {
-					contextWindow = update.size;
+				} else if (kind === "usage_update") {
+					// ACP `UsageUpdate` = { used, size, cost? }：size 是模型的上下文窗口，
+					// used 是当前占用。窗口给底栏的分母，占用给分子（两者都只有引擎知道）。
+					if (
+						this.contextWindowTrusted &&
+						typeof update.size === "number" &&
+						Number.isFinite(update.size) &&
+						update.size > 0
+					) {
+						contextWindow = update.size;
+					}
+					if (typeof update.used === "number" && Number.isFinite(update.used) && update.used >= 0) {
+						contextUsed = update.used;
+					}
+					if (update.cost && typeof update.cost === "object") cost = update.cost as typeof cost;
 				} else if (kind === "available_commands_update" && Array.isArray(update.availableCommands)) {
 					this.nativeSlashCommands = update.availableCommands
 						.filter((command: any) => typeof command?.name === "string" && command.name.trim())
@@ -557,7 +598,15 @@ export abstract class AcpAgentDriver extends BaseAgentDriver {
 					promptInFlight = false;
 				}
 				lastStopReason = promptResult.stopReason;
-				usage = mergeAcpUsage(usage, parseAcpUsage(promptResult.usage, contextWindow));
+				usage = mergeAcpUsage(
+					usage,
+					parseAcpUsage(promptResult.usage, {
+						contextWindow,
+						contextUsed,
+						cost,
+						inputIncludesCache: this.acpUsageInputIncludesCache,
+					}),
+				);
 				nextPromptContent = null;
 				if (run.cancelled || promptResult.stopReason === "cancelled") break;
 				if (pendingAsyncElicitations.size > 0) {

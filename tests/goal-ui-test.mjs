@@ -29,9 +29,9 @@ async function startServer() {
 		cwd: PROJ,
 		env: {
 			...process.env,
-			PI_WEB_PORT: String(PORT),
-			PI_WEB_DATA_DIR: dataDir,
-			PI_WEB_CWD: PROJ,
+			KEEL_PORT: String(PORT),
+			KEEL_DATA_DIR: dataDir,
+			KEEL_CWD: PROJ,
 		},
 		stdio: "ignore",
 	});

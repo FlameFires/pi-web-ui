@@ -43,7 +43,7 @@ import { createQuickAskHandlersFor } from "./quick-ask-handlers.js";
 import { createEngineExtrasHandlersFor } from "./engine-extras-handlers.js";
 import { createUiBridgeHandlersFor } from "./ui-bridge-handlers.js";
 import type { SessionSurface } from "./session-surface.js";
-import type { ClientFrames, ClientRuntimeOptions } from "./client-runtime.js";
+import type { ClientFrames, ClientRuntimeOptions, NoteStructured } from "./client-runtime.js";
 import { createPromptEntry } from "./prompt-entry.js";
 import { dispatchToDelegate } from "./delegate-dispatch.js";
 
@@ -92,8 +92,8 @@ export interface DispatchRuntime {
 	setWorktreeInfo(info: WorktreeInfo | null): void;
 	/** 唯一喂轮出口（目标运行交接与 `prompt` handler 共用）。 */
 	feedTurn(text: string, queue?: boolean): Promise<void>;
-	/** 把一句系统说明投回指定对话（只有 `abortBash` 用）：仍走 `TurnRunner` 那一出口。 */
-	noteConversation(conversationId: string, text: string): Promise<void>;
+	/** 把一句系统说明投回指定对话（`abortBash` / 后台任务通知）：带 `structured` 时落一条 custom 消息。 */
+	noteConversation(conversationId: string, text: string, structured?: NoteStructured): Promise<void>;
 	/** 推一帧 `conversations`（固化对话后由新转录重算这一帧）。 */
 	pushConversations(): void;
 	/** 分发表：私聊入口调用时才取（装配期取会与 `handlers()` 成环）。 */
@@ -165,7 +165,7 @@ export function createDispatchHandlers(runtime: DispatchRuntime): DispatchAssemb
 		flushSnapshot: () => {
 			if (!runtime.isDisposed()) runtime.publisher.request();
 		},
-		deliverNote: (conversationId, text) => runtime.noteConversation(conversationId, text),
+		deliverNote: (conversationId, text, structured) => runtime.noteConversation(conversationId, text, structured),
 		activeConversationId: () => runtime.activeConversationId(),
 	});
 
@@ -346,6 +346,7 @@ export function createDispatchHandlers(runtime: DispatchRuntime): DispatchAssemb
 	 */
 	const promptEntry = createPromptEntry({
 		clientId: runtime.options.clientId,
+		currentCwd: () => runtime.cwd,
 		registry: runtime.registry,
 		isDisposed: () => runtime.isDisposed(),
 		...(runtime.options.sessions ? { sessions: runtime.options.sessions } : {}),
@@ -483,6 +484,15 @@ export function createDispatchHandlers(runtime: DispatchRuntime): DispatchAssemb
 		},
 		newChat: async (...args: Parameters<DispatchSession["newChat"]>) => {
 			if (runtime.isDisposed()) return false;
+			if (!runtime.cwd) {
+				runtime.options.transport.send({
+					type: "notice",
+					level: "error",
+					text: "请先打开一个项目再新建对话。",
+					textEn: "Please open a project before starting a new conversation.",
+				});
+				return false;
+			}
 			const [, ephemeral, onReady, , botId] = args; // `botId` → `kind: "bot"`：私聊 = 普通对话 + 一个会话级 Bot 身份。
 			let botName: string | undefined;
 			if (botId) {

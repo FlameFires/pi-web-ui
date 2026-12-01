@@ -31,7 +31,6 @@ export const TAB_GROUPS: Record<string, "core" | "tools" | "ui" | "advanced"> = 
 	"quick-ask": "core",
 	bots: "core",
 	presets: "core",
-	"dsh-presets": "core",
 	"subagent-templates": "core",
 
 	tools: "tools",
@@ -49,7 +48,6 @@ export const TAB_GROUPS: Record<string, "core" | "tools" | "ui" | "advanced"> = 
 	"prompt-history": "advanced",
 	scheduler: "advanced",
 	review: "advanced",
-	"dsh-extensions": "advanced",
 	"device-collab": "advanced",
 };
 
@@ -68,7 +66,6 @@ export interface SettingsTabDef {
 export function useSettingsNav({
 	engine,
 	isPi,
-	isDsh,
 	isClaude,
 	isCodex,
 	inDesktopShell,
@@ -82,7 +79,6 @@ export function useSettingsNav({
 }: {
 	engine: string;
 	isPi: boolean;
-	isDsh: boolean;
 	isClaude: boolean;
 	isCodex: boolean;
 	inDesktopShell: boolean;
@@ -106,7 +102,7 @@ export function useSettingsNav({
 					},
 				]
 			: []),
-		...(isPi || isDsh ? [{ id: "prompt" as const, icon: <FiFileText />, label: t("settingsSystemPrompt") }] : []),
+		...(isPi ? [{ id: "prompt" as const, icon: <FiFileText />, label: t("settingsSystemPrompt") }] : []),
 		{ id: "quick-ask" as const, icon: <FiMessageSquare />, label: t("quickAskSettingsTitle") },
 		...(isPi ? [{ id: "bots" as const, icon: <FiCpu />, label: t("settingsBotsTitle") }] : []),
 		{
@@ -148,7 +144,7 @@ export function useSettingsNav({
 		...(isPi
 			? [{ id: "skills" as const, icon: <FiCpu />, label: t("settingsSkills"), count: settings.skills.length }]
 			: []),
-		...(isPi || isDsh
+		...(isPi
 			? [
 					{
 						id: "mcp" as const,
@@ -166,16 +162,6 @@ export function useSettingsNav({
 			count: chat.plugins.length + settings.extensions.length,
 			dot: hasPluginUpdate,
 		},
-		...(isDsh
-			? [
-					{
-						id: "dsh-extensions" as const,
-						icon: <FiPackage />,
-						label: t("dshPlugins"),
-						count: chat.dshPatches?.files.length,
-					},
-				]
-			: []),
 		{ id: "layout", icon: <FiSliders />, label: t("uiLayoutTitle") },
 		...(isClaude || isCodex
 			? []
@@ -188,16 +174,6 @@ export function useSettingsNav({
 						icon: <FiSliders />,
 						label: t("settingsPresets"),
 						count: settings.presets.filter((p) => p.scope !== "prompt").length || undefined,
-					},
-				]
-			: []),
-		...(isDsh
-			? [
-					{
-						id: "dsh-presets" as const,
-						icon: <FiSliders />,
-						label: `${t("dshPreset")} & ${t("dshPerm")}`,
-						hint: t("dshDefaultPresetDesc"),
 					},
 				]
 			: []),
@@ -252,14 +228,12 @@ export function useSettingsNav({
 			sound: split(t("settingsSearchKeywordsSound")),
 			quick: split(t("settingsSearchKeywordsQuick")),
 			skills: split(t("settingsSearchKeywordsSkills")),
-			"dsh-extensions": split(t("settingsSearchKeywordsExtensions")),
 			plugins: split(t("settingsSearchKeywordsPlugins")),
 			mcp: split(t("settingsSearchKeywordsMcp")),
 			layout: split(t("settingsSearchKeywordsLayout")),
 			review: split(t("settingsSearchKeywordsReview")),
 			vision: split(t("settingsSearchKeywordsVision")),
 			presets: split(t("settingsSearchKeywordsPresets")),
-			"dsh-presets": split(t("settingsSearchKeywordsDshPresets")),
 			"subagent-templates": split(t("settingsSearchKeywordsSubagentTemplates")),
 			"device-collab": split(t("settingsSearchKeywordsDeviceCollab")),
 		};

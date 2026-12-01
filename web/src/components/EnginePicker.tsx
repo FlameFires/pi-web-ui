@@ -40,14 +40,6 @@ const ENGINE_UI_META: Array<Omit<EngineMeta, "id" | "packageName" | "installComm
 		colorClass: "engine-pi",
 	},
 	{
-		id: "dsh",
-		titleKey: "settingsEngineDshTitle",
-		badge: "DSH",
-		tagKey: "engineTagFast",
-		descKey: "settingsEngineDshDesc",
-		colorClass: "engine-dsh",
-	},
-	{
 		id: "claude",
 		titleKey: "settingsEngineClaudeTitle",
 		badge: "CLAUDE",

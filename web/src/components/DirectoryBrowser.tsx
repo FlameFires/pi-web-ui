@@ -136,7 +136,7 @@ export function DirectoryBrowser({
 
 	useEffect(() => {
 		if (!isRemoteWorkspaceUri(currentCwd)) {
-			const norm = (currentCwd || "").replace(/\\/g, "/");
+			const norm = (currentCwd || "").replace(/\\/g, "/") || MACHINE_ROOT;
 			setBrowsePath(norm);
 			setDraft(norm);
 		}

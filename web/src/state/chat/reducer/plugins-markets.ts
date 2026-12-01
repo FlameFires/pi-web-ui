@@ -80,32 +80,10 @@ export function reducePluginsMarkets(state: ChatState, action: Action): ChatStat
 			return { ...state, presetShare: { ...action.result, receivedAt: Date.now() } };
 		case "plugin_install_inspect_result":
 			return { ...state, installInspect: action.result };
-		case "dsh_patches": {
-			const patches = { patchDir: action.patchDir, files: action.files };
-			return {
-				...state,
-				dsh: { ...(state.dsh ?? { patches: null, market: null, presets: null, permission: null }), patches },
-				dshPatches: patches,
-			};
-		}
-		case "dsh_market_data": {
-			const market = {
-				count: action.count,
-				updated: action.updated,
-				categories: action.categories,
-				plugins: action.plugins,
-			};
-			return {
-				...state,
-				dsh: { ...(state.dsh ?? { patches: null, market: null, presets: null, permission: null }), market },
-				dshMarket: market,
-			};
-		}
 		case "dsh_presets": {
 			const presets = { presets: action.presets, defaultPreset: action.defaultPreset };
 			return {
 				...state,
-				dsh: { ...(state.dsh ?? { patches: null, market: null, presets: null, permission: null }), presets },
 				dshPresets: presets,
 			};
 		}
@@ -115,7 +93,6 @@ export function reducePluginsMarkets(state: ChatState, action: Action): ChatStat
 			const permission = { options: action.options, defaultPreset: action.defaultPreset };
 			return {
 				...state,
-				dsh: { ...(state.dsh ?? { patches: null, market: null, presets: null, permission: null }), permission },
 				dshPermission: permission,
 			};
 		}

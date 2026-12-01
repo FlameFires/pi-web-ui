@@ -8,8 +8,8 @@ import { CHROME_PATH } from "./lib/chrome.mjs";
 
 const PORT = 30000 + Math.floor(Math.random() * 10000);
 const workdir = mkdtempSync(join(tmpdir(), "piweb-fup-"));
-process.env.PI_WEB_PORT = String(PORT);
-process.env.PI_WEB_CWD = workdir;
+process.env.KEEL_PORT = String(PORT);
+process.env.KEEL_CWD = workdir;
 
 const HERE = fileURLToPath(new URL("..", import.meta.url));
 const server = spawn(process.execPath, [join(HERE, "dist", "server", "index.js")], {

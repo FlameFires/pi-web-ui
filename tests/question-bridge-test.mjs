@@ -87,7 +87,7 @@ const mock = createServer(async (req, res) => {
 	const toolMsg = [...messages].reverse().find((m) => m.role === "tool");
 
 	if (toolMsg) {
-		if (process.env.PI_WEB_TEST_DEBUG) console.error("[mock] tool result:", JSON.stringify(toolMsg.content));
+		if (process.env.KEEL_TEST_DEBUG) console.error("[mock] tool result:", JSON.stringify(toolMsg.content));
 		sse(res, [
 			delta(payload.model, { content: `ANSWERED:${String(toolMsg.content ?? "")}` }),
 			delta(payload.model, {}, "stop"),
@@ -133,15 +133,15 @@ const server = spawn(process.execPath, ["dist/server/index.js"], {
 	cwd: repoRoot,
 	env: {
 		...process.env,
-		PI_WEB_PORT: String(PORT),
-		PI_WEB_SDK: "bundled",
-		PI_WEB_TOKEN: "",
-		PI_WEB_TOOL_LAZY_LOADING: "0",
-		PI_WEB_DATA_DIR: dataDir,
-		PI_WEB_CWD: projDir,
+		KEEL_PORT: String(PORT),
+		KEEL_SDK: "bundled",
+		KEEL_TOKEN: "",
+		KEEL_TOOL_LAZY_LOADING: "0",
+		KEEL_DATA_DIR: dataDir,
+		KEEL_CWD: projDir,
 		PI_CODING_AGENT_DIR: agentDir,
-		PI_WEB_TOOL_TIMEOUT_MS: String(TOOL_TIMEOUT_MS),
-		PI_WEB_STALL_NOTIFY_MS: String(STALL_NOTIFY_MS),
+		KEEL_TOOL_TIMEOUT_MS: String(TOOL_TIMEOUT_MS),
+		KEEL_STALL_NOTIFY_MS: String(STALL_NOTIFY_MS),
 	},
 	stdio: ["ignore", "ignore", "pipe"],
 });

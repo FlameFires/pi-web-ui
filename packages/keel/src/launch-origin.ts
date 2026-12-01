@@ -82,9 +82,9 @@ function detectWindows(input: LaunchOriginInput, env: NodeJS.ProcessEnv): Launch
 export function detectLaunchOrigin(input: LaunchOriginInput = {}): LaunchOrigin {
 	const env = input.env ?? process.env;
 	const platform = input.platform ?? process.platform;
-	const serviceName = env.PI_WEB_SERVICE_NAME?.trim() || undefined;
+	const serviceName = env.KEEL_SERVICE_NAME?.trim() || undefined;
 
-	if ((env.PI_WEB_LAUNCHED_BY ?? "").trim().toLowerCase() === "service") {
+	if ((env.KEEL_LAUNCHED_BY ?? "").trim().toLowerCase() === "service") {
 		return { supervisor: supervisorForPlatform(platform), name: serviceName ?? DEFAULT_SERVICE_NAME };
 	}
 

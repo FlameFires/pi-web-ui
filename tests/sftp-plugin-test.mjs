@@ -59,7 +59,7 @@ writeFileSync(join(workDir, "a.txt"), "hello ssh\n第二行\n", "utf8");
 writeFileSync(join(workDir, "src", "new.txt"), "brand new\n", "utf8");
 writeFileSync(join(workDir, "node_modules", "junk", "index.js"), "module.exports = 1;\n", "utf8");
 
-const MODE = process.env.PI_WEB_SDK === "bundled" ? "bundled" : "global";
+const MODE = process.env.KEEL_SDK === "bundled" ? "bundled" : "global";
 mkdirSync(plugDst, { recursive: true });
 cpSync(join(REPO, "plugins", PLUGIN_ID, "manifest.json"), join(plugDst, "manifest.json"));
 cpSync(join(REPO, "plugins", PLUGIN_ID, "index.mjs"), join(plugDst, "index.mjs"));
@@ -76,12 +76,12 @@ function spawnServer() {
 	const p = spawn(serverPath, [join(REPO, "dist", "server", "index.js")], {
 		env: {
 			...process.env,
-			PI_WEB_PORT: String(PORT),
-			PI_WEB_DATA_DIR: dataDir,
-			PI_WEB_CWD: workDir,
-			PI_WEB_SSH_KNOWN_HOSTS: join(dataDir, "known_hosts"),
-			PI_WEB_SDK: MODE,
-			PI_WEB_TEST_PASS: PASS,
+			KEEL_PORT: String(PORT),
+			KEEL_DATA_DIR: dataDir,
+			KEEL_CWD: workDir,
+			KEEL_SSH_KNOWN_HOSTS: join(dataDir, "known_hosts"),
+			KEEL_SDK: MODE,
+			KEEL_TEST_PASS: PASS,
 		},
 		stdio: ["ignore", "pipe", "pipe"],
 	});
@@ -335,9 +335,9 @@ try {
 		r = await api("/test", { method: "POST", body: { profile: "mock" } });
 		check(r.ok, "用 ${secret:} 引用仍能连上（加密存储 → 引用解析链路通）");
 
-		await api("/profile", { method: "POST", body: { name: "mock", patch: { password: "${env:PI_WEB_TEST_PASS}" } } });
+		await api("/profile", { method: "POST", body: { name: "mock", patch: { password: "${env:KEEL_TEST_PASS}" } } });
 		r = await api("/test", { method: "POST", body: { profile: "mock" } });
-		check(r.ok, "用 ${env:PI_WEB_TEST_PASS} 引用仍能连上");
+		check(r.ok, "用 ${env:KEEL_TEST_PASS} 引用仍能连上");
 
 		await api("/profile", { method: "POST", body: { name: "mock", patch: { password: "${secret:does-not-exist}" } } });
 		r = await api("/test", { method: "POST", body: { profile: "mock" } });

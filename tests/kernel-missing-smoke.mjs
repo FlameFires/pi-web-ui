@@ -87,8 +87,8 @@ async function main() {
 		const env = {
 			...process.env,
 			NPM_CONFIG_PREFIX: emptyPrefix,
-			PI_WEB_DATA_DIR: join(temporary, "data"),
-			PI_WEB_CWD: temporary,
+			KEEL_DATA_DIR: join(temporary, "data"),
+			KEEL_CWD: temporary,
 		};
 		// 非打包模式下 main.ts 会直接跑 dev 入口；给一个空运行时根目录，
 		// 让它走“打包态同一套”的权威链（dev 也能验“没有内核”这条路）。

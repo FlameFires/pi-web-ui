@@ -5,7 +5,7 @@ export const MIN_HEALTH_TIMEOUT_MS = 1_000;
 export const DEFAULT_DESKTOP_PORT = 8790;
 
 export function resolveHealthTimeoutMs(env: Record<string, string | undefined> = process.env): number {
-	const raw = env.PI_WEB_HEALTH_TIMEOUT_MS?.trim();
+	const raw = env.KEEL_HEALTH_TIMEOUT_MS?.trim();
 	if (!raw) return DEFAULT_HEALTH_TIMEOUT_MS;
 	const parsed = Number(raw);
 	if (!Number.isFinite(parsed) || parsed <= 0) return DEFAULT_HEALTH_TIMEOUT_MS;
@@ -13,7 +13,7 @@ export function resolveHealthTimeoutMs(env: Record<string, string | undefined> =
 }
 
 export function buildDesktopLoadUrl(baseUrl: string, env: Record<string, string | undefined> = process.env): string {
-	const token = env.PI_WEB_TOKEN?.trim();
+	const token = env.KEEL_TOKEN?.trim();
 	if (!token) return baseUrl;
 	try {
 		const u = new URL(baseUrl);

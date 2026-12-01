@@ -8,8 +8,6 @@ import type { DispatchSession } from "../../server/engine-service.js";
 import { isSessionMatchingProject } from "../../web/src/use-chat.js";
 import { ClientRuntime } from "../../packages/keel/src/app/client-runtime.js";
 import { createHostFaces } from "../../packages/keel/src/app/host-faces.js";
-import { DshClientSession } from "../../server/dsh/dsh-agent-service.js";
-import { projectKey } from "../../server/dsh/dsh-sessions.js";
 import { resolveWorkspaceSessionDir } from "../../packages/keel/src/remote-workspace.js";
 import { sessionDirOfBase } from "../../packages/keel/src/adapters/sdk/session-persist.js";
 
@@ -241,47 +239,6 @@ describe("list_sessions dispatch and matching", () => {
 			expect(frame?.sessions[0]?.cwd).toBe(otherCwd);
 		} finally {
 			rmSync(dataDir, { recursive: true, force: true });
-		}
-	});
-
-	it("DSH 引擎对非当前项目调用 pushSessionsForCwd 会扫描目标项目并回发 sessions 帧", async () => {
-		const sessionRoot = mkdtempSync(join(tmpdir(), "dsh-push-cwd-"));
-		const currentCwd = join(sessionRoot, "proj-a");
-		const otherCwd = join(sessionRoot, "proj-b");
-		mkdirSync(currentCwd, { recursive: true });
-		mkdirSync(otherCwd, { recursive: true });
-		const logFile = join(sessionRoot, projectKey(otherCwd), "dsh-s1", "session.jsonl");
-		mkdirSync(dirname(logFile), { recursive: true });
-		writeFileSync(
-			logFile,
-			`${JSON.stringify({ type: "session/init", data: { cwd: otherCwd, sessionId: "dsh-s1" } })}\n` +
-				`${JSON.stringify({ type: "user/message", data: { content: "hello dsh other" } })}\n`,
-			"utf8",
-		);
-
-		try {
-			const emitted: Array<Record<string, unknown>> = [];
-			const fake = {
-				cwd: currentCwd,
-				sessionRoot,
-				convs: new Map(),
-				stateStore: undefined,
-				getLang: () => "zh",
-				defaultTitle: () => "新对话",
-				emit: (msg: Record<string, unknown>) => emitted.push(msg),
-				resolveSessionDisplayName: DshClientSession.prototype.resolveSessionDisplayName,
-				pushSessions: (DshClientSession.prototype as unknown as { pushSessions(c?: string): Promise<void> })
-					.pushSessions,
-			};
-			await DshClientSession.prototype.pushSessionsForCwd.call(fake, otherCwd);
-
-			const frame = emitted.find((m) => m.type === "sessions" && m.cwd === otherCwd) as
-				{ type: "sessions"; cwd: string; sessions: Array<{ sessionId: string; cwd: string }> } | undefined;
-			expect(frame).toBeDefined();
-			expect(frame?.sessions.map((s) => s.sessionId)).toEqual(["dsh-s1"]);
-			expect(frame?.sessions[0]?.cwd).toBe(otherCwd);
-		} finally {
-			rmSync(sessionRoot, { recursive: true, force: true });
 		}
 	});
 });

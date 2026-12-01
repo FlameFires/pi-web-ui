@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouse
 import { createPortal } from "react-dom";
 import { FiChevronDown, FiChevronUp, FiCpu, FiSettings, FiUsers } from "react-icons/fi";
 import { useFloatingPanel } from "../use-floating-panel";
-import { appSend, useEngineCapabilities, useIsDsh } from "../app-globals";
+import { appSend, useEngineCapabilities } from "../app-globals";
 import { useT, type Translate } from "../i18n";
 import { DEVICE_GROUPS_CHANGED, deviceGroupRequest } from "./DeviceGroupSection";
 import { openBotChat, openBotManagement } from "../bot-chat";
@@ -85,7 +85,6 @@ export function AgentBotsSection({
 }) {
 	const t = useT();
 	const capabilities = useEngineCapabilities();
-	const isDsh = useIsDsh();
 	const [bots, setBots] = useState<BotRow[] | null>(null);
 	const [memoryBot, setMemoryBot] = useState<BotRow | null>(null);
 	const [historyBot, setHistoryBot] = useState<BotRow | null>(null);
@@ -259,7 +258,7 @@ export function AgentBotsSection({
 										role="menuitem"
 										onClick={() => {
 											setCreateMenuOpen(false);
-											const useEphemeral = capabilities.ephemeralChat !== false && !isDsh;
+											const useEphemeral = capabilities.ephemeralChat !== false;
 											appSend(useEphemeral ? { type: "new_chat", ephemeral: true } : { type: "new_chat" });
 											requestBotAiDraftMode();
 											focusComposer();

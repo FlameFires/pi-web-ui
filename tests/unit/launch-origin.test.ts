@@ -31,15 +31,15 @@ describe("detectLaunchOrigin", () => {
 		).toEqual({ supervisor: null });
 	});
 
-	it("PI_WEB_LAUNCHED_BY=service 优先，并按平台推导 supervisor", () => {
-		const env = { PI_WEB_LAUNCHED_BY: "service", PI_WEB_SERVICE_NAME: "work" };
+	it("KEEL_LAUNCHED_BY=service 优先，并按平台推导 supervisor", () => {
+		const env = { KEEL_LAUNCHED_BY: "service", KEEL_SERVICE_NAME: "work" };
 		expect(detectLaunchOrigin({ env, platform: "linux" })).toEqual({ supervisor: "systemd", name: "work" });
 		expect(detectLaunchOrigin({ env, platform: "darwin" })).toEqual({ supervisor: "launchd", name: "work" });
 		expect(detectLaunchOrigin({ env, platform: "win32" })).toEqual({ supervisor: "windows-watchdog", name: "work" });
 	});
 
-	it("PI_WEB_LAUNCHED_BY=service 没带服务名时用默认名", () => {
-		expect(detectLaunchOrigin({ env: { PI_WEB_LAUNCHED_BY: "service" }, platform: "linux" })).toEqual({
+	it("KEEL_LAUNCHED_BY=service 没带服务名时用默认名", () => {
+		expect(detectLaunchOrigin({ env: { KEEL_LAUNCHED_BY: "service" }, platform: "linux" })).toEqual({
 			supervisor: "systemd",
 			name: "pi-web-ui",
 		});

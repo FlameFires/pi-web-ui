@@ -517,9 +517,9 @@ describe("Claude Code permission bridge", () => {
 		await done;
 	});
 
-	it("honours PI_WEB_CLAUDE_PERMISSION_MODE / _PROMPTS", async () => {
-		process.env.PI_WEB_CLAUDE_PERMISSION_MODE = "manual";
-		process.env.PI_WEB_CLAUDE_PERMISSION_PROMPTS = "none";
+	it("honours KEEL_CLAUDE_PERMISSION_MODE / _PROMPTS", async () => {
+		process.env.KEEL_CLAUDE_PERMISSION_MODE = "manual";
+		process.env.KEEL_CLAUDE_PERMISSION_PROMPTS = "none";
 		try {
 			const { child, sink, driver } = setup();
 			const done = driver.sendPrompt("hi", undefined, sink);
@@ -530,8 +530,8 @@ describe("Claude Code permission bridge", () => {
 			child.emit("close", 0);
 			await done;
 		} finally {
-			delete process.env.PI_WEB_CLAUDE_PERMISSION_MODE;
-			delete process.env.PI_WEB_CLAUDE_PERMISSION_PROMPTS;
+			delete process.env.KEEL_CLAUDE_PERMISSION_MODE;
+			delete process.env.KEEL_CLAUDE_PERMISSION_PROMPTS;
 		}
 	});
 });

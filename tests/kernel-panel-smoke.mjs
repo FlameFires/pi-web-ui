@@ -125,7 +125,7 @@ async function main() {
 		assert.equal(health?.kernel?.lock, "held", `内核没抢到锁：${kernelLog}`);
 
 		// 2) 拉起桌面壳（隔离 profile，指向这个内核）
-		const env = { ...process.env, PI_WEB_DATA_DIR: dataDir, PI_WEB_CWD: cwd };
+		const env = { ...process.env, KEEL_DATA_DIR: dataDir, KEEL_CWD: cwd };
 		delete env.ELECTRON_RUN_AS_NODE;
 		application = await _electron.launch({ ...launchOptions(profile), env });
 		await application.firstWindow();
@@ -222,7 +222,7 @@ async function main() {
 		application = null;
 		const localDataDir = join(temporary, "local-data");
 		const localProfile = join(temporary, "local-profile");
-		const localEnv = { ...process.env, PI_WEB_DATA_DIR: localDataDir, PI_WEB_CWD: cwd };
+		const localEnv = { ...process.env, KEEL_DATA_DIR: localDataDir, KEEL_CWD: cwd };
 		delete localEnv.ELECTRON_RUN_AS_NODE;
 		application = await _electron.launch({ ...launchOptions(localProfile), env: localEnv });
 		await application.firstWindow();

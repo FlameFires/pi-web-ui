@@ -8,26 +8,52 @@ import type { ServerMessage } from "../../server/protocol.js";
 const h = vi.hoisted(() => ({
 	starts: [] as any[],
 	listed: [] as any[],
+	listedAll: undefined as any[] | undefined,
+	forgotten: [] as string[],
 	snapshot: undefined as any,
 	killed: [] as string[],
 	killAndWait: [] as string[],
+	killAndWaitResult: { ok: true, exited: true, timedOut: false },
+	tailText: "",
 	killAll: 0,
 	disposed: 0,
-	registries: [] as any[],
+	views: [] as any[],
+	hostHooks: undefined as any,
+	hostCalls: 0,
 }));
 
-vi.mock("../../server/job-runner.js", () => ({
+/**
+ * 新装配：**一个 dataDir 一份注册表**（`backgroundTaskHost` 单例）+ 按客户端视图（`ClientJobs`）。
+ * 替身把记录落在 `ClientJobs` 上（服务直接调的就是它），注册表只做个不落地的空壳。
+ */
+vi.mock("../../server/bg-tasks/index.js", () => ({
 	JOB_TASK_PREFIX: "job:",
-	JobRegistry: class {
-		constructor(public options: any) {
-			h.registries.push(this);
+	toJobSnapshot: (task: any) => task,
+	backgroundTaskHost: (_dataDir: string, hooks: any) => {
+		h.hostCalls++;
+		h.hostHooks = hooks;
+		return { listAll: () => h.listed, get: () => undefined };
+	},
+	ClientJobs: class {
+		constructor(
+			public registry: any,
+			public clientId?: string,
+		) {
+			h.views.push(this);
 		}
 		start(spec: any) {
-			h.starts.push(spec);
+			h.starts.push({ ...spec, ...(this.clientId ? { clientId: this.clientId } : {}) });
 			return { id: `j${h.starts.length}`, ...spec };
 		}
 		list() {
 			return h.listed;
+		}
+		listAll() {
+			return h.listedAll ?? h.listed;
+		}
+		forget(id: string) {
+			h.forgotten.push(id);
+			return true;
 		}
 		get(id: string) {
 			return id === h.snapshot?.id ? h.snapshot : undefined;
@@ -38,7 +64,10 @@ vi.mock("../../server/job-runner.js", () => ({
 		}
 		killAndWait(id: string) {
 			h.killAndWait.push(id);
-			return Promise.resolve({ ok: true, exited: true, timedOut: false });
+			return Promise.resolve(h.killAndWaitResult);
+		}
+		tail() {
+			return h.tailText;
 		}
 		killAll() {
 			h.killAll++;
@@ -62,6 +91,7 @@ function fakeSession(cwd: string, conversationId = "conv-1"): DispatchSession {
 		activeConversationId: () => conversationId,
 		listBgServers: vi.fn(async () => {}),
 		emitNotice: vi.fn(),
+		noteStructured: vi.fn(async () => {}),
 	} as unknown as DispatchSession;
 }
 
@@ -76,12 +106,18 @@ beforeEach(() => {
 	service = new BackgroundTaskService({ dataDir: dir, getSession: () => session });
 	h.starts.length = 0;
 	h.listed.length = 0;
+	h.listedAll = undefined;
+	h.forgotten.length = 0;
 	h.snapshot = undefined;
 	h.killed.length = 0;
 	h.killAndWait.length = 0;
+	h.killAndWaitResult = { ok: true, exited: true, timedOut: false };
+	h.tailText = "";
 	h.killAll = 0;
 	h.disposed = 0;
-	h.registries.length = 0;
+	h.views.length = 0;
+	h.hostCalls = 0;
+	h.hostHooks = undefined;
 });
 
 afterEach(() => {
@@ -90,7 +126,7 @@ afterEach(() => {
 });
 
 describe("引擎无关的后台任务宿主服务", () => {
-	it("切引擎只换会话，不换 JobRegistry；job 行仍由同一个服务提供", () => {
+	it("切引擎只换会话，不换注册表；job 行仍由同一个服务提供", () => {
 		const piRegistry = service.registryFor("client-1");
 		session = fakeSession(dir, "conv-codex");
 		const codexRegistry = service.registryFor("client-1");
@@ -124,11 +160,13 @@ describe("引擎无关的后台任务宿主服务", () => {
 		expect(
 			handleHostBackgroundTaskMessage({ type: "start_bg_script", script: "dev" }, "client-1", () => {}, service),
 		).toBe(true);
+		// 写入口自动盖客户端章（面板按客户端隔离的唯一依据）。
 		expect(h.starts.at(-1)).toEqual({
 			command: "npm run dev",
 			cwd: dir,
 			label: "dev",
 			origin: "conv-1",
+			clientId: "client-1",
 		});
 	});
 
@@ -164,6 +202,16 @@ describe("引擎无关的后台任务宿主服务", () => {
 		expect(h.killAll).toBe(1);
 	});
 
+	it("清除已结束的记录走 forget（不是停止）", () => {
+		h.snapshot = { id: "j9", state: "exited", command: "npm run dev" };
+		h.listed = [h.snapshot];
+		expect(
+			handleHostBackgroundTaskMessage({ type: "forget_bg_job", taskId: "job:j9" }, "client-1", () => {}, service),
+		).toBe(true);
+		expect(h.forgotten).toEqual(["j9"]);
+		expect(h.killAndWait).toEqual([]);
+	});
+
 	it("非 job 停止请求交回引擎端口追踪器", () => {
 		expect(
 			handleHostBackgroundTaskMessage({ type: "kill_background_server", port: 5173 }, "client-1", () => {}, service),
@@ -186,6 +234,7 @@ describe("引擎无关的后台任务宿主服务", () => {
 		).toEqual({
 			kind: "job",
 			taskId: "job:j1",
+			id: "j1",
 			pid: 42,
 			since: 1,
 			name: "dev",
@@ -193,5 +242,65 @@ describe("引擎无关的后台任务宿主服务", () => {
 			status: "running",
 			logPath: "/tmp/j1.log",
 		});
+	});
+
+	it("停止不存在的任务时：提示不存在且往当前对话转录补写终态通知", async () => {
+		h.killAndWaitResult = { ok: false, exited: true, timedOut: false };
+		const ok = await service.killJob("client-1", "job:mx4ko0rn03");
+		expect(ok).toBe(false);
+		expect(session.emitNotice).toHaveBeenCalledWith(
+			"info",
+			expect.stringContaining("mx4ko0rn03"),
+			expect.stringContaining("mx4ko0rn03"),
+		);
+		expect(session.noteStructured).toHaveBeenCalledWith(
+			"conv-1",
+			expect.objectContaining({
+				customType: "background-task-notification",
+				details: {
+					job: expect.objectContaining({
+						id: "mx4ko0rn03",
+						taskId: "job:mx4ko0rn03",
+						status: "killed",
+					}),
+				},
+			}),
+		);
+	});
+
+	it("停止已在注册表结束但转录未更新的任务时：补写注册表真实终态", async () => {
+		h.killAndWaitResult = { ok: false, exited: true, timedOut: false };
+		h.snapshot = {
+			id: "j-done",
+			pid: 0,
+			command: "npm run install:global",
+			label: "install:global",
+			cwd: dir,
+			origin: "conv-origin",
+			since: 100,
+			logPath: "/tmp/j-done.output",
+			state: "exited",
+			exitCode: 1,
+			reason: "exit",
+		};
+		h.tailText = "install failed";
+		const ok = await service.killJob("client-1", "job:j-done");
+		expect(ok).toBe(false);
+		expect(session.noteStructured).toHaveBeenCalledWith(
+			"conv-origin",
+			expect.objectContaining({
+				customType: "background-task-notification",
+				details: {
+					job: expect.objectContaining({
+						id: "j-done",
+						status: "failed",
+						name: "install:global",
+						command: "npm run install:global",
+						logPath: "/tmp/j-done.output",
+						exitCode: 1,
+					}),
+				},
+			}),
+		);
 	});
 });

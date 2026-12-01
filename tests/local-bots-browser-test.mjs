@@ -62,7 +62,7 @@ async function assertNoOverflow(page, label) {
 }
 async function main() {
 	if (!CHROME_PATH) {
-		console.log("SKIP local-bots-browser: Chrome unavailable (set PI_WEB_CHROME)");
+		console.log("SKIP local-bots-browser: Chrome unavailable (set KEEL_CHROME)");
 		return;
 	}
 	const previous = process.env[PREBUILT_ENV];
@@ -93,15 +93,15 @@ async function main() {
 				USERPROFILE: home,
 				APPDATA: join(home, "AppData", "Roaming"),
 				LOCALAPPDATA: join(home, "AppData", "Local"),
-				PI_WEB_HOST: "127.0.0.1",
-				PI_WEB_PORT: String(port),
-				PI_WEB_CWD: work,
-				PI_WEB_DATA_DIR: join(root, "pi-data"),
+				KEEL_HOST: "127.0.0.1",
+				KEEL_PORT: String(port),
+				KEEL_CWD: work,
+				KEEL_DATA_DIR: join(root, "pi-data"),
 				PI_CODING_AGENT_DIR: agent,
-				PI_WEB_SDK: "bundled",
-				PI_WEB_TOKEN: "",
-				PI_WEB_PLUGIN_CATALOG_URL: "off",
-				PI_WEB_PLUGIN_CATALOG_INSTALL: "0",
+				KEEL_SDK: "bundled",
+				KEEL_TOKEN: "",
+				KEEL_PLUGIN_CATALOG_URL: "off",
+				KEEL_PLUGIN_CATALOG_INSTALL: "0",
 			},
 			stdio: ["ignore", "pipe", "pipe"],
 			windowsHide: true,

@@ -19,16 +19,16 @@
 
 ## 一、全局必读（★★★）
 
-| 文档                                                 | 主题                                                                                                                         | 何时读                             |
-| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
-| [`architecture-core.md`](architecture-core.md)       | 核心架构内核：快照驱动、协议单源、安全边界、异步归属与持久化、命令/搜索/恢复状态、对话通信与任务完成、多对话并发、全局运行态 | 任何跨端、协议、并发改动           |
-| [`architecture-ui.md`](architecture-ui.md)           | 界面状态与样式：计时与完成通知、侧栏历史与项目排序、工作树入口、消息操作、随手问、主题、CSS 分层、中央列几何                 | 动样式/主题/布局、侧栏与通知       |
-| [`architecture-runtime.md`](architecture-runtime.md) | 运行态：压缩期入站投递、子代理结算与派发预算、运行账本、问卷队列、引擎检测与 Codex/Claude 接入、工具/审批/后台任务桥接       | 动投递、子代理、审批与工具桥接     |
-| [`architecture-plugins.md`](architecture-plugins.md) | 插件内核：形态、协议、manifest、宿主扩展点、能力模型、内置插件与生命周期、MCP 项目运行态                                     | 动插件内核、权限与能力声明         |
-| [`architecture-tts.md`](architecture-tts.md)         | 统一 TTS 引擎中心：系统音色、插件注册、音频合成、网页播报与 QQ 自动语音回复                                                  | 语音、TTS 引擎与音色、QQ 回复改动  |
-| [`agent-rules.md`](agent-rules.md)                   | 编码红线细则：协议与数据安全、工具提示词三处分离、UI 样式与对比度、运行态铁律、边界指针表                                    | 提交前自查；改样式/提示词/运行态前 |
-| [`development.md`](development.md)                   | 开发工作流：常用命令、CI 矩阵、编码约定、AGENTS.md 索引约定、斜杠命令目录、测试规范                                          | 每天；动测试或无把握的写法时       |
-| [`directory-reference.md`](directory-reference.md)   | 目录树参考：每个文件干什么（★ 标单源/入口）                                                                                  | 找文件、判断该改哪一层             |
+| 文档                                                 | 主题                                                                                                                                                       | 何时读                             |
+| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| [`architecture-core.md`](architecture-core.md)       | 核心架构内核：快照驱动、协议单源、安全边界、异步归属与持久化、命令/搜索/恢复状态、对话通信与任务完成、多对话并发、全局运行态                               | 任何跨端、协议、并发改动           |
+| [`architecture-ui.md`](architecture-ui.md)           | 界面状态与样式：计时与完成通知、侧栏历史与项目排序、工作树入口、消息操作、底栏用量与上下文曲线、后台任务通知与底栏状态、随手问、主题、CSS 分层、中央列几何 | 动样式/主题/布局、侧栏与通知       |
+| [`architecture-runtime.md`](architecture-runtime.md) | 运行态：压缩期入站投递、子代理结算与派发预算、运行账本、问卷队列、引擎检测与 Codex/Claude 接入、工具/审批/后台任务桥接                                     | 动投递、子代理、审批与工具桥接     |
+| [`architecture-plugins.md`](architecture-plugins.md) | 插件内核：形态、协议、manifest、宿主扩展点、能力模型、内置插件与生命周期、MCP 项目运行态                                                                   | 动插件内核、权限与能力声明         |
+| [`architecture-tts.md`](architecture-tts.md)         | 统一 TTS 引擎中心：系统音色、插件注册、音频合成、网页播报与 QQ 自动语音回复                                                                                | 语音、TTS 引擎与音色、QQ 回复改动  |
+| [`agent-rules.md`](agent-rules.md)                   | 编码红线细则：协议与数据安全、工具提示词三处分离、UI 样式与对比度、运行态铁律、边界指针表                                                                  | 提交前自查；改样式/提示词/运行态前 |
+| [`development.md`](development.md)                   | 开发工作流：常用命令、CI 矩阵、编码约定、AGENTS.md 索引约定、斜杠命令目录、测试规范                                                                        | 每天；动测试或无把握的写法时       |
+| [`directory-reference.md`](directory-reference.md)   | 目录树参考：每个文件干什么（★ 标单源/入口）                                                                                                                | 找文件、判断该改哪一层             |
 
 ## 二、模块专题（★★）
 
@@ -55,7 +55,6 @@
 | [`architecture-remote-workspace.md`](architecture-remote-workspace.md)     | 远程 SSH 工作区桥接：SDK ops 契约完备性与锚点、图片 MIME 判据、流式读取、已知边界                                                                           | 动远程工作区、SFTP 读写、文件类工具多态          |
 | [`root-cause-boundaries.md`](root-cause-boundaries.md)                     | 根因整改边界：稳定归属、取消代次、持久提交与安全清理、工作树清理、HTTP 传输                                                                                 | 动异步/归属/清理/网络请求                        |
 | [`goal-conversation-design.md`](goal-conversation-design.md)               | 目标模式 2.0 设计：执行对话 + 审查者主对话、服务端轮次与熔断、证据注入                                                                                      | 动目标模式、审查循环                             |
-| [`dsh-engine.md`](dsh-engine.md)                                           | DSH 双引擎：四预设 file: 克隆隔离、问卷与技能钩子挂 agent scope、底栏统计吃直播帧                                                                           | 动 DSH 预设 / 问卷 / 统计                        |
 | [`preset-sharing.md`](preset-sharing.md)                                   | 预设导入导出：白名单净化、dryRun、一键分享、社区目录与 gh 回落                                                                                              | 动设置预设、分享流程                             |
 | [`device-center.md`](device-center.md)                                     | 设备中心：Hub 与连接器、绑定配对、群聊、单端口 `/device/<id>/` 与 CSP sandbox                                                                               | 动设备中心服务端                                 |
 | [`device-collaboration.md`](device-collaboration.md)                       | 群组 / Bot / 跨设备协作硬约束：任务派发、Bot registry lease、并发调度、任务恢复、交付审查、远程桌面                                                         | 动群任务、Bot、跨设备协作、交付流                |

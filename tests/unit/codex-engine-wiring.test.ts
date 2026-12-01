@@ -141,7 +141,7 @@ describe("Codex engine wiring", () => {
 		expect(protocol).toContain('export type EngineId = import("./engine-catalog.js").NativeCliEngineId;');
 		expect(protocol.match(/export type CanvasEngineId = [^;]+/)?.[0]).toContain('"codex"');
 		const cli = readFileSync(new URL("../../bin/keel.mjs", import.meta.url), "utf8");
-		expect(cli).toContain("env.PI_WEB_ENGINE = engine");
+		expect(cli).toContain("env.KEEL_ENGINE = engine");
 		expect(cli.match(/\["pi", "dsh", "claude", "codex", "agy", "durable"\]\.includes/g)).toHaveLength(2);
 	});
 });

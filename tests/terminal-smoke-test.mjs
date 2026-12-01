@@ -9,10 +9,10 @@ import { freePort } from "./lib/port-utils.mjs";
 const PORT = 20000 + Math.floor(Math.random() * 10000);
 const workdir = mkdtempSync(join(tmpdir(), "piweb-term-"));
 const dataDir = mkdtempSync(join(tmpdir(), "piweb-term-data-"));
-process.env.PI_WEB_PORT = String(PORT);
-process.env.PI_WEB_CWD = workdir;
-process.env.PI_WEB_DATA_DIR = dataDir;
-process.env.PI_WEB_TOOL_LAZY_LOADING = "0";
+process.env.KEEL_PORT = String(PORT);
+process.env.KEEL_CWD = workdir;
+process.env.KEEL_DATA_DIR = dataDir;
+process.env.KEEL_TOOL_LAZY_LOADING = "0";
 
 const NODE = realpathSync(process.execPath);
 const REPO = fileURLToPath(new globalThis.URL("../", import.meta.url));

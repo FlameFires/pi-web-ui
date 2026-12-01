@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
-process.env.PI_WEB_PLUGIN_CATALOG_URL = process.env.PI_WEB_PLUGIN_CATALOG_URL ?? "";
+process.env.KEEL_PLUGIN_CATALOG_URL = process.env.KEEL_PLUGIN_CATALOG_URL ?? "";
 process.env.LEGADO_ALLOW_PRIVATE_HOSTS = process.env.LEGADO_ALLOW_PRIVATE_HOSTS ?? "127.0.0.1,localhost";
 
 const WIN32_KNOWN_ENV_FAIL = new Set(["terminal-smoke-test", "restart-handoff-test"]);
@@ -35,8 +35,6 @@ const ALL = [
 	"chat-abort-attachments-rollback-test",
 	"ephemeral-chat-test",
 	"fork-assistant-bubble-test",
-	"dsh-smoke-test",
-	"dsh-stats-test",
 	"fetch-models-test",
 	"global-search-test",
 	"goal-prefs-test",

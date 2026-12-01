@@ -70,9 +70,9 @@ const repo = join(workdir, "repo");
 const dataDir = join(workdir, "data");
 const remotePath = join(workdir, "remote.git");
 const otherRepo = join(workdir, "other");
-process.env.PI_WEB_CWD = repo;
-process.env.PI_WEB_DATA_DIR = dataDir;
-process.env.PI_WEB_PORT = String(PORT);
+process.env.KEEL_CWD = repo;
+process.env.KEEL_DATA_DIR = dataDir;
+process.env.KEEL_PORT = String(PORT);
 
 const gitEnv = { ...process.env, GIT_TERMINAL_PROMPT: "0" };
 function gitIn(cwd, args) {

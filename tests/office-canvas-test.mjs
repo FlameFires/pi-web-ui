@@ -10,9 +10,9 @@ import { CHROME_PATH } from "./lib/chrome.mjs";
 
 // Real installed runtime regression; no downloads, global build, or shared browser.
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
-const dataDir = process.env.PI_WEB_DATA_DIR || path.join(os.homedir(), ".pi-web");
+const dataDir = process.env.KEEL_DATA_DIR || path.join(os.homedir(), ".pi-web");
 const artifacts = [
-	process.env.PI_WEB_OFFICE_ARTIFACTS,
+	process.env.KEEL_OFFICE_ARTIFACTS,
 	path.join(repoRoot, "plugins/office/artifacts"),
 	path.join(dataDir, "plugins/office/artifacts"),
 	path.join(dataDir, "plugins/office/node_modules/dsh-univer-office/artifacts"),

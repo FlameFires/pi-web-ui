@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 
 if (!CHROME_PATH) {
-	console.log("⏭ SKIP：未找到 Chrome（设 PI_WEB_CHROME 或安装 Chrome/playwright chromium）");
+	console.log("⏭ SKIP：未找到 Chrome（设 KEEL_CHROME 或安装 Chrome/playwright chromium）");
 	process.exit(0);
 }
 

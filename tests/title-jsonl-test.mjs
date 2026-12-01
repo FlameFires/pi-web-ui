@@ -34,9 +34,9 @@ const server = spawn("node", ["dist/server/index.js"], {
 	cwd: PROJ,
 	env: {
 		...process.env,
-		PI_WEB_PORT: String(PORT),
-		PI_WEB_CWD: A,
-		PI_WEB_DATA_DIR: mkdtempSync(join(tmpdir(), "piweb-titlejsonl-")),
+		KEEL_PORT: String(PORT),
+		KEEL_CWD: A,
+		KEEL_DATA_DIR: mkdtempSync(join(tmpdir(), "piweb-titlejsonl-")),
 	},
 	stdio: "ignore",
 });

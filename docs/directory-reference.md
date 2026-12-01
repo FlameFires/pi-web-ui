@@ -89,6 +89,15 @@ server/
 ├── client-state.ts         # ClientStateStore：<dataDir>/client-state.json 持久化
 ├── uploads.ts              # 文件对话上传 + 保留期清理
 ├── bg-servers.ts           # 后台任务跟踪（bash 前后端口快照 diff + 存活刷新 + 闲置超阈值自动清理/📌钉住）
+├── bg-tasks/               # ★ 后台任务注册表（改造自 pi-background-tasks 的 shell 机件；目录单源 <dataDir>/bg-tasks）
+│   ├── types.ts            # 状态词表 / 启动规格 / 快照（与 web 侧 bg-task-* 同一套词）
+│   ├── shell.ts            # 启动目标解析：Windows 优先真 Git Bash，POSIX 用 bash/sh
+│   ├── durable.ts          # 落盘：metadata 走 versioned-doc，输出按字节窗口读（不切坏 UTF-8）
+│   ├── registry.ts         # BgTaskRegistry：起停 / 硬超时 / 空闲看门狗 / 终态保留 / 重启对账
+│   ├── host.ts             # 宿主单例 + bgTasksDir(dataDir) 目录单源
+│   ├── port.ts             # 调用面（旧 JobRegistry 形状）+ JOB_TASK_PREFIX 转出
+│   ├── client.ts           # ClientJobs：共享注册表上的按客户端视图（隔离靠 clientId，不靠实例边界）
+│   └── index.ts            # 对外入口 + CompatJobRegistry（旧 JobRegistry 形状的兼容壳）
 ├── settings-service.ts     # 设置面板状态机
 ├── preset-share.ts         # ★ 设置预设的导入/导出/分享/社区目录（交换格式 pi-web-ui-preset v1：白名单净化、SSRF 收口、gh issue 回落预填网页、index.json 目录 5 分钟缓存；编排走 PresetSharePort，见 docs/preset-sharing.md）
 ├── preset-fields.ts        # 预设可携带的字段清单 + 分组（零依赖，前后端共用；编译期守卫对齐 ClientSettings 全集）
@@ -241,7 +250,7 @@ web/src/
 ├── notify.ts           # 桌面/OS 通知（PWA）：是否吞掉通知的判定（Windows 最小化检测）+ 诊断
 ├── download.ts         # 下载（fetch→blob，绕开 Chrome Safe Browsing）
 ├── base-url.ts         # appUrl()：服务端 URL 包应用根前缀（子路径部署必需）
-├── auth-token.ts       # PI_WEB_TOKEN 口令注入
+├── auth-token.ts       # KEEL_TOKEN 口令注入
 ├── ui-slots.ts         # ★ 宿主 UI 扩展点引擎：BUILTIN_UI_ITEMS + buildUiSlots（宿主默认→插件贡献→插件 arrange→用户偏好 四层合并）+ splitOverflow/restoreUiItem
 ├── slot-toolbar.tsx    # 各组件 *HostNodes + renderMergedToolbar
 ├── topbar-fit.ts       # ★ 顶栏「放不下的自动进 ⋯」纯函数（fitTopbar）：按实测宽度从尾部丢，宽度 0 的条目不占位也不进菜单，测不到宽度全保留，有单测

@@ -36,7 +36,6 @@ export interface SkillsTabPatch {
 /** 设置页「技能」Tab：管理已安装技能、目录预算、全文注入与技能市场发现。 */
 export function SkillsTab({
 	settings,
-	isDsh,
 	piPresetFiltering,
 	piPresetId,
 	piPresetName,
@@ -44,7 +43,6 @@ export function SkillsTab({
 	onPatch,
 }: {
 	settings: UiSettingsState;
-	isDsh: boolean;
 	piPresetFiltering: boolean;
 	piPresetId: string | null;
 	piPresetName: string;
@@ -184,7 +182,7 @@ export function SkillsTab({
 
 			{skillSubTab === "installed" && (
 				<>
-					{!isDsh && piPresetFiltering && !presetShowsSkillCatalog(piPresetId ?? undefined) && (
+					{piPresetFiltering && !presetShowsSkillCatalog(piPresetId ?? undefined) && (
 						<p className="set-catalog-hint warn">{t("skillsHiddenByPreset", { name: piPresetName })}</p>
 					)}
 					<div className="set-catalog-opts">
@@ -277,7 +275,7 @@ export function SkillsTab({
 							<div className="mcp-empty-icon">
 								<FiCpu />
 							</div>
-							<div className="mcp-empty-title">{isDsh ? t("dshSkillsNote") : t("noSkills")}</div>
+							<div className="mcp-empty-title">{t("noSkills")}</div>
 							<div className="mcp-empty-desc">{t("skillEmptyDesc")}</div>
 							<button type="button" className="mcp-goto-market-btn" onClick={() => setSkillSubTab("market")}>
 								<FiShoppingBag />

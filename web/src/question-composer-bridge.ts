@@ -13,6 +13,7 @@ let snapshot: QuestionComposerSnapshot = { text: "", attachmentSummary: "" };
 let consumeHandler: (() => void) | null = null;
 let activeQuestionSubmit: (() => boolean) | null = null;
 const listeners = new Set<Listener>();
+const activeQuestionListeners = new Set<Listener>();
 
 function emit(): void {
 	for (const fn of listeners) fn();
@@ -31,6 +32,17 @@ export function registerComposerConsumer(fn: (() => void) | null): void {
 export function registerActiveQuestionSubmit(fn: (() => boolean) | null): void {
 	activeQuestionSubmit = fn;
 	emit();
+	for (const listener of activeQuestionListeners) listener();
+}
+
+/** 问卷是否接管输入框（用于切换 placeholder 等纯展示层状态）。 */
+export function getActiveQuestionSubmitSnapshot(): boolean {
+	return activeQuestionSubmit !== null;
+}
+
+export function subscribeActiveQuestionSubmit(fn: Listener): () => void {
+	activeQuestionListeners.add(fn);
+	return () => activeQuestionListeners.delete(fn);
 }
 
 export function getComposerQuestionText(): string {

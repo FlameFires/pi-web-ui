@@ -667,17 +667,47 @@
 	background: var(--amber);
 	flex: none;
 }
-.worktree-view {
+/* 工作树浮层：入口只开窗，不再把聊天区换成页面（见 WorktreeModal 注释）。 */
+.worktree-modal {
+	width: min(720px, calc(100vw - 32px));
+	max-width: 720px;
+}
+.worktree-modal .modal-head-title {
 	flex: 1;
-	min-height: 0;
+	min-width: 0;
+	font-size: 16px;
+	font-weight: 600;
+}
+.worktree-modal .modal-head-actions {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	/* 右上角是 Modal 自带的 sticky ✕，刷新键要让开它 */
+	margin-right: 34px;
+}
+.worktree-refresh-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 30px;
+	height: 30px;
+	padding: 0;
+	border: 1px solid var(--border);
+	border-radius: 8px;
+	background: transparent;
+	color: var(--text-dim);
+	cursor: pointer;
+}
+.worktree-refresh-btn:hover {
+	color: var(--text);
+	background: var(--bg-elev);
+}
+.worktree-modal-body {
 	min-width: 0;
 	max-width: 100%;
-	overflow: auto;
-	overscroll-behavior: contain;
-	padding: clamp(12px, 3vw, 28px);
+	padding: 0 12px 12px;
 	color: var(--text);
 }
-.worktree-view-header,
 .worktree-card-title,
 .worktree-card-actions {
 	display: flex;
@@ -686,30 +716,27 @@
 	min-width: 0;
 	max-width: 100%;
 }
-.worktree-view-header {
-	flex-wrap: wrap;
-}
-.worktree-view-header h2 {
-	font-size: 17px;
-	margin: 0;
-	flex: 1;
-}
-.worktree-view .btn,
+.worktree-modal .btn,
 .worktree-card-details summary {
 	min-height: 44px;
 }
 .worktree-view-hint {
+	margin: 0;
 	color: var(--text-dim);
 	font-size: 12px;
 	overflow-wrap: anywhere;
 	word-break: break-word;
 }
+.worktree-empty {
+	color: var(--text-dim);
+	font-size: 13px;
+}
 .worktree-view-list {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
 	gap: 12px;
-	max-width: 860px;
-	margin: 22px auto;
+	max-width: 100%;
+	margin: 12px 0 0;
 }
 .worktree-card {
 	min-width: 0;

@@ -64,7 +64,7 @@ function firstString(value: unknown): string {
 }
 
 export const REQUEST_REPLIES: Partial<Record<ClientMessage["type"], RequestReply>> = {
-	// —— 全局搜索（#980 复现路径：PI_WEB_TABS=chat 时两个请求都被拒）——
+	// —— 全局搜索（#980 复现路径：KEEL_TABS=chat 时两个请求都被拒）——
 	search_files: {
 		correlation: "reqId",
 		idKind: "number",

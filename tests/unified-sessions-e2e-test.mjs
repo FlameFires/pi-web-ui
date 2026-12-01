@@ -1,6 +1,5 @@
 import { portUp } from "./lib/port-utils.mjs";
 import { normalizePathKey } from "../dist/server/client-state.js";
-import { projectKey } from "../dist/server/dsh/dsh-sessions.js";
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -123,12 +122,6 @@ function seedClaudeSession(id, cwd, title, text, tsMs = 1722700803000) {
 }
 
 const piFile = seedPiSession("pi-e2e-1", workDir, "UnifiedSearchToken pi alpha session");
-const dshFile = seedDshSession(
-	"dsh-e2e-1",
-	workDir,
-	"DSH UnifiedSearchToken beta",
-	"UnifiedSearchToken dsh beta session",
-);
 const claudeFile = seedClaudeSession(
 	"claude-e2e-1",
 	workDir,
@@ -143,10 +136,10 @@ async function startServer() {
 		cwd: REPO_ROOT,
 		env: {
 			...process.env,
-			PI_WEB_PORT: String(PORT),
-			PI_WEB_DATA_DIR: dataDir,
+			KEEL_PORT: String(PORT),
+			KEEL_DATA_DIR: dataDir,
 			PI_CODING_AGENT_DIR: agentDir,
-			PI_WEB_CWD: workDir,
+			KEEL_CWD: workDir,
 		},
 		stdio: "ignore",
 	});
@@ -237,7 +230,7 @@ async function run() {
 		sessionsFrame = f;
 		const list = f.sessions ?? [];
 		const engines = new Set(list.map((s) => s.engine).filter(Boolean));
-		if (engines.has("pi") && engines.has("dsh") && engines.has("claude")) {
+		if (engines.has("pi") && engines.has("claude")) {
 			break;
 		}
 		await sleep(250);
@@ -245,9 +238,8 @@ async function run() {
 	const listed = sessionsFrame?.sessions ?? [];
 	const listedEngines = Array.from(new Set(listed.map((s) => s.engine ?? "unknown")));
 	check(
-		"a) 冷启动预导入后 list_sessions 返回 pi / dsh / claude 多引擎会话",
+		"a) 冷启动预导入后 list_sessions 返回 pi / claude 多引擎会话",
 		listed.some((s) => s.engine === "pi" && s.path === piFile) &&
-			listed.some((s) => s.engine === "dsh" && s.path === dshFile) &&
 			listed.some((s) => s.engine === "claude" && (s.path === "claude-e2e-1" || s.sessionId === "claude-e2e-1")),
 		`engines=${listedEngines.join(",")}, count=${listed.length}`,
 	);
@@ -261,11 +253,8 @@ async function run() {
 	const results = searchRes.results ?? [];
 	const searchEngines = Array.from(new Set(results.map((r) => r.engine ?? "unknown")));
 	check(
-		"b) search_sessions 跨引擎搜出 pi / dsh / claude 历史会话",
-		searchRes.ok === true &&
-			results.some((r) => r.engine === "pi") &&
-			results.some((r) => r.engine === "dsh") &&
-			results.some((r) => r.engine === "claude"),
+		"b) search_sessions 跨引擎搜出 pi / claude 历史会话",
+		searchRes.ok === true && results.some((r) => r.engine === "pi") && results.some((r) => r.engine === "claude"),
 		`engines=${searchEngines.join(",")}, count=${results.length}`,
 	);
 
@@ -283,7 +272,7 @@ async function run() {
 		handoffNotice.text,
 	);
 
-	// c) delete_project_sessions 清空该项目下所有引擎（pi / dsh / claude）历史及磁盘文件
+	// c) delete_project_sessions 清空该项目下所有引擎（pi / claude）历史及磁盘文件
 	c.drain();
 	c.send({ type: "delete_project_sessions", path: workDir });
 	// 等待空 sessions 帧与磁盘文件清理（跨引擎异步删文件可能稍晚于首帧）
@@ -293,16 +282,16 @@ async function run() {
 	);
 	let diskCleared = false;
 	for (let i = 0; i < 20; i++) {
-		if (!existsSync(piFile) && !existsSync(dshFile) && !existsSync(claudeFile)) {
+		if (!existsSync(piFile) && !existsSync(claudeFile)) {
 			diskCleared = true;
 			break;
 		}
 		await sleep(150);
 	}
 	check(
-		"c1) delete_project_sessions 清空 pi / dsh / claude 三引擎磁盘文件",
+		"c1) delete_project_sessions 清空 pi / claude 双引擎磁盘文件",
 		diskCleared,
-		`pi=${existsSync(piFile)}, dsh=${existsSync(dshFile)}, claude=${existsSync(claudeFile)}`,
+		`pi=${existsSync(piFile)}, claude=${existsSync(claudeFile)}`,
 	);
 	check("c2) delete_project_sessions 后下发空 sessions 帧", (emptySessions.sessions ?? []).length === 0);
 

@@ -84,9 +84,9 @@ try {
 		cwd: REPO,
 		env: {
 			...process.env,
-			PI_WEB_PORT: String(PORT),
-			PI_WEB_CWD: WORK,
-			PI_WEB_DATA_DIR: DATA_DIR,
+			KEEL_PORT: String(PORT),
+			KEEL_CWD: WORK,
+			KEEL_DATA_DIR: DATA_DIR,
 			PI_CODING_AGENT_SESSION_DIR: sessionDir,
 		},
 		stdio: "ignore",

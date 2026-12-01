@@ -22,7 +22,15 @@ export function reduceTerminalsWorkspace(state: ChatState, action: Action): Chat
 		case "bg_servers":
 			return { ...state, bgServers: action.servers };
 		case "project_scripts":
-			return { ...state, projectScripts: { cwd: action.cwd, scripts: action.scripts } };
+			return {
+				...state,
+				projectScripts: {
+					cwd: action.cwd,
+					scripts: action.scripts,
+					...(action.packageManager ? { packageManager: action.packageManager } : {}),
+					...(action.extraCommands ? { extraCommands: action.extraCommands } : {}),
+				},
+			};
 		case "scheduler_tasks":
 			return { ...state, schedulerTasks: action.tasks };
 		case "update_status":

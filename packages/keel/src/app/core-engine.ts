@@ -209,13 +209,9 @@ export class CoreEngine implements EngineService {
 		// 已持有运行时的客户端照常重连——排空要能观察存量，不该把正在看的页面锁在外面。
 		if (this.isQuiesced()) throw new QuiesceRejectedError("新连接被拒绝，请等服务器恢复后重试");
 		this.bindSender(clientId, send);
-		const heldNotice = await checkHeldSessionNotice(
-			this.runtimes,
-			this.sockets,
-			this.options.agentDir ?? this.cwd,
-			this.cwd,
-			clientId,
-		);
+		const heldNotice = this.cwd
+			? await checkHeldSessionNotice(this.runtimes, this.sockets, this.options.agentDir ?? this.cwd, this.cwd, clientId)
+			: undefined;
 		const { runtime, faces, sessions, deliver } = assembleClient({
 			clientId,
 			cwd: this.cwd,

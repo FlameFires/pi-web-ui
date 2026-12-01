@@ -2,7 +2,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { JobRegistry, type JobSnapshot } from "../../server/job-runner.js";
+import {
+	CompatJobRegistry as JobRegistry,
+	type JobSnapshotCompat as JobSnapshot,
+} from "../../server/bg-tasks/index.js";
 import { createCoreBackground } from "../../server/core-background-adapter.js";
 import { makeBgTaskTool } from "../../packages/keel/src/adapters/tools/bg-task.js";
 import { createGuardedBuiltinTools } from "../../packages/keel/src/adapters/tools/guarded.js";
@@ -148,8 +151,97 @@ describe("bg_task 与 bash waitMs/background 集成", () => {
 				undefined,
 				undefined,
 				undefined as never,
-			)) as { details: { ok: boolean } };
+			)) as {
+				details: { ok: boolean; job?: { id: string; status: string; taskId: string; endedAt?: number } };
+			};
 			expect(killed.details.ok).toBe(true);
+			// 回执必须带停完之后的 job 行：面板从转录派生，只回 ok:true 会让它停在 running。
+			expect(killed.details.job).toMatchObject({ id: started.details.jobId, status: "killed" });
+			expect(killed.details.job?.taskId).toBe(`job:${started.details.jobId}`);
+		} finally {
+			bg.dispose();
+		}
+	});
+
+	it("bg_task 支持 incremental=true 增量读取与 send_input 写入 stdin", async () => {
+		const dir = makeDir();
+		const bg = createCoreBackground({
+			clientId: "client-stdin",
+			dataDir: dir,
+			emit: () => {},
+			flushSnapshot: () => {},
+			isDisposed: () => false,
+			getCwd: () => dir,
+			activeConversationId: () => "conv-stdin",
+			cleanupMinutes: () => 0,
+		});
+		try {
+			const tools = createGuardedBuiltinTools({
+				cwd: dir,
+				getLang: () => "en",
+				askApproval: async () => ({ decision: "approve" }),
+				conversationId: () => "conv-stdin",
+				background: () => bg,
+			});
+			const bash = tools.find((t) => t.name === "bash")!;
+			const bgTask = makeBgTaskTool({ background: () => bg });
+
+			const started = (await bash.execute(
+				"c1",
+				{
+					command: `node -e "process.stdin.on('data', d => console.log('ECHO:' + d.toString().trim()))"`,
+					background: true,
+				} as never,
+				undefined,
+				undefined,
+				undefined as never,
+			)) as { details: { jobId: string } };
+			const jobId = started.details.jobId;
+
+			// 首次增量读取：消费启动头
+			await bgTask.execute(
+				"c2",
+				{ action: "status", jobId, incremental: true } as never,
+				undefined,
+				undefined,
+				undefined as never,
+			);
+			// 第二次增量读取（无新输出）：应为空
+			const empty = (await bgTask.execute(
+				"c3",
+				{ action: "status", jobId, incremental: true } as never,
+				undefined,
+				undefined,
+				undefined as never,
+			)) as { content: Array<{ text: string }>; details: { tail: string } };
+			expect(empty.details.tail).toBe("");
+			expect(empty.content[0].text).toContain("(no new output)");
+
+			// 发送 stdin
+			const sent = (await bgTask.execute(
+				"c4",
+				{ action: "send_input", jobId, input: "hello-stdin\n" } as never,
+				undefined,
+				undefined,
+				undefined as never,
+			)) as { details: { ok: boolean } };
+			expect(sent.details.ok).toBe(true);
+
+			await vi.waitFor(
+				async () => {
+					const inc = (await bgTask.execute(
+						"c5",
+						{ action: "status", jobId, incremental: true } as never,
+						undefined,
+						undefined,
+						undefined as never,
+					)) as { details: { tail: string } };
+					expect(inc.details.tail).toContain("ECHO:hello-stdin");
+				},
+				{ timeout: 3000 },
+			);
+
+			await bgTask.execute("c6", { action: "kill", jobId } as never, undefined, undefined, undefined as never);
 		} finally {
 			bg.dispose();
 		}

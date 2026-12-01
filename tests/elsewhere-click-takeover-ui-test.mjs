@@ -9,7 +9,7 @@ import { CHROME_PATH } from "./lib/chrome.mjs";
 import { freePort } from "./lib/port-utils.mjs";
 
 if (!CHROME_PATH) {
-	console.log("SKIP: 未找到 Chrome（设 PI_WEB_CHROME 可指定路径）");
+	console.log("SKIP: 未找到 Chrome（设 KEEL_CHROME 可指定路径）");
 	process.exit(0);
 }
 
@@ -131,12 +131,12 @@ try {
 		cwd: REPO,
 		env: {
 			...process.env,
-			PI_WEB_PORT: String(PORT),
-			PI_WEB_DATA_DIR: DATA_DIR,
-			PI_WEB_CWD: WORK,
+			KEEL_PORT: String(PORT),
+			KEEL_DATA_DIR: DATA_DIR,
+			KEEL_CWD: WORK,
 			PI_CODING_AGENT_DIR: AGENT_DIR,
 			PI_CODING_AGENT_SESSION_DIR: join(AGENT_DIR, "sessions"),
-			PI_WEB_TOKEN: "",
+			KEEL_TOKEN: "",
 		},
 		stdio: ["ignore", "pipe", "pipe"],
 		detached: true,
@@ -191,7 +191,7 @@ try {
 		"确认态文案变成「确认过户到当前页面？」",
 		await until(async () => (await elsewhereRow.innerText()).includes("确认过户"), 20, 150),
 	);
-	if (process.env.PI_WEB_SHOT) {
+	if (process.env.KEEL_SHOT) {
 		await leftB.screenshot({ path: join(REPO, "tests", "scratch", "elsewhere-confirm.png") }).catch(() => {});
 	}
 	check("确认态 title 换成确认提示", ((await elsewhereRow.getAttribute("title")) ?? "") !== titleBefore);

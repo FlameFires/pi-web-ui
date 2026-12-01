@@ -30,7 +30,7 @@
 
 ## 原生 CLI 工作台
 
-- 标准 Pi `ClientSession` 宿主内，每次创建 CLI 都新增独立 `Conversation`，与该宿主的普通聊天共用 `ConversationSummary` 列表、项目列表、文件树和预览；类型由当前对话快照决定，不保存为客户端全局标签。启动配置可选择 Pi、Claude Code、Codex、Antigravity（agy）等具备独立 CLI 的程序，这与当前聊天宿主引擎不同。DSH、Claude、Codex、Durable 等其他聊天宿主暂未适配 `new_cli_chat`，请求返回错误 notice 与失败回执；不会自动切换用户引擎，也未聚合跨引擎列表。`PI_WEB_TABS` 由 `terminal` 开关统一管控 CLI 与普通终端，服务端也拒绝禁用后的输入。
+- 标准 Pi `ClientSession` 宿主内，每次创建 CLI 都新增独立 `Conversation`，与该宿主的普通聊天共用 `ConversationSummary` 列表、项目列表、文件树和预览；类型由当前对话快照决定，不保存为客户端全局标签。启动配置可选择 Pi、Claude Code、Codex、Antigravity（agy）等具备独立 CLI 的程序，这与当前聊天宿主引擎不同。DSH、Claude、Codex、Durable 等其他聊天宿主暂未适配 `new_cli_chat`，请求返回错误 notice 与失败回执；不会自动切换用户引擎，也未聚合跨引擎列表。`KEEL_TABS` 由 `terminal` 开关统一管控 CLI 与普通终端，服务端也拒绝禁用后的输入。
 - 事实源：`server/native-cli.ts`（启动配置、类型持久化、输入与文件准备）、`server/native-cli-model.ts`（运行时模型连接解析与子进程认证适配）、`server/native-cli-state.ts`（原生会话绑定与事件游标）、`server/native-cli-runtime.ts`（宿主/终端适配契约）、`server/native-cli-session.ts` / `native-cli-session-hooks.ts`（精确续接与官方事件）、`server/remote-cli-persistence.ts`（tmux 保活与实例控制）、`server/remote-native-cli.ts`（远端检测与安全启动数据）、`server/native-cli-routes.ts`（按需检测 API）、`server/native-cli-remote-files.ts`（远端引用与附件暂存）、`server/native-cli-remote-cleanup.ts`（离线清理重试）、`server/remote-ssh-service.ts`（共享 SSH 通道与租约）、`server/native-cli-references.ts`（页面、对话、画布引用内容物化）、`packages/keel/src/engine-catalog.ts`（引擎、包名与 CLI 能力单源）、`server/engine-cli.ts`（共用启动解析与版本探针）、`server/native-cli-discovery.ts`（本机 CLI 路径检测）、`server/terminals.ts`（真实 PTY 生命周期）、`server/dispatch-domain-handlers.ts`（创建与粘贴路由）、`web/src/components/NativeCliCreateModal.tsx`（创建弹窗与展开式新建控件）、`web/src/components/NativeCliPanel.tsx`（内嵌 TermXterm）、`web/src/native-cli-reference.ts`（引用计划与目标）、`web/src/native-cli.css`（主题样式）。
 - 从其他本地或 SSH 项目新建 CLI 时，启动成功后将窗口当前目录切到目标项目，停止旧项目的 Git 监听，再刷新工作区根目录、项目列表、会话、文件树与命令；页面快照使用目标目录。启动失败时保留原项目和活动对话。
 - 顶栏「＋」新建对话保持图标 + 「新对话」文字；它右侧是一个独立的「⌘ CLI」胶囊按钮（图标用 `FiCommand`，与终端视图的 `FiTerminal` 区分），点击用当前目录打开引擎选择弹窗，不悬停展开、不用负边距，因此不会覆盖左侧 logo 等相邻控件。新建 CLI 对话还从左侧顶部「＋」菜单与左栏项目行进入，三处都复用同一个弹窗并遵循 `terminal` 功能开关。左栏项目行空间窄，仍用展开式控件：悬浮或聚焦时同一控件向左扩展出仅显示图标的 CLI 点击区，两区以原按钮高度为边长、共享整块背景与外轮廓，展开与收起通过宽度和负边距同步过渡，不挤动相邻操作，关闭时 CLI 区域隐藏且不可聚焦。
@@ -160,7 +160,7 @@
 
 ## 终端活力检测（liveness watchdog）
 
-`terminals.ts` 的 `noteAgentActivity` / `armIdleWatch` + agent-service 的 `notifyTerminalIdle`：agent 工具路径的 terminal(action=create/input/key) 会启动一个「静默纪元」——该终端连续 `PI_WEB_TERMINAL_IDLE_MS`（默认 15s）无输出且**该对话正在流式运行**时，经 onAgentIdle 回调由宿主 `sendUserMessage` 注入一条 steer 提醒唤醒 AI 去检查（等输入/已挂起）。
+`terminals.ts` 的 `noteAgentActivity` / `armIdleWatch` + agent-service 的 `notifyTerminalIdle`：agent 工具路径的 terminal(action=create/input/key) 会启动一个「静默纪元」——该终端连续 `KEEL_TERMINAL_IDLE_MS`（默认 15s）无输出且**该对话正在流式运行**时，经 onAgentIdle 回调由宿主 `sendUserMessage` 注入一条 steer 提醒唤醒 AI 去检查（等输入/已挂起）。
 
 防骚扰设计：①用户手开的终端永不参与（只有工具包装层调 noteAgentActivity，浏览器路径不调）；②一次性——触发后解除武装，agent 再次触碰才重新计时；③纪元内任何输出/输入都重置倒计时；④退出/关闭即拆钟。提醒文案本身就是自包含的 steer 消息（含终端的 id、最近输出、建议的 read/input/key/close 动作），它已告知模型该怎么做；全局终端引导段已下线，不再另占系统提示词。回归：`tests/terminal-idle-test.mjs`（直接实例化 TerminalManager + 小阈值，零 token 不起 server；win32 未验证）。
 
@@ -199,7 +199,7 @@ Windows 下的伪终端销毁存在两大架构陷阱：
 
 ### 尾部限输出管道自动化解 + 快照查询
 
-`makeTerminalBashTool` 会在执行前把模型常写的**尾部限输出/透传管道**（`| tail [-n N|-N]` 不含 `-f`、`| less`、`| more`、`| cat`）拆掉：底层命令直跑（可见终端实时 + 真实退出码），只在返回给模型时按检测到的行数截末尾 N 行；`buildTerminalBashLine` 保留当前 shell 的 `$?` 与 pipefail 配置，不强制取管道首命令，也不把退出码 141 改写为成功。纯函数 `splitTopLevelPipes` / `detectTrailingLimiter` / `detectStdoutRedirect`（处理 `cmd > log 2>&1 | tail -N`：拆掉 tail 后补一个 `tail -N log` 让模型看到日志尾部）。`| grep`/`| head`/`| awk`/`| sed`/`| sort`/`| uniq` 等真过滤/变换**不拆**（拆掉丢语义或崩出海量未过滤输出），`tail -f/--follow` 也不拆，交 prompt 引导模型不用。`terminal(action="read")` 支持 head/tail/search 输出过滤，cursor 仍按原始流推进；内部活力提示的查询使用 `queryTerminalOutput(output, q, running, exitCode)`（带 1-based 行号），终端静默提示回送的最近行数由 `terminalIdleNotifyLines()`（可配 `PI_WEB_TERMINAL_IDLE_LINES`）控制。
+`makeTerminalBashTool` 会在执行前把模型常写的**尾部限输出/透传管道**（`| tail [-n N|-N]` 不含 `-f`、`| less`、`| more`、`| cat`）拆掉：底层命令直跑（可见终端实时 + 真实退出码），只在返回给模型时按检测到的行数截末尾 N 行；`buildTerminalBashLine` 保留当前 shell 的 `$?` 与 pipefail 配置，不强制取管道首命令，也不把退出码 141 改写为成功。纯函数 `splitTopLevelPipes` / `detectTrailingLimiter` / `detectStdoutRedirect`（处理 `cmd > log 2>&1 | tail -N`：拆掉 tail 后补一个 `tail -N log` 让模型看到日志尾部）。`| grep`/`| head`/`| awk`/`| sed`/`| sort`/`| uniq` 等真过滤/变换**不拆**（拆掉丢语义或崩出海量未过滤输出），`tail -f/--follow` 也不拆，交 prompt 引导模型不用。`terminal(action="read")` 支持 head/tail/search 输出过滤，cursor 仍按原始流推进；内部活力提示的查询使用 `queryTerminalOutput(output, q, running, exitCode)`（带 1-based 行号），终端静默提示回送的最近行数由 `terminalIdleNotifyLines()`（可配 `KEEL_TERMINAL_IDLE_LINES`）控制。
 
 ### 行为语义（集中在设置开 + `persist=true`）
 
@@ -235,18 +235,18 @@ macOS 下若服务由 launchd 拉起（`process.ppid === 1`，LaunchAgent/孤儿
 
 ## Windows shell 解析
 
-`terminals.ts` 的 `resolveShell()` 每次创建终端时解析，优先 bash——`PI_WEB_SHELL` 显式 → `$SHELL` → Git Bash（ProgramFiles）→ busybox 兜底（`~/.pi-web/bin/bash.exe`，`ensure-bash.ts` 无 Git Bash 时自动下载 busybox-w32）→ `$COMSPEC` → powershell。与 SDK bash 工具（Git Bash / PATH 上的 bash）保持一致，避免 PowerShell/bash 混用挂死。
+`terminals.ts` 的 `resolveShell()` 每次创建终端时解析，优先 bash——`KEEL_SHELL` 显式 → `$SHELL` → Git Bash（ProgramFiles）→ busybox 兜底（`~/.pi-web/bin/bash.exe`，`ensure-bash.ts` 无 Git Bash 时自动下载 busybox-w32）→ `$COMSPEC` → powershell。与 SDK bash 工具（Git Bash / PATH 上的 bash）保持一致，避免 PowerShell/bash 混用挂死。
 
-bash 工具本身与 pi CLI 同源：`server/bash-tool.ts` 把 `settings.json` 的 `shellPath`（全局 agent 目录 + 项目 `.pi/settings.json`，`SettingsManager.getShellPath()`）透传给 `createLocalBashOperations`，缺失时才是上面那套 Git Bash / PATH 探测（issue #866）。终端面板不读该配置——它只认 `PI_WEB_SHELL`，两者的差异是故意的：终端是给用户看一眼的可见 shell，bash 工具要跟 CLI 行为对齐。
+bash 工具本身与 pi CLI 同源：`server/bash-tool.ts` 把 `settings.json` 的 `shellPath`（全局 agent 目录 + 项目 `.pi/settings.json`，`SettingsManager.getShellPath()`）透传给 `createLocalBashOperations`，缺失时才是上面那套 Git Bash / PATH 探测（issue #866）。终端面板不读该配置——它只认 `KEEL_SHELL`，两者的差异是故意的：终端是给用户看一眼的可见 shell，bash 工具要跟 CLI 行为对齐。
 
 ### node / npm 的 PATH 补齐（后台任务 127 的真正原因）
 
-`job-runner.ts` 的 `pickJobShell()` 起的是**非交互** shell（`bash -c` / `cmd /c`），不读 `.bashrc`；而 Node 装在版本管理器下（fnm / nvm-windows / Volta / Scoop）时，`node` / `npm` 目录恰恰只由 profile 注入（`eval "$(fnm env --use-on-cd)"`）。桌面壳 / 服务管理器给的 PATH 里没有它，于是顶栏「后台任务」面板里 `npm run …` 全部以 `command not found`（127）秒退，而集成终端（`bash -i`）正常 —— 这个差异以前很容易被误判成 job runner 自身的问题。
+`server/bg-tasks/shell.ts` 的 `pickJobShell()` 起的是**非交互** shell（`bash -c` / `cmd /c`），不读 `.bashrc`；而 Node 装在版本管理器下（fnm / nvm-windows / Volta / Scoop）时，`node` / `npm` 目录恰恰只由 profile 注入（`eval "$(fnm env --use-on-cd)"`）。桌面壳 / 服务管理器给的 PATH 里没有它，于是顶栏「后台任务」面板里 `npm run …` 全部以 `command not found`（127）秒退，而集成终端（`bash -i`）正常 —— 这个差异以前很容易被误判成 job runner 自身的问题。
 
 修法分两层，启动时依次执行（`server/index.ts` 紧跟代理初始化之后），对 job runner、bash 工具、PTY 终端、插件 spawn 一次生效：
 
 1. **目录探测（快路径）**：`server/node-path.ts` 的 `augmentNodePath()` 把候选安装目录里**真有 `node(.exe)` / `npm(.cmd)`** 的那些前插进 `process.env.PATH`。候选清单复用 `native-cli-discovery.ts` 的 `installDirectories`（与引擎 CLI 检测同一份：`FNM_MULTISHELL_PATH`、fnm 持久版本降序、nvm / Volta / pnpm / Scoop / 当前 `process.execPath` 所在目录），**只收带 node/npm 的目录**，避免 scoop shims 之类无关目录整体挤到 PATH 前面；已在 PATH 上的跳过、重复调用幂等。启动日志 `[path] prepended node dirs: …`。
-2. **交互式登录 shell 捕获（机制层）**：`server/shell-env.ts` 的 `captureShellPath()`。枚举目录永远补不完（fnm / nvm / asdf / mise / volta 布局无穷，同类产品 ekko-studio 连补两次目录仍未解决机制问题），所以这一层直接**问用户自己的 shell**：POSIX `$SHELL -ilc 'printf ‹marker›%s‹marker› "$PATH"'`，Windows 依次试 `pwsh` / `powershell` 的 `-Command '$env:PATH'`（会加载各自的 `$PROFILE`，注册表 `HKCU\Environment\Path` 里只有版本管理器二进制目录、没有 node，所以不能用注册表代替），失败回落 bash `-ilc`。输出用 uuid marker 定位（只认最后一段，profile 的 banner/告警都在前面）、去 ANSI、校验形状，硬超时 1.5s（`PI_WEB_PATH_CAPTURE_TIMEOUT_MS` 可调，夹 200ms～10s），失败安静回落且 PATH 原样不动；只在「PATH 上确实没有 node/npm」时触发（正常机器零成本），`PI_WEB_PATH_CAPTURE=off` 可关。合并时 shell 的条目在前、当前独有条目补后、大小写不敏感去重；**捕获侧的相对条目（`.`、`node_modules/.bin`）直接丢弃**——它们是 cwd 相关的，焊进全局 PATH 会改掉每个 job 的语义。启动日志 `[path] interactive-shell capture: +N entries (Nms, timeout Nms)`。
+2. **交互式登录 shell 捕获（机制层）**：`server/shell-env.ts` 的 `captureShellPath()`。枚举目录永远补不完（fnm / nvm / asdf / mise / volta 布局无穷，同类产品 ekko-studio 连补两次目录仍未解决机制问题），所以这一层直接**问用户自己的 shell**：POSIX `$SHELL -ilc 'printf ‹marker›%s‹marker› "$PATH"'`，Windows 依次试 `pwsh` / `powershell` 的 `-Command '$env:PATH'`（会加载各自的 `$PROFILE`，注册表 `HKCU\Environment\Path` 里只有版本管理器二进制目录、没有 node，所以不能用注册表代替），失败回落 bash `-ilc`。输出用 uuid marker 定位（只认最后一段，profile 的 banner/告警都在前面）、去 ANSI、校验形状，硬超时 1.5s（`KEEL_PATH_CAPTURE_TIMEOUT_MS` 可调，夹 200ms～10s），失败安静回落且 PATH 原样不动；只在「PATH 上确实没有 node/npm」时触发（正常机器零成本），`KEEL_PATH_CAPTURE=off` 可关。合并时 shell 的条目在前、当前独有条目补后、大小写不敏感去重；**捕获侧的相对条目（`.`、`node_modules/.bin`）直接丢弃**——它们是 cwd 相关的，焊进全局 PATH 会改掉每个 job 的语义。启动日志 `[path] interactive-shell capture: +N entries (Nms, timeout Nms)`。
 
 **`-i` 不能省**：`-lc` 只读 `.zprofile` / `.bash_profile`，读不到 `.zshrc` / `.bashrc`，而 `fnm env` 恰恰写在后者（本机 `~/.bashrc` 第 3 行）。业界同款实现：VS Code `getResolvedShellEnv()`（`src/vs/platform/shell/node/shellEnv.ts`，`['-i','-l','-c']` + marker + 超时 + promise 缓存，**Windows 直接跳过**）、Zed `util::shell_env::capture`（同一思路，Windows 把 `Path` 归一成 `PATH`）、ekko-studio PR #3698（把 `-lc` 改 `-ilc` 并 memoize，否则一次状态查询 spawn 十几个 shell）。本机实测：`bash -ilc` 168ms、`powershell -Command` 179ms（`-NoProfile` 109ms），均有缓存选项。回归：`tests/unit/node-path.test.ts`、`tests/unit/shell-env.test.ts`。
 

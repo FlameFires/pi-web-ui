@@ -81,11 +81,11 @@ try {
 	proc = spawn(process.execPath, [join(repoRoot, "dist", "server", "index.js")], {
 		env: {
 			...process.env,
-			PI_WEB_PORT: String(PORT),
-			PI_WEB_TOOL_LAZY_LOADING: "0",
-			PI_WEB_DATA_DIR: dataDir,
-			PI_WEB_CWD: repoRoot,
-			PI_WEB_PLUGIN_CATALOG_URL: process.env.PI_WEB_PLUGIN_CATALOG_URL ?? "",
+			KEEL_PORT: String(PORT),
+			KEEL_TOOL_LAZY_LOADING: "0",
+			KEEL_DATA_DIR: dataDir,
+			KEEL_CWD: repoRoot,
+			KEEL_PLUGIN_CATALOG_URL: process.env.KEEL_PLUGIN_CATALOG_URL ?? "",
 		},
 		stdio: ["ignore", "pipe", "pipe"],
 	});

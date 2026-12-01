@@ -356,24 +356,70 @@ export function extractAcpToolOutput(
 	};
 }
 
-/** Converts ACP `session/prompt` usage + optional `usage_update` window size into `AgentTurnUsage`. */
+/**
+ * `session/prompt` 的用量与同一回合 `usage_update` 的上下文信息。
+ */
+export interface AcpUsageOptions {
+	/** `usage_update.size`：引擎报的上下文窗口。 */
+	contextWindow?: number;
+	/** `usage_update.used`：最近一次 API 调用的 prompt+output，即上下文占用。 */
+	contextUsed?: number;
+	/** `usage_update.cost`：会话累计成本读数（不是本回合增量）。 */
+	cost?: { amount?: number; currency?: string };
+	/**
+	 * 适配器报的 `inputTokens` 是否已经包含缓存计数（默认 true = 含）。
+	 *
+	 * agy（Gemini 的 `promptTokenCount` 含 cached）需要再减一次；claude 与 codex 适配器
+	 * 已经减过了（Anthropic 的 `input_tokens` 不含缓存计数，codex-acp 的 `toTokenCount()`
+	 * 也自己减了 `cachedInputTokens` + `cacheWriteInputTokens`），再减一次就会把输入 token
+	 * 少算成 `input - cached`。
+	 */
+	inputIncludesCache?: boolean;
+}
+
+/**
+ * Converts ACP `session/prompt` usage (+ the turn's `usage_update`) into `AgentTurnUsage`.
+ *
+ * Context occupancy comes from `usage_update.used` — the *last* API call's
+ * prompt+output. `usage.totalTokens` is the turn's accumulated spend across every
+ * tool-call iteration, so it is only a fallback: as occupancy it would count the
+ * same conversation prefix once per iteration and inflate the bar.
+ */
 export function parseAcpUsage(
 	resultUsage: AcpUsagePayload | undefined,
-	contextWindow?: number,
+	options: AcpUsageOptions = {},
 ): AgentTurnUsage | undefined {
-	if (!resultUsage && !contextWindow) return undefined;
+	const { contextWindow, contextUsed, cost, inputIncludesCache = true } = options;
+	if (!resultUsage && !contextWindow && contextUsed === undefined && !cost) return undefined;
 	const u = resultUsage ?? {};
 	const cached = Number(u.cachedReadTokens ?? 0);
 	const rawInput = Number(u.inputTokens ?? 0);
+	const costUSD = acpCostOf(cost);
 	const usage: AgentTurnUsage = {
-		inputTokens: Math.max(0, rawInput - cached),
+		inputTokens: Math.max(0, inputIncludesCache ? rawInput - cached : rawInput),
 		cacheReadTokens: cached,
 		...(u.cachedWriteTokens ? { cacheWriteTokens: Number(u.cachedWriteTokens) } : {}),
 		outputTokens: Number(u.outputTokens ?? 0),
-		...(typeof u.totalTokens === "number" ? { contextTokens: u.totalTokens } : {}),
+		...(typeof contextUsed === "number" && Number.isFinite(contextUsed)
+			? { contextTokens: contextUsed }
+			: typeof u.totalTokens === "number"
+				? { contextTokens: u.totalTokens }
+				: {}),
 		...(contextWindow ? { contextWindow } : {}),
+		...(costUSD !== undefined ? { costUSD, costBasis: "cumulative" as const } : {}),
 	};
 	return usage;
+}
+
+/**
+ * `usage_update.cost` 是引擎**会话累计**成本（claude 适配器直接用 CLI 的 `total_cost_usd`）。
+ * 只认 USD：其它币种没法定价，宁可不报也不要错算。
+ */
+function acpCostOf(cost: AcpUsageOptions["cost"]): number | undefined {
+	const amount = cost?.amount;
+	if (typeof amount !== "number" || !Number.isFinite(amount) || amount < 0) return undefined;
+	const currency = (cost?.currency ?? "USD").trim().toUpperCase();
+	return currency === "USD" ? amount : undefined;
 }
 
 /** Selects the best matching ACP permission option for an approve/deny decision. */

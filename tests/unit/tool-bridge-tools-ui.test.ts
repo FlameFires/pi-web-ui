@@ -7,12 +7,12 @@ import {
 import type { UiBridgedToolInfo, UiToolBridgeState } from "../../web/src/types.js";
 
 const state: UiToolBridgeState = {
-	engine: "dsh",
+	engine: "codex",
 	enabled: true,
 	disabledHostTools: ["browser_page"],
 	disabledPluginTools: ["plugin_echo"],
 	supported: true,
-	transport: "dsh-rpc",
+	transport: "http-mcp",
 	tools: [],
 };
 const host = { name: "browser_page", source: "host" } as UiBridgedToolInfo;
@@ -26,13 +26,13 @@ describe("tool bridge controls", () => {
 		expect(isToolBridgeToolEnabled(plugin, state)).toBe(false);
 		expect(isToolBridgeToolEnabled(mcp, state)).toBe(true);
 		expect(toggleToolBridgeTool(host, true, state)).toEqual({
-			engine: "dsh",
+			engine: "codex",
 			enabled: true,
 			disabledHostTools: [],
 			disabledPluginTools: ["plugin_echo"],
 		});
 		expect(toggleToolBridgeTool(mcp, false, state)).toEqual({
-			engine: "dsh",
+			engine: "codex",
 			enabled: true,
 			disabledHostTools: ["browser_page"],
 			disabledPluginTools: ["plugin_echo", "mcp__demo__ping"],
@@ -41,19 +41,19 @@ describe("tool bridge controls", () => {
 
 	it("locks engine-native tools and bulk changes only requested bridge tools", () => {
 		expect(toggleToolBridgeTool(native, false, state)).toEqual({
-			engine: "dsh",
+			engine: "codex",
 			enabled: true,
 			disabledHostTools: ["browser_page"],
 			disabledPluginTools: ["plugin_echo"],
 		});
 		expect(setToolBridgeToolsEnabled([host, mcp, native], true, state)).toEqual({
-			engine: "dsh",
+			engine: "codex",
 			enabled: true,
 			disabledHostTools: [],
 			disabledPluginTools: ["plugin_echo"],
 		});
 		expect(setToolBridgeToolsEnabled([plugin, mcp], false, state)).toEqual({
-			engine: "dsh",
+			engine: "codex",
 			enabled: true,
 			disabledHostTools: ["browser_page"],
 			disabledPluginTools: ["plugin_echo", "mcp__demo__ping"],

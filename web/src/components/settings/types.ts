@@ -3,8 +3,6 @@ import type { ThemeInfo } from "../../theme";
 import type { TtsSettings } from "../../tts";
 import type {
 	CommandDef,
-	DshMarketPlugin,
-	DshPatchFileInfo,
 	DshPermissionOption,
 	RemoteMcpServer,
 	RemoteSkillSummary,
@@ -73,13 +71,6 @@ export interface SettingsModalProps {
 			grantedAt: number;
 			session?: boolean;
 		}[];
-		dshPatches: { patchDir: string; files: DshPatchFileInfo[] } | null;
-		dshMarket: {
-			count: number;
-			updated?: string;
-			categories: Record<string, { en: string; zh: string }>;
-			plugins: DshMarketPlugin[];
-		} | null;
 		dshPresets: { presets: UiAgentPreset[]; defaultPreset: string } | null;
 		dshPermission: { options: DshPermissionOption[]; defaultPreset: string } | null;
 		terminals: {
@@ -144,14 +135,12 @@ export type SettingsTab =
 	| "quick"
 	| "markers"
 	| "skills"
-	| "dsh-extensions"
 	| "plugins"
 	| "mcp"
 	| "layout"
 	| "review"
 	| "vision"
 	| "presets"
-	| "dsh-presets"
 	| "subagent-templates"
 	| "device-collab"
 	| "desktop";

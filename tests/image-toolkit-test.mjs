@@ -544,7 +544,7 @@ async function partB() {
 	};
 	try {
 		proc = spawn(process.execPath, [join(ROOT, "dist", "server", "index.js")], {
-			env: { ...process.env, PI_WEB_PORT: String(PORT), PI_WEB_DATA_DIR: dataDir, PI_WEB_CWD: cwd },
+			env: { ...process.env, KEEL_PORT: String(PORT), KEEL_DATA_DIR: dataDir, KEEL_CWD: cwd },
 			stdio: ["ignore", "pipe", "pipe"],
 		});
 		proc.stderr.on("data", (d) => process.stderr.write(`[server] ${d}`));

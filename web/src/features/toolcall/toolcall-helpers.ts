@@ -11,8 +11,6 @@ import { openFilePreviewList } from "../../file-preview-bridge";
 import type { ToolArgHints } from "../../tool-args";
 import type { KillBashHandler, ToolStatusClass, ToolView } from "./toolcall-types";
 
-export const BG_TOOL_NAMES: ReadonlySet<string> = new Set(["bg_run", "bg_status", "bg_logs", "bg_result", "bg_kill"]);
-
 export function formatDuration(ms?: number): string {
 	if (ms === undefined || ms < 0 || !Number.isFinite(ms)) return "";
 	if (ms < 1000) return `${Math.round(ms)}ms`;

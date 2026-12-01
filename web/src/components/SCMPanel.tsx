@@ -50,12 +50,12 @@ export function ScmPanel({
 	const t = useT();
 	const { locale } = useI18n();
 	const tabs = useAppField("tabs");
-	// `git` tab 未启用的实例（PI_WEB_TABS）上，服务端会拒 `scm_data` 系列请求；
+	// `git` tab 未启用的实例（KEEL_TABS）上，服务端会拒 `scm_data` 系列请求；
 	// 客户端不再“发出去等一辈子”，而是直接说清楚（issue #980）。
 	const gitTabEnabled = !tabs || tabs.includes("git");
 	const gitTabDisabledText = isZhLocale(locale)
-		? "Git 页面未在此实例启用（PI_WEB_TABS）"
-		: "The Git tab is not enabled on this instance (PI_WEB_TABS)";
+		? "Git 页面未在此实例启用（KEEL_TABS）"
+		: "The Git tab is not enabled on this instance (KEEL_TABS)";
 	const busyTimeoutText = isZhLocale(locale)
 		? "查询超时：服务端没有回应"
 		: "Query timed out — the server did not reply";

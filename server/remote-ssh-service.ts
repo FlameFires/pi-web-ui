@@ -1653,7 +1653,7 @@ fi
 			prepareBootstrap?: (script: string) => Promise<{ command: string; skipHandshake?: boolean }>;
 		} = {},
 	): Promise<import("node-pty").IPty> {
-		const validName = (key: string) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(key) && !key.startsWith("PI_WEB_BOOTSTRAP_");
+		const validName = (key: string) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(key) && !key.startsWith("KEEL_BOOTSTRAP_");
 		if (!command.file || !command.file.startsWith("/") || /[\x00-\x1f\x7f]/.test(command.file))
 			throw new Error("Remote command requires an absolute POSIX executable path");
 		if (command.args.some((arg) => typeof arg !== "string" || arg.includes("\0")))
@@ -1669,7 +1669,7 @@ fi
 			if (value !== undefined) assignments.push(`export ${key}=${shellQuotePosix(value)}`);
 		}
 		const nonce = randomBytes(24).toString("hex");
-		const heredoc = `PI_WEB_FILE_${nonce}`;
+		const heredoc = `KEEL_FILE_${nonce}`;
 		const writes: string[] = [];
 		for (const file of command.files ?? []) {
 			if (!file.path.startsWith("/") || /[\x00-\x1f\x7f]/.test(file.path))
@@ -1685,9 +1685,9 @@ ${heredoc}`,
 		}
 		let payload = [...writes, ...assignments].join("\n") + "\n";
 		if (Buffer.byteLength(payload, "utf8") > 64 * 1024) throw new Error("Remote environment exceeds 64 KiB");
-		const ready = `__PI_WEB_READY_${nonce}__`;
-		const started = `__PI_WEB_STARTED_${nonce}__`;
-		const delimiter = `PI_WEB_END_${nonce}`;
+		const ready = `__KEEL_READY_${nonce}__`;
+		const started = `__KEEL_STARTED_${nonce}__`;
+		const delimiter = `KEEL_END_${nonce}`;
 		if (payload.split("\n").includes(delimiter)) throw new Error("Invalid remote environment delimiter");
 		const signal = options.signal;
 		return new Promise((resolve, reject) => {
@@ -1857,23 +1857,23 @@ ${heredoc}`,
 						'case "$(uname -s)" in Linux|Darwin|FreeBSD|OpenBSD|NetBSD|DragonFly|SunOS|AIX) ;; *) exit 125;; esac',
 						`cd ${shellQuotePosix(cwd)} || exit 125`,
 						`[ -f ${shellQuotePosix(command.file)} ] && [ -x ${shellQuotePosix(command.file)} ] || exit 126`,
-						"PI_WEB_BOOTSTRAP_TTY=$(stty -g) || exit 125",
-						`trap 'stty "$PI_WEB_BOOTSTRAP_TTY" 2>/dev/null' 0`,
+						"KEEL_BOOTSTRAP_TTY=$(stty -g) || exit 125",
+						`trap 'stty "$KEEL_BOOTSTRAP_TTY" 2>/dev/null' 0`,
 						"stty -echo -echonl -icanon -isig -ixon -icrnl -inlcr -igncr min 1 time 0 || exit 125",
 						`printf '\\n%s\\n' ${shellQuotePosix(ready)}`,
-						"PI_WEB_BOOTSTRAP_PAYLOAD=",
-						"PI_WEB_BOOTSTRAP_DONE=",
-						"while IFS= read -r PI_WEB_BOOTSTRAP_LINE; do",
-						`  if [ "$PI_WEB_BOOTSTRAP_LINE" = ${shellQuotePosix(delimiter)} ]; then PI_WEB_BOOTSTRAP_DONE=1; break; fi`,
-						'  PI_WEB_BOOTSTRAP_PAYLOAD="$PI_WEB_BOOTSTRAP_PAYLOAD$PI_WEB_BOOTSTRAP_LINE',
+						"KEEL_BOOTSTRAP_PAYLOAD=",
+						"KEEL_BOOTSTRAP_DONE=",
+						"while IFS= read -r KEEL_BOOTSTRAP_LINE; do",
+						`  if [ "$KEEL_BOOTSTRAP_LINE" = ${shellQuotePosix(delimiter)} ]; then KEEL_BOOTSTRAP_DONE=1; break; fi`,
+						'  KEEL_BOOTSTRAP_PAYLOAD="$KEEL_BOOTSTRAP_PAYLOAD$KEEL_BOOTSTRAP_LINE',
 						'"',
-						'  [ "${#PI_WEB_BOOTSTRAP_PAYLOAD}" -le 65536 ] || exit 125',
+						'  [ "${#KEEL_BOOTSTRAP_PAYLOAD}" -le 65536 ] || exit 125',
 						"done",
-						'[ "$PI_WEB_BOOTSTRAP_DONE" = 1 ] || exit 125',
-						'stty "$PI_WEB_BOOTSTRAP_TTY" || exit 125',
+						'[ "$KEEL_BOOTSTRAP_DONE" = 1 ] || exit 125',
+						'stty "$KEEL_BOOTSTRAP_TTY" || exit 125',
 						"trap - 0",
-						'eval "$PI_WEB_BOOTSTRAP_PAYLOAD" || exit 125',
-						"unset PI_WEB_BOOTSTRAP_PAYLOAD PI_WEB_BOOTSTRAP_LINE PI_WEB_BOOTSTRAP_DONE PI_WEB_BOOTSTRAP_TTY",
+						'eval "$KEEL_BOOTSTRAP_PAYLOAD" || exit 125',
+						"unset KEEL_BOOTSTRAP_PAYLOAD KEEL_BOOTSTRAP_LINE KEEL_BOOTSTRAP_DONE KEEL_BOOTSTRAP_TTY",
 						`printf '\\n%s\\n' ${shellQuotePosix(started)}`,
 						`exec ${[command.file, ...command.args].map(shellQuotePosix).join(" ")}`,
 					].join("\n");

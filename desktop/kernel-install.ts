@@ -97,7 +97,7 @@ export function runKernelCli(
 	return new Promise<KernelCliResult>((resolvePromise) => {
 		const child = spawnImpl(options.nodePath ?? process.execPath, [cli, ...args], {
 			stdio: ["ignore", "pipe", "pipe"],
-			env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", PI_WEB_LAUNCHED_BY: "desktop" },
+			env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", KEEL_LAUNCHED_BY: "desktop" },
 			windowsHide: true,
 		});
 		let stdout = "";

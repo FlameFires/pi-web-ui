@@ -28,7 +28,7 @@ const check = (name, cond, extra = "") => {
 };
 
 if (!CHROME_PATH) {
-	console.log("SKIP: 未找到 Chrome（设 PI_WEB_CHROME 指定）");
+	console.log("SKIP: 未找到 Chrome（设 KEEL_CHROME 指定）");
 	process.exit(0);
 }
 
@@ -66,9 +66,9 @@ async function startServer() {
 		cwd: REPO,
 		env: {
 			...process.env,
-			PI_WEB_PORT: String(PORT),
-			PI_WEB_CWD: WORK,
-			PI_WEB_DATA_DIR: DATA_DIR,
+			KEEL_PORT: String(PORT),
+			KEEL_CWD: WORK,
+			KEEL_DATA_DIR: DATA_DIR,
 			PI_CODING_AGENT_SESSION_DIR: join(AGENT_DIR, "sessions"),
 		},
 		stdio: ["ignore", "pipe", "pipe"],

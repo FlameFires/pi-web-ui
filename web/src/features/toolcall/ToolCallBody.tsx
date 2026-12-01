@@ -9,7 +9,7 @@ import type { parseCodemodeArgs, parseDelegateArgs, parseQuestionnaireArgs } fro
 import { QuestionnaireCard } from "../../components/QuestionnaireCard";
 import { FileChangeCard } from "../../components/FileChangeCard";
 import { BgTaskCluster } from "../../components/BgTaskCluster";
-import type { parseBgTaskSnapshot } from "../../bg-task-list";
+import type { BgTaskEntry } from "../../bg-task-entry";
 import { CodemodeCard } from "./CodemodeCard";
 import { DelegateBrief, TerminalCommand, ToolSearchDetails } from "./ToolCallSubcards";
 import type { ToolStatusState } from "./toolcall-helpers";
@@ -29,7 +29,7 @@ export function ToolCallBody({
 	isFileChange,
 	bashCommand,
 	hasBgCluster,
-	bgTaskSnapshot,
+	bgTaskEntries,
 	hasBotDraftDetail,
 	uiToolCardFooter,
 	onUiAction,
@@ -48,7 +48,7 @@ export function ToolCallBody({
 	isFileChange: boolean;
 	bashCommand?: string;
 	hasBgCluster: boolean;
-	bgTaskSnapshot: ReturnType<typeof parseBgTaskSnapshot> | null;
+	bgTaskEntries: BgTaskEntry[];
 	hasBotDraftDetail: boolean;
 	uiToolCardFooter?: UiSlotEntry[];
 	onUiAction?: (item: UiSlotEntry, value?: string) => void;
@@ -101,13 +101,8 @@ export function ToolCallBody({
 				)
 			)}
 			{block.name === "tool_search" && <ToolSearchDetails details={view.result?.details} />}
-			{hasBgCluster && bgTaskSnapshot && (
-				<BgTaskCluster
-					snapshot={bgTaskSnapshot}
-					rawOutput={output}
-					isError={isError}
-					running={running || waitingModel}
-				/>
+			{hasBgCluster && (
+				<BgTaskCluster entries={bgTaskEntries} rawOutput={output} isError={isError} running={running || waitingModel} />
 			)}
 			{output.length > 0 && !(isQuestionnaire && questionnaireArgs) && !hasBotDraftDetail && !hasBgCluster && (
 				<div className="toolcall-output">

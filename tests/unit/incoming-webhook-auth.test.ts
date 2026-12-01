@@ -9,7 +9,7 @@ import { isCanvasHookRequest } from "../../server/canvas/canvas-hooks.js";
 /**
  * 入站 webhook 自带 token：主 Web app 的全局认证必须按这一条放行。
  *
- * 历史缺陷：配置了 `PI_WEB_TOKEN` 的部署里，公网回调被主 app 的登录闸门提前拒成 401，
+ * 历史缺陷：配置了 `KEEL_TOKEN` 的部署里，公网回调被主 app 的登录闸门提前拒成 401，
  * Hub 侧的验签根本没机会跑；当时的 e2e 测试只起独立 Hub，测不到主 app 这一层。
  * 这里补两层守卫：
  *   1) 纯函数：哪些请求算「自带凭据」，且不能把豁免放宽到别的 rooms 路由；

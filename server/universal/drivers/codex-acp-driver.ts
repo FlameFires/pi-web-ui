@@ -75,6 +75,14 @@ export class CodexAcpDriver extends AcpAgentDriver {
 		return "Codex ACP";
 	}
 
+	/**
+	 * codex-acp 的 `toTokenCount()` 已把 `cachedInputTokens` + `cacheWriteInputTokens` 从
+	 * `inputTokens` 里扣掉，再减一次会重复扣缓存。
+	 */
+	protected override get acpUsageInputIncludesCache(): boolean {
+		return false;
+	}
+
 	protected override getCurrentModel(): string {
 		return this.model;
 	}

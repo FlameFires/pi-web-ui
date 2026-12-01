@@ -40,14 +40,10 @@ const DisplayTab = lazy(() => import("./settings/DisplayTab").then((m) => ({ def
 const SoundTab = lazy(() => import("./settings/SoundTab").then((m) => ({ default: m.SoundTab })));
 const QuickTab = lazy(() => import("./settings/QuickTab").then((m) => ({ default: m.QuickTab })));
 const SkillsTab = lazy(() => import("./settings/SkillsTab").then((m) => ({ default: m.SkillsTab })));
-const DshExtensionsTab = lazy(() =>
-	import("./settings/DshExtensionsTab").then((m) => ({ default: m.DshExtensionsTab })),
-);
 const LayoutTab = lazy(() => import("./settings/LayoutTab").then((m) => ({ default: m.LayoutTab })));
 const PluginsTab = lazy(() => import("./settings/PluginsTab").then((m) => ({ default: m.PluginsTab })));
 const ReviewTab = lazy(() => import("./settings/ReviewTab").then((m) => ({ default: m.ReviewTab })));
 const VisionTab = lazy(() => import("./settings/VisionTab").then((m) => ({ default: m.VisionTab })));
-const DshPresetsTab = lazy(() => import("./settings/DshPresetsTab").then((m) => ({ default: m.DshPresetsTab })));
 const PresetsTab = lazy(() => import("./settings/PresetsTab").then((m) => ({ default: m.PresetsTab })));
 const McpServersPanel = lazy(() => import("./McpServersPanel").then((m) => ({ default: m.McpServersPanel })));
 const SubagentTemplatesTab = lazy(() =>
@@ -116,7 +112,6 @@ function LoadedSettingsModal({
 	} = useSettingsSync(serverSettings, (patch) => appSend({ type: "set_settings", ...patch } as never));
 	const { engine, managed } = useAppGlobals();
 	const engines = useEngineStatuses();
-	const isDsh = engine === "dsh";
 	const isClaude = engine === "claude";
 	const isCodex = engine === "codex";
 	const isPi = engine === "pi";
@@ -140,13 +135,6 @@ function LoadedSettingsModal({
 		railRef.current?.querySelector(".settings-tab.active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
 	}, [tab]);
 
-	useEffect(() => {
-		if (isDsh) {
-			appSend({ type: "dsh_patches_list" });
-			appSend({ type: "dsh_market_fetch" });
-		}
-	}, [isDsh]);
-
 	const [presetShareFor, setPresetShareFor] = useState<{ name: string; tab: PresetShareTab } | null>(null);
 	const { count: phCount, refresh: refreshPhCount } = usePromptHistoryCount(tab);
 
@@ -163,7 +151,7 @@ function LoadedSettingsModal({
 		? (settings.disabledAgentTools ?? []).length
 		: (settings.toolBridge?.disabledHostTools.length ?? 0) + (settings.toolBridge?.disabledPluginTools.length ?? 0);
 
-	const piPresetId = isDsh ? null : (chat.dshPresets?.defaultPreset ?? null);
+	const piPresetId = chat.dshPresets?.defaultPreset ?? null;
 	const piPresetFiltering = !!piPresetId && piPresetId !== "standard";
 	const piPresetAllowed: Set<string> = piPresetFiltering
 		? new Set(
@@ -235,7 +223,6 @@ function LoadedSettingsModal({
 	const { tabs, filteredTabs, mobileGroups, mobileResults, groupLabels } = useSettingsNav({
 		engine,
 		isPi,
-		isDsh,
 		isClaude,
 		isCodex,
 		inDesktopShell,
@@ -496,7 +483,6 @@ function LoadedSettingsModal({
 									engines={engines}
 									isClaude={isClaude}
 									isCodex={isCodex}
-									isDsh={isDsh}
 									nativeCliInheritModel={settings.nativeCliInheritModel}
 									onPatchInheritModel={(nativeCliInheritModel) => setPartial({ nativeCliInheritModel })}
 									onOpenManageModels={onOpenManageModels}
@@ -507,7 +493,6 @@ function LoadedSettingsModal({
 								<PromptTab
 									settings={settings}
 									serverSettings={serverSettings}
-									isDsh={isDsh}
 									onPatch={setPartial}
 									onJumpToModels={() => handleTabChange("models")}
 									onOpenPresetShare={setPresetShareFor}
@@ -515,7 +500,7 @@ function LoadedSettingsModal({
 							)}
 							{tab === "quick-ask" && <QuickAskSettings settings={settings} onChange={setPartial} />}
 							{tab === "bots" && <BotDraftSettings settings={settings} onChange={setPartial} />}
-							{tab === "scheduler" && !isDsh && (
+							{tab === "scheduler" && (
 								<SchedulerPanel
 									tasks={chat.schedulerTasks}
 									cwd={chat.state?.cwd ?? ""}
@@ -528,7 +513,6 @@ function LoadedSettingsModal({
 									settings={settings}
 									plugins={chat.plugins}
 									dshPermission={chat.dshPermission}
-									isDsh={isDsh}
 									isClaude={isClaude}
 									isCodex={isCodex}
 									piPresetFiltering={piPresetFiltering}
@@ -566,7 +550,6 @@ function LoadedSettingsModal({
 							{tab === "skills" && (
 								<SkillsTab
 									settings={settings}
-									isDsh={isDsh}
 									piPresetFiltering={piPresetFiltering}
 									piPresetId={piPresetId}
 									piPresetName={piPresetName}
@@ -574,13 +557,11 @@ function LoadedSettingsModal({
 									onPatch={setPartial}
 								/>
 							)}
-							{tab === "dsh-extensions" && <DshExtensionsTab dshMarket={chat.dshMarket} dshPatches={chat.dshPatches} />}
 							{tab === "layout" && (
 								<LayoutTab
 									layout={settings.uiLayout}
 									uiSlots={uiSlots}
 									uiDiagnostics={uiDiagnostics}
-									isDsh={isDsh}
 									onUpdateLayout={(uiLayout) => setPartial({ uiLayout })}
 									onOpenIconEdit={onOpenIconEdit}
 								/>
@@ -601,21 +582,11 @@ function LoadedSettingsModal({
 								<ReviewTab
 									settings={settings}
 									delegateMode={chat.state?.delegateMode === true}
-									isDsh={isDsh}
 									onPatch={setPartial}
 									onToggleReviewSkill={toggleReviewSkill}
 								/>
 							)}
 							{tab === "vision" && <VisionTab settings={settings} onPatch={setPartial} />}
-							{tab === "dsh-presets" && isDsh && (
-								<DshPresetsTab
-									dshPresets={chat.dshPresets}
-									dshPermission={chat.dshPermission}
-									showPresetConfig={showPresetConfig}
-									defaultAgentPresetDesc={defaultAgentPresetDesc}
-									hasUserAgentPreset={hasUserAgentPreset}
-								/>
-							)}
 							{tab === "presets" && isPi && <PresetsTab presets={settings.presets} onSharePreset={setPresetShareFor} />}
 							{tab === "mcp" && <McpServersPanel settings={settings} chat={chat} />}
 							{tab === "subagent-templates" && (
@@ -623,7 +594,7 @@ function LoadedSettingsModal({
 							)}
 							{tab === "device-collab" && isPi && <DeviceExecutionSettings onNotice={() => triggerSyncState()} />}
 							{tab === "desktop" && inDesktopShell && <DesktopAppSettings plugins={chat.plugins} />}
-							{tab === "approval-rules" && !isDsh && <ApprovalRulesTab approvalRules={settings.approvalRules} />}
+							{tab === "approval-rules" && <ApprovalRulesTab approvalRules={settings.approvalRules} />}
 						</Suspense>
 					</div>
 				</div>

@@ -6,7 +6,7 @@ export function distEntry(repoRoot) {
 	return join(repoRoot, "dist", "server", "index.js");
 }
 
-export const PREBUILT_ENV = "PI_WEB_SMOKE_PREBUILT";
+export const PREBUILT_ENV = "KEEL_SMOKE_PREBUILT";
 
 /**
  * 保证 `dist/` 可用。套件内直接返回（runner 已构建），单跑时自己构建一次。

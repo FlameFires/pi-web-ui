@@ -53,14 +53,14 @@ const server = spawn(process.execPath, ["dist/server/index.js", "--port", String
 	cwd: root,
 	env: {
 		...process.env,
-		PI_WEB_HOST: "127.0.0.1",
-		PI_WEB_PORT: String(port),
-		PI_WEB_DATA_DIR: dataDir,
+		KEEL_HOST: "127.0.0.1",
+		KEEL_PORT: String(port),
+		KEEL_DATA_DIR: dataDir,
 		// 会话存于 <agentDir>/sessions：指到临时目录，否则会加载使用者真实对话，
 		// 恢复的视图会盖住首屏标签，让断言变成随机失败。
 		PI_CODING_AGENT_DIR: mkdtempSync(join(dataDir, "agent-")),
-		PI_WEB_PLUGIN_CATALOG_URL: "off",
-		PI_WEB_SDK: "bundled",
+		KEEL_PLUGIN_CATALOG_URL: "off",
+		KEEL_SDK: "bundled",
 	},
 	stdio: ["ignore", log, log],
 	windowsHide: true,

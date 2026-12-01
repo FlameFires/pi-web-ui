@@ -34,9 +34,9 @@ let server = spawn("node", ["dist/server/index.js"], {
 	cwd: REPO_ROOT,
 	env: {
 		...process.env,
-		PI_WEB_PORT: String(PORT),
-		PI_WEB_CWD: WS_DIR,
-		PI_WEB_DATA_DIR: DATA_DIR,
+		KEEL_PORT: String(PORT),
+		KEEL_CWD: WS_DIR,
+		KEEL_DATA_DIR: DATA_DIR,
 	},
 	stdio: ["ignore", "ignore", "pipe"],
 });
@@ -55,9 +55,9 @@ for (let attempt = 0; attempt < 2 && !(await portUp(PORT)); attempt++) {
 		cwd: REPO_ROOT,
 		env: {
 			...process.env,
-			PI_WEB_PORT: String(PORT),
-			PI_WEB_CWD: WS_DIR,
-			PI_WEB_DATA_DIR: DATA_DIR,
+			KEEL_PORT: String(PORT),
+			KEEL_CWD: WS_DIR,
+			KEEL_DATA_DIR: DATA_DIR,
 		},
 		stdio: ["ignore", "ignore", "pipe"],
 	});

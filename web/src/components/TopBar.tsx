@@ -42,9 +42,10 @@ import { pluginDisplayName } from "../plugin-name";
 import { formatCostDisplay } from "../cost-format";
 import { isZhLocale, useI18n, localeShort } from "../i18n";
 import { useQuietMode, saveQuietModeSettings } from "../quiet-mode";
+import { useBgTasks } from "../bg-task-state";
 import { isPluginViewItem, setPluginViewOrder, setPluginViewPinned, type UiSlotEntry } from "../ui-slots";
 import { sortOverflowMenuItems } from "../topbar-fit";
-import { appSend, useEngineCapabilities, useIsDsh } from "../app-globals";
+import { appSend, useEngineCapabilities } from "../app-globals";
 import { PluginMenu } from "./PluginMenu";
 import { LocaleModal } from "./LocaleModal";
 import { focusComposer } from "../composer-bridge";
@@ -80,6 +81,8 @@ interface TopBarProps {
 	/** 终端 / 源码管理是开关式面板：高亮跟着"开着没有"走，不再只看当前 view。 */
 	termOpen?: boolean;
 	gitOpen?: boolean;
+	/** 工作树浮层开着没有（它不再是一个 view）。 */
+	worktreesOpen?: boolean;
 	onViewChange: (view: ViewName, opts?: { skipAutoCreate?: boolean }) => void;
 	plugins: {
 		id: string;
@@ -131,6 +134,7 @@ export function TopBar({
 	view,
 	termOpen = false,
 	gitOpen = false,
+	worktreesOpen = false,
 	plugins,
 	uiPrimary,
 	uiOverflow,
@@ -158,12 +162,12 @@ export function TopBar({
 	const { locale, setLocale, t, packs } = useI18n();
 	// 安静模式的快捷开关（issue #956）：与 zen mode 同形的一键 flip-flop，偏好走 quiet-mode.ts 单源。
 	const quietMode = useQuietMode();
+	const bgTasks = useBgTasks(chat.state?.messages, chat.state?.conversationId);
 	const [topbarMenuOpen, setTopbarMenuOpen] = useState(false);
 	const [browserPanelOpen, setBrowserPanelOpen] = useState(false);
 	const [pluginMenuAnchor, setPluginMenuAnchor] = useState<{ rect: DOMRect; el: HTMLElement } | null>(null);
-	const isDsh = useIsDsh();
 	const capabilities = useEngineCapabilities();
-	const supportsEphemeral = Boolean(capabilities.ephemeralChat !== false && !isDsh);
+	const supportsEphemeral = Boolean(capabilities.ephemeralChat !== false);
 	const cwdClickTimerRef = useRef<number | null>(null);
 	useEffect(() => {
 		return () => {
@@ -177,7 +181,7 @@ export function TopBar({
 	/**
 	 * 是否显示「对话」回退标签。聊天区一直是中间那一块，终端 / 源码管理只是面板打开
 	 * （再点一次同一个按钮就收起），所以这两个抽屉下不需要一个"回对话"的标签；
-	 * canvas / 设备 / 工作树 / 插件页才是真的换页，那时候要留一个回来。
+	 * canvas / 设备 / 插件页才是真的换页，那时候要留一个回来（工作树是浮层，聊天区没被顶掉）。
 	 */
 	const chatTabVisible = view !== "chat" && view !== "native-cli" && view !== "terminal" && view !== "git";
 	const pinnedOverflowItems = [...(uiOverflow ?? [])].filter(
@@ -339,7 +343,7 @@ export function TopBar({
 		"host:worktrees": chat.state?.worktree ? (
 			<button
 				type="button"
-				className={`tb-tab${view === "worktrees" ? " active" : ""}`}
+				className={`tb-tab${view === "worktrees" || worktreesOpen ? " active" : ""}`}
 				title={t("worktreeViewTitle")}
 				onClick={() => onViewChange("worktrees")}
 			>
@@ -516,7 +520,11 @@ export function TopBar({
 			<button type="button" className="chip bg-task-chip" data-tip={t("bgTasksTip")} onClick={onOpenBgTasks}>
 				<FiLayers />
 				<span className="chip-sub">{t("bgTasks")}</span>
-				{chat.bgServers.length > 0 && <span className="bg-task-badge">{chat.bgServers.length}</span>}
+				{chat.bgServers.length + bgTasks.counts.running + bgTasks.counts.finished > 0 && (
+					<span className="bg-task-badge">
+						{chat.bgServers.length + bgTasks.counts.running + bgTasks.counts.finished}
+					</span>
+				)}
 			</button>
 		),
 		"host:quiet-mode": (
@@ -856,6 +864,7 @@ export function TopBar({
 					view={view}
 					termOpen={termOpen}
 					gitOpen={gitOpen}
+					worktreesOpen={worktreesOpen}
 					plugins={plugins}
 					onViewChange={onViewChange}
 					onOpenPanel={onOpenPanel}

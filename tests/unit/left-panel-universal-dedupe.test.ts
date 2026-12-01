@@ -197,6 +197,9 @@ describe("universal 引擎左栏会话不重复", () => {
 			driver: new MockAgentDriver(cwd),
 		});
 		try {
+			// 引擎归属现在由挂载方显式确定（MultiEngineBroker.ensureAttached / device-task attach），
+			// 这里模拟的是前台引擎，先激活再建对话。
+			session.setEngineActive(true);
 			await session.newChat();
 			const convMsg1 = sent.filter((m) => m.type === "conversations").at(-1);
 			const sessionMsg1 = sent.filter((m) => m.type === "sessions").at(-1);

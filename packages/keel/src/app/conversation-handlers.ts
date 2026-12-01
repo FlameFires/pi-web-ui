@@ -3,7 +3,7 @@ import type { TransportPort } from "../contracts/ports.js";
 import type { SnapshotConversationView } from "../contracts/snapshot-view.js";
 import type { Conversation, ConversationRegistry } from "../kernel/conversation/index.js";
 import { dismissConversation, renameConversation, renameSession } from "../domains/sessions/index.js";
-import { resolveProjectScripts } from "../project-scripts.js";
+import { buildProjectScriptsFrame } from "../project-scripts.js";
 
 export interface ConversationDispatchOptions {
 	registry: ConversationRegistry<Conversation>;
@@ -127,8 +127,7 @@ export function createConversationDispatchHandlers(options: ConversationDispatch
 		listProjectScripts(cwd?: string): void {
 			const base = (typeof cwd === "string" && cwd.trim()) || options.registry.activeConv()?.meta.cwd || options.cwd();
 			try {
-				const found = resolveProjectScripts(base);
-				options.transport.send({ type: "project_scripts", cwd: found.cwd, scripts: found.scripts });
+				options.transport.send(buildProjectScriptsFrame(base));
 			} catch (error) {
 				options.transport.send({
 					type: "project_scripts",

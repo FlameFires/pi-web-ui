@@ -8,7 +8,12 @@ import {
 	type AcpInitializeResult,
 	type AcpLaunchSpec,
 } from "../acp/index.js";
-import { ClaudeCodeDriver, normalizeClaudeModelId, type ClaudeCodeDriverOptions } from "./claude-code.js";
+import {
+	ClaudeCodeDriver,
+	CLAUDE_CODE_MODELS,
+	normalizeClaudeModelId,
+	type ClaudeCodeDriverOptions,
+} from "./claude-code.js";
 
 const CLAUDE_ACP_CANDIDATES = ["claude-agent-acp", "claude-code-acp"] as const;
 const CLAUDE_ACP_INSTALL_PACKAGE = "@agentclientprotocol/claude-agent-acp";
@@ -72,6 +77,23 @@ export class ClaudeAcpDriver extends AcpAgentDriver {
 
 	protected override getCurrentModel(): string {
 		return this.model.replace(/^claude-code\//, "");
+	}
+
+	/**
+	 * 只有 CLI 自己解析的模型（内置别名 default/opus/sonnet/haiku）窗口才可信。
+	 *
+	 * 外部服务商模型（`<provider>/<model>`）CLI 不认识，`usage_update.size` 只是适配器的 1M
+	 * 兜底值（实测 `auto/deepseek-v4.1-flash` → `size: 1000000`）。这种分母比「未知」更误导，
+	 * 外接模型的窗口请写在 models.json 的 `contextWindow` 里（那条优先级最高）。
+	 */
+	protected override get contextWindowTrusted(): boolean {
+		const current = this.getCurrentModel();
+		return CLAUDE_CODE_MODELS.some((m) => m.id === current);
+	}
+
+	/** Anthropic 的 `input_tokens` 不含缓存计数（适配器注释同此），不要再减一次。 */
+	protected override get acpUsageInputIncludesCache(): boolean {
+		return false;
 	}
 
 	private adapterOptions(cwd: string) {

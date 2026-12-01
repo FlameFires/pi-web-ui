@@ -14,7 +14,6 @@ export function ModelsTab({
 	engines,
 	isClaude,
 	isCodex,
-	isDsh,
 	nativeCliInheritModel,
 	onPatchInheritModel,
 	onOpenManageModels,
@@ -24,7 +23,6 @@ export function ModelsTab({
 	engines: EngineStatus[];
 	isClaude: boolean;
 	isCodex: boolean;
-	isDsh: boolean;
 	nativeCliInheritModel?: UiSettingsState["nativeCliInheritModel"];
 	onPatchInheritModel: (next: UiSettingsState["nativeCliInheritModel"]) => void;
 	onOpenManageModels?: () => void;
@@ -203,13 +201,7 @@ export function ModelsTab({
 				<HintTip text={t("settingsModelsDesc")} />
 			</div>
 			<p className="set-desc" style={{ marginTop: 4, marginBottom: 12 }}>
-				{isCodex
-					? t("engineCodexModelDesc")
-					: isClaude
-						? t("engineClaudeModelDesc")
-						: isDsh
-							? t("engineDshModelDesc")
-							: t("enginePiModelDesc")}
+				{isCodex ? t("engineCodexModelDesc") : isClaude ? t("engineClaudeModelDesc") : t("enginePiModelDesc")}
 			</p>
 
 			{onOpenManageModels && (

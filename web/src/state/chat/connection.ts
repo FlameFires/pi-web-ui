@@ -818,7 +818,13 @@ export function openChatSocket(deps: ConnectionDeps): void {
 				dispatch({ type: "bg_servers", servers: msg.servers });
 				break;
 			case "project_scripts":
-				dispatch({ type: "project_scripts", cwd: msg.cwd, scripts: msg.scripts });
+				dispatch({
+					type: "project_scripts",
+					cwd: msg.cwd,
+					scripts: msg.scripts,
+					...(msg.packageManager ? { packageManager: msg.packageManager } : {}),
+					...(msg.extraCommands ? { extraCommands: msg.extraCommands } : {}),
+				});
 				break;
 			case "scheduler_tasks":
 				dispatch({ type: "scheduler_tasks", tasks: msg.tasks });
@@ -992,12 +998,6 @@ export function openChatSocket(deps: ConnectionDeps): void {
 						...(msg.error ? { error: msg.error } : {}),
 					},
 				});
-				break;
-			case "dsh_patches":
-				dispatch({ type: "dsh_patches", patchDir: msg.patchDir, files: msg.files });
-				break;
-			case "dsh_market_data":
-				dispatch(msg);
 				break;
 			case "dsh_presets":
 				dispatch({ type: "dsh_presets", presets: msg.presets, defaultPreset: msg.defaultPreset });

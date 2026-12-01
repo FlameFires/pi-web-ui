@@ -72,7 +72,7 @@ function renderBarItem(
 }
 
 describe("上下左右四栏通用 BarItem 渲染测试", () => {
-	it("工作树入口显示数量与改动点，点击进入页内视图且尊重显式改名", () => {
+	it("工作树入口显示数量与改动点，点击打开浮层且尊重显式改名", () => {
 		const state = chatStub.state!;
 		const original = state.worktree;
 		state.worktree = {
@@ -104,12 +104,39 @@ describe("上下左右四栏通用 BarItem 渲染测试", () => {
 					expect(container.querySelector(".worktree-count")?.textContent).toBe("2");
 					expect(container.querySelector(".worktree-dirty-dot")).not.toBeNull();
 					expect(container.querySelector(".bar-item-text")?.textContent).toBe(labelExplicit ? "项目分支" : undefined);
+					// 工作树是浮层：入口点击仍然只是发 `worktrees`（开关由 handleViewChange 翻），
+					// 高亮不靠 `view`，靠 `worktreesOpen`。
+					expect(container.querySelector(".tb-tab.active")).toBeNull();
 					act(() => container.querySelector<HTMLButtonElement>("button")!.click());
 					expect(onViewChange).toHaveBeenCalledWith("worktrees");
 				} finally {
 					act(() => root.unmount());
 					container.remove();
 				}
+			}
+			// 浮层开着时入口保持高亮：`view` 仍是 chat。
+			const { container, root } = renderBarItem(
+				{
+					id: "host:worktrees",
+					slot: "topbar.primary",
+					source: "host",
+					label: "工作树",
+					kind: "action",
+					order: 4,
+					align: "start",
+					hidden: false,
+					userOverrides: [],
+					arrangedBy: [],
+				},
+				"top",
+				vi.fn(),
+				{ worktreesOpen: true },
+			);
+			try {
+				expect(container.querySelector(".tb-tab.active")).not.toBeNull();
+			} finally {
+				act(() => root.unmount());
+				container.remove();
 			}
 		} finally {
 			state.worktree = original;

@@ -19,7 +19,7 @@ export function hasGitBash(): boolean {
 	const pf = process.env.ProgramFiles;
 	const pf86 = process.env["ProgramFiles(x86)"];
 	for (const cand of [
-		process.env.PI_WEB_SHELL ?? "",
+		process.env.KEEL_SHELL ?? "",
 		process.env.SHELL ?? "",
 		pf ? join(pf, "Git", "bin", "bash.exe") : "",
 		pf86 ? join(pf86, "Git", "bin", "bash.exe") : "",

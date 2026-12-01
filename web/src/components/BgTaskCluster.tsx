@@ -1,44 +1,45 @@
 import { memo, useState } from "react";
+import type { BgTaskEntry } from "../bg-task-entry";
+import { bgTaskStatusDotClass, bgTaskStatusKey } from "../bg-task-entry";
 import { useT } from "../i18n";
-import type { BgTaskItem, BgTaskSnapshot } from "../bg-task-list";
 
-function dotClassFor(status: BgTaskItem["status"]): string {
-	switch (status) {
-		case "running":
-			return "bgc-dot run";
-		case "completed":
-			return "bgc-dot ok";
-		case "failed":
-			return "bgc-dot err";
-		case "killed":
-			return "bgc-dot stop";
-	}
-}
+/**
+ * 聊天里那一条任务的紧凑卡片。
+ *
+ * 入参是 `BgTaskEntry`（与面板、对话级任务列表**同一种条目**），不再是「正文正则解出来的 snapshot」：
+ * 老转录没有 details 时由 `bgTaskEntriesFromText()` 兑底成同一种条目，渲染层不需要知道区别。
+ */
+const MAX_ROWS = 50;
 
-const Row = memo(function Row({ task }: { task: BgTaskItem }) {
+const Row = memo(function Row({ task }: { task: BgTaskEntry }) {
+	const t = useT();
 	const exitText = task.exitCode !== undefined && task.exitCode !== 0 ? `exit=${task.exitCode}` : "";
-	const label = `${task.id} ${task.status}${task.exitCode !== undefined ? ` exit=${task.exitCode}` : ""}${task.name ? ` — ${task.name}` : ""}${task.outputPath ? `\n${task.outputPath}` : ""}`;
+	const detail = task.error || task.command || "";
+	const label = [
+		`${task.id} ${t(bgTaskStatusKey(task.status))}${task.exitCode !== undefined ? ` exit=${task.exitCode}` : ""}`,
+		task.name ? `— ${task.name}` : "",
+		task.outputPath,
+	].filter(Boolean);
 	return (
-		<div className="bgc-row" title={label}>
-			<span className={dotClassFor(task.status)} aria-hidden />
+		<div className="bgc-row" title={label.join("\n")}>
+			<span className={bgTaskStatusDotClass(task.status)} aria-hidden />
 			<span className="bgc-id">{task.id}</span>
-			<span className="bgc-status">{task.status}</span>
+			<span className="bgc-status">{t(bgTaskStatusKey(task.status))}</span>
 			{exitText && <span className="bgc-exit">{exitText}</span>}
-			{task.age && <span className="bgc-age">{task.age}</span>}
-			{(task.name || task.outputPath) && <span className="bgc-name">{task.name || task.outputPath}</span>}
+			{detail && <span className="bgc-name">{task.name || detail || task.outputPath}</span>}
 		</div>
 	);
 });
 
 export interface BgTaskClusterProps {
-	snapshot: BgTaskSnapshot;
+	entries: BgTaskEntry[];
 	rawOutput: string;
 	isError?: boolean;
 	running?: boolean;
 }
 
 export const BgTaskCluster = memo(function BgTaskCluster({
-	snapshot,
+	entries,
 	rawOutput,
 	isError = false,
 	running = false,
@@ -47,12 +48,16 @@ export const BgTaskCluster = memo(function BgTaskCluster({
 	const [open, setOpen] = useState(false);
 	const [showRaw, setShowRaw] = useState(false);
 
-	if (snapshot.items.length === 0) return null;
+	if (entries.length === 0) return null;
 
-	const countText = snapshot.truncated ? `${snapshot.items.length}/${snapshot.total}` : String(snapshot.total);
+	const runningCount = entries.filter((entry) => entry.status === "running").length;
+	const total = entries.length;
+	const truncated = total > MAX_ROWS;
+	const rows = truncated ? entries.slice(0, MAX_ROWS) : entries;
+	const countText = truncated ? `${rows.length}/${total}` : String(total);
 	const summary =
-		snapshot.runningCount > 0
-			? t("bgTasksRunning", { count: countText, running: snapshot.runningCount })
+		runningCount > 0
+			? t("bgTasksRunning", { count: countText, running: runningCount })
 			: t("bgTasksSummary", { count: countText });
 
 	return (
@@ -77,7 +82,7 @@ export const BgTaskCluster = memo(function BgTaskCluster({
 			</div>
 			{open && (
 				<div className="bgc-list" role="list">
-					{snapshot.items.map((task) => (
+					{rows.map((task) => (
 						<Row key={task.id} task={task} />
 					))}
 				</div>

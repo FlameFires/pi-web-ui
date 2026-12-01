@@ -50,7 +50,7 @@ describe("data-dir migration", () => {
 		expect(readFileSync(join(legacy, "marker.txt"), "utf8")).toBe("old");
 	});
 
-	it("respects explicit or PI_WEB_DATA_DIR without migrating ~/.pi-web", () => {
+	it("respects explicit or KEEL_DATA_DIR without migrating ~/.pi-web", () => {
 		const home = makeTempDir();
 		const legacy = join(home, ".pi-web");
 		const custom = join(home, "custom-data");
@@ -58,7 +58,7 @@ describe("data-dir migration", () => {
 		writeFileSync(join(legacy, "keep.txt"), "1", "utf8");
 
 		expect(resolveDefaultDataDir({ explicit: custom, home, env: {} })).toBe(resolve(custom));
-		expect(resolveDefaultDataDir({ home, env: { PI_WEB_DATA_DIR: custom } })).toBe(resolve(custom));
+		expect(resolveDefaultDataDir({ home, env: { KEEL_DATA_DIR: custom } })).toBe(resolve(custom));
 		expect(existsSync(legacy)).toBe(true);
 		expect(existsSync(defaultDataDir(home))).toBe(false);
 	});

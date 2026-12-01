@@ -245,7 +245,7 @@ export async function prepareNativeCliSessionLaunch(
 		return file.replace(/\\/g, "/");
 	};
 
-	// One dispatcher serves every engine: the CLI inherits PI_WEB_NATIVE_CLI_KEY, so a single shared
+	// One dispatcher serves every engine: the CLI inherits KEEL_NATIVE_CLI_KEY, so a single shared
 	// hook config routes each conversation into its own spool no matter how the engine is configured.
 	let hookEnv: NodeJS.ProcessEnv | undefined;
 	let dispatcherScript: string | null = null;
@@ -322,11 +322,7 @@ export async function prepareNativeCliSessionLaunch(
 		observedId = ref.nativeId;
 		capabilities = {
 			resume:
-				config.preset === "custom"
-					? "none"
-					: config.preset === "agy" || config.preset === "dsh" || !ref.nativeId
-						? "explicit-only"
-						: "exact",
+				config.preset === "custom" ? "none" : config.preset === "agy" || !ref.nativeId ? "explicit-only" : "exact",
 			events: observationFailed ? "process" : "hooks",
 		};
 		acceptsEvents = true;
@@ -536,9 +532,6 @@ export async function prepareNativeCliSessionLaunch(
 				capabilities.events = "process";
 			}
 		}
-	} else if (config.preset === "dsh") {
-		capabilities.resume = "explicit-only";
-		if (!explicit && ref.nativeId) launchOptions.push("--resume", ref.nativeId);
 	}
 
 	if (!explicit) observedId = ref.nativeId;

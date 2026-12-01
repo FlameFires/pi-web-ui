@@ -65,6 +65,9 @@ export function buildSnapshotState(rev: number, env: SnapshotEnvView, conv: Snap
 		...(conv.compaction ? { compaction: conv.compaction } : {}),
 		...(conv.agentPreset ? { agentPreset: conv.agentPreset } : {}),
 		permission: conv.permission ?? null,
+		// 计划看板：恒出键（与老实现 `plan: planManager.getPlan(conv.id) ?? null` 同口径）。
+		// 快照整体替换客户端 `state`，这里不给键就等于把 `plan_updated` 刚设上的计划抹掉。
+		plan: conv.plan ?? null,
 		planMode: conv.delegateMode !== undefined ? conv.planMode === true : false,
 		delegateMode: conv.delegateMode === true,
 		delegateConvId: conv.delegateConvId ?? null,

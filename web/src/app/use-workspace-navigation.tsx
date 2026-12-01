@@ -40,6 +40,8 @@ export function useWorkspaceNavigation({
 	sharedReadOnly,
 	view,
 	setView,
+	worktreeOpen,
+	setWorktreeOpen,
 	isMobile,
 	drawer,
 	setDrawer,
@@ -83,6 +85,9 @@ export function useWorkspaceNavigation({
 	sharedReadOnly: boolean;
 	view: ViewName;
 	setView: Dispatch<SetStateAction<ViewName>>;
+	/** 工作树是浮层不是视图：开关只管窗口在不在，`view` 保持 chat。 */
+	worktreeOpen: boolean;
+	setWorktreeOpen: Dispatch<SetStateAction<boolean>>;
 	isMobile: boolean;
 	drawer: "left" | "right" | null;
 	setDrawer: Dispatch<SetStateAction<"left" | "right" | null>>;
@@ -285,6 +290,12 @@ export function useWorkspaceNavigation({
 				setNativeCliCreateCwd(cwd);
 				return;
 			}
+			// 工作树只开浮层（再点一次同一个入口就关），不动 view / 抽屉。
+			if (v === "worktrees") {
+				setWorktreeOpen((prev) => !prev);
+				setDrawer(null);
+				return;
+			}
 			if (v === "terminal" || v === "git") {
 				const alreadyOpen = v === "terminal" ? termDrawerOpen : gitDrawerOpen;
 				const keepOpen = v === "terminal" && opts?.skipAutoCreate;
@@ -333,6 +344,7 @@ export function useWorkspaceNavigation({
 			setTermCollapsed,
 			setBottomTab,
 			setView,
+			setWorktreeOpen,
 		],
 	);
 
@@ -564,6 +576,7 @@ export function useWorkspaceNavigation({
 	const sidebarBarProps: BarHostProps = {
 		chat,
 		view,
+		worktreesOpen: worktreeOpen,
 		termOpen: termDrawerOpen,
 		gitOpen: gitDrawerOpen,
 		plugins: enabledPlugins,

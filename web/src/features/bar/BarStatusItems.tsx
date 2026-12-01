@@ -5,12 +5,14 @@ import { appSend } from "../../app-globals";
 import { cacheMetrics, estimateStreamTokens, streamRate, trimRateSamples, type RateSample } from "../../cache-stats";
 import { ContextUsage } from "../../components/ContextUsage";
 import { FooterSlotPopover } from "../../components/FooterSlotPopover";
+import { UsagePanel } from "../../components/UsagePanel";
 import { useFormattedCost } from "../../cost-format";
 import { useFooterStatus } from "../../footer-status";
 import { formatTokens } from "../../format-tokens";
 import { useT } from "../../i18n";
 import type { UiSlotEntry } from "../../ui-slots";
 import type { ChatState } from "../../use-chat";
+import { useUsageSamples } from "../../usage-history";
 
 interface BaseStatusProps {
 	id: string;
@@ -186,6 +188,9 @@ export function BarCostItem({
 	const [footerPopoverOpen, setFooterPopoverOpen] = useState(false);
 	const footerSlotRef = useRef<HTMLSpanElement | null>(null);
 	const footerPopoverContent = footerStatus?.content ?? null;
+	const [usageOpen, setUsageOpen] = useState(false);
+	const usageAnchorRef = useRef<HTMLButtonElement | null>(null);
+	const usageSamples = useUsageSamples(chat.state?.conversationId ?? "");
 	useEffect(() => {
 		if (!footerPopoverContent) setFooterPopoverOpen(false);
 	}, [footerPopoverContent]);
@@ -195,6 +200,7 @@ export function BarCostItem({
 	const quota = footerStatus;
 	const quotaClickable = Boolean(quota?.text) && Boolean(quota?.content || quota?.action);
 	const openQuota = () => {
+		setUsageOpen(false);
 		if (quota?.content) {
 			setFooterPopoverOpen((open) => !open);
 			return;
@@ -211,8 +217,21 @@ export function BarCostItem({
 			data-bar-item={id}
 		>
 			{custom ? <span className="bar-item-text">{custom}</span> : null}
-			{costDisplay.symbol ? <span className="bar-item-char">{costDisplay.symbol}</span> : null}
-			<span className="bar-item-text">{costDisplay.value}</span>
+			<button
+				ref={usageAnchorRef}
+				type="button"
+				className="bar-item-cost-btn"
+				aria-label={t("usagePanelOpen")}
+				aria-haspopup="dialog"
+				aria-expanded={usageOpen}
+				onClick={() => {
+					setFooterPopoverOpen(false);
+					setUsageOpen((open) => !open);
+				}}
+			>
+				{costDisplay.symbol ? <span className="bar-item-char">{costDisplay.symbol}</span> : null}
+				<span className="bar-item-text">{costDisplay.value}</span>
+			</button>
 			{quota ? (
 				<span
 					ref={footerSlotRef}
@@ -247,6 +266,9 @@ export function BarCostItem({
 					content={quota.content}
 					onClose={() => setFooterPopoverOpen(false)}
 				/>
+			) : null}
+			{usageOpen ? (
+				<UsagePanel samples={usageSamples} anchor={usageAnchorRef} onClose={() => setUsageOpen(false)} />
 			) : null}
 		</span>
 	);

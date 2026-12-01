@@ -38,7 +38,7 @@ async function waitFor(predicate, label) {
 
 async function main() {
 	if (!CHROME_PATH) {
-		console.log("SKIP device-portals-browser: Chrome unavailable (set PI_WEB_CHROME)");
+		console.log("SKIP device-portals-browser: Chrome unavailable (set KEEL_CHROME)");
 		return;
 	}
 	const dataDir = await mkdtemp(join(tmpdir(), "pi-device-portals-browser-"));

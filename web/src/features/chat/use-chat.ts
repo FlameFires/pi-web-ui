@@ -16,6 +16,7 @@ import type { Notice, TerminalMeta } from "../../state/chat/types";
 import { makeTerminalBridge, type TerminalOwnerKind, type TerminalWriter } from "../../terminal-bridge";
 import type { ClientMessage, UiPendingQuestion } from "../../types";
 import { currentUiLocale, UI_LOCALE_EVENT } from "../../ui-locale.js";
+import { recordUsageSample } from "../../usage-history";
 
 function readUiLocale(): string {
 	return currentUiLocale();
@@ -109,9 +110,6 @@ export function useChat() {
 		pluginPermissions: [],
 		pathRequests: [],
 		permRequests: [],
-		dsh: null,
-		dshPatches: null,
-		dshMarket: null,
 		mcpOAuthResult: null,
 		mcpMarketResult: null,
 		skillMarketResult: null,
@@ -403,6 +401,13 @@ export function useChat() {
 		chat.settings?.folderUploadMaxMb,
 		chat.state?.engineCapabilities,
 	]);
+
+	// 用量采样：每帧都调，`recordUsageSample` 自己判「读数没变就不记」，所以只会在真的花钱/涨上下文时落一条。
+	useEffect(() => {
+		const state = chat.state;
+		if (!state) return;
+		recordUsageSample({ conversationId: state.conversationId, engine: chat.engine ?? "pi", stats: state.stats });
+	}, [chat.state, chat.engine]);
 
 	const dismissNotice = useCallback((id: number) => dispatch({ type: "dismiss_notice", id }), []);
 

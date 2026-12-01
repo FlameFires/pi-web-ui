@@ -51,7 +51,7 @@ const waitMsg = (pred, label, timeoutMs = 20_000) => {
 
 async function main() {
 	proc = spawn(process.execPath, [resolve(__dirname, "../dist/server/index.js")], {
-		env: { ...process.env, PI_WEB_PORT: String(PORT), PI_WEB_DATA_DIR: dataDir, PI_WEB_CWD: work },
+		env: { ...process.env, KEEL_PORT: String(PORT), KEEL_DATA_DIR: dataDir, KEEL_CWD: work },
 		stdio: ["ignore", "pipe", "pipe"],
 	});
 	proc.stderr.on("data", () => {});

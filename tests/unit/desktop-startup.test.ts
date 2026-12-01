@@ -58,23 +58,23 @@ describe("desktop/startup.ts 启动纯逻辑 (issue #584)", () => {
 		expect(DEFAULT_DESKTOP_PORT).toBe(8790);
 	});
 
-	it("resolveHealthTimeoutMs 默认 60s，支持 PI_WEB_HEALTH_TIMEOUT_MS 覆盖并夹紧下限", () => {
+	it("resolveHealthTimeoutMs 默认 60s，支持 KEEL_HEALTH_TIMEOUT_MS 覆盖并夹紧下限", () => {
 		expect(resolveHealthTimeoutMs({})).toBe(DEFAULT_HEALTH_TIMEOUT_MS);
-		expect(resolveHealthTimeoutMs({ PI_WEB_HEALTH_TIMEOUT_MS: "" })).toBe(DEFAULT_HEALTH_TIMEOUT_MS);
-		expect(resolveHealthTimeoutMs({ PI_WEB_HEALTH_TIMEOUT_MS: "abc" })).toBe(DEFAULT_HEALTH_TIMEOUT_MS);
-		expect(resolveHealthTimeoutMs({ PI_WEB_HEALTH_TIMEOUT_MS: "0" })).toBe(DEFAULT_HEALTH_TIMEOUT_MS);
-		expect(resolveHealthTimeoutMs({ PI_WEB_HEALTH_TIMEOUT_MS: "-5000" })).toBe(DEFAULT_HEALTH_TIMEOUT_MS);
-		expect(resolveHealthTimeoutMs({ PI_WEB_HEALTH_TIMEOUT_MS: "200" })).toBe(MIN_HEALTH_TIMEOUT_MS);
-		expect(resolveHealthTimeoutMs({ PI_WEB_HEALTH_TIMEOUT_MS: "90000" })).toBe(90_000);
+		expect(resolveHealthTimeoutMs({ KEEL_HEALTH_TIMEOUT_MS: "" })).toBe(DEFAULT_HEALTH_TIMEOUT_MS);
+		expect(resolveHealthTimeoutMs({ KEEL_HEALTH_TIMEOUT_MS: "abc" })).toBe(DEFAULT_HEALTH_TIMEOUT_MS);
+		expect(resolveHealthTimeoutMs({ KEEL_HEALTH_TIMEOUT_MS: "0" })).toBe(DEFAULT_HEALTH_TIMEOUT_MS);
+		expect(resolveHealthTimeoutMs({ KEEL_HEALTH_TIMEOUT_MS: "-5000" })).toBe(DEFAULT_HEALTH_TIMEOUT_MS);
+		expect(resolveHealthTimeoutMs({ KEEL_HEALTH_TIMEOUT_MS: "200" })).toBe(MIN_HEALTH_TIMEOUT_MS);
+		expect(resolveHealthTimeoutMs({ KEEL_HEALTH_TIMEOUT_MS: "90000" })).toBe(90_000);
 	});
 
-	it("buildDesktopLoadUrl 在设置 PI_WEB_TOKEN 时自动向窗口 URL 注入 ?token=", () => {
+	it("buildDesktopLoadUrl 在设置 KEEL_TOKEN 时自动向窗口 URL 注入 ?token=", () => {
 		expect(buildDesktopLoadUrl("http://127.0.0.1:54321", {})).toBe("http://127.0.0.1:54321");
-		expect(buildDesktopLoadUrl("http://127.0.0.1:54321", { PI_WEB_TOKEN: "   " })).toBe("http://127.0.0.1:54321");
-		expect(buildDesktopLoadUrl("http://127.0.0.1:54321", { PI_WEB_TOKEN: "sec ret&1" })).toBe(
+		expect(buildDesktopLoadUrl("http://127.0.0.1:54321", { KEEL_TOKEN: "   " })).toBe("http://127.0.0.1:54321");
+		expect(buildDesktopLoadUrl("http://127.0.0.1:54321", { KEEL_TOKEN: "sec ret&1" })).toBe(
 			"http://127.0.0.1:54321/?token=sec+ret%261",
 		);
-		expect(buildDesktopLoadUrl("http://127.0.0.1:54321/?token=existing", { PI_WEB_TOKEN: "other" })).toBe(
+		expect(buildDesktopLoadUrl("http://127.0.0.1:54321/?token=existing", { KEEL_TOKEN: "other" })).toBe(
 			"http://127.0.0.1:54321/?token=existing",
 		);
 	});

@@ -83,7 +83,7 @@ try {
 
 	freePort(PORT);
 	proc = spawn(realpathSync(process.execPath), [join(import.meta.dirname, "..", "dist", "server", "index.js")], {
-		env: { ...process.env, PI_WEB_PORT: String(PORT), PI_WEB_DATA_DIR: dataDir, PI_WEB_CWD: process.cwd() },
+		env: { ...process.env, KEEL_PORT: String(PORT), KEEL_DATA_DIR: dataDir, KEEL_CWD: process.cwd() },
 		stdio: ["ignore", "pipe", "pipe"],
 	});
 	proc.stderr.on("data", (d) => process.stderr.write(`[server] ${d}`));
@@ -111,7 +111,7 @@ try {
 	});
 
 	if (!CHROME_PATH) {
-		console.log("⚠ 没找到 Chrome（PI_WEB_CHROME 可覆盖）——跳过浏览器部分 SKIP");
+		console.log("⚠ 没找到 Chrome（KEEL_CHROME 可覆盖）——跳过浏览器部分 SKIP");
 	} else {
 		const { chromium } = await import("playwright-core");
 		browser = await chromium.launch({ executablePath: CHROME_PATH });

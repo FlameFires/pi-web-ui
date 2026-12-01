@@ -97,9 +97,9 @@ try {
 	);
 	const env = {
 		...process.env,
-		PI_WEB_DESKTOP_URL: agentUrl,
-		PI_WEB_DATA_DIR: join(temporary, "agent-data"),
-		PI_WEB_CWD: temporary,
+		KEEL_DESKTOP_URL: agentUrl,
+		KEEL_DATA_DIR: join(temporary, "agent-data"),
+		KEEL_CWD: temporary,
 	};
 	delete env.ELECTRON_RUN_AS_NODE;
 	// 预置一个已解压扩展：启动时靠 installed.json 恢复，无需走原生选目录对话框

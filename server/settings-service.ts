@@ -281,7 +281,7 @@ export class SettingsService {
 	}
 
 	defaultDevNoCache(): boolean {
-		const env = process.env.PI_WEB_DEV_CACHE;
+		const env = process.env.KEEL_DEV_CACHE;
 		if (env !== undefined) return env !== "0";
 		let dir = dirname(fileURLToPath(import.meta.url));
 		for (let i = 0; i < 4; i++) {

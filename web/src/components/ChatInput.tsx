@@ -1,9 +1,9 @@
-import { Fragment, memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, memo, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { FiList, FiSquare, FiPaperclip, FiArrowUp, FiBookOpen, FiMic, FiCamera, FiTarget } from "react-icons/fi";
 import type { FileSearchResult, GoalStatus, ModelInfo, ProviderKeyInfo, ProviderStatus } from "../types";
 import type { SlashCommandInfo, UiMessage, UiState } from "../types";
 import { isZhLocale, useT, useI18n } from "../i18n";
-import { appSend, useAppField, useIsDsh, useEngineCapabilities } from "../app-globals";
+import { appSend, useAppField, useEngineCapabilities } from "../app-globals";
 import {
 	applyTemplateFill,
 	mergeRecalledDraft,
@@ -16,7 +16,11 @@ import {
 	registerInsertSink,
 	registerRemoveMentionSink,
 } from "../composer-bridge";
-import { useQuestionComposerBridge } from "../question-composer-bridge";
+import {
+	getActiveQuestionSubmitSnapshot,
+	subscribeActiveQuestionSubmit,
+	useQuestionComposerBridge,
+} from "../question-composer-bridge";
 import { shouldSkipInsertion } from "../composer-insert";
 import { hasSendableContent, sendBlockedReason } from "../composer-gate";
 import { setGoalCompose, setGoalPanelOpen, useGoalCompose, useGoalPlan, useGoalRefine } from "../goal-compose";
@@ -209,7 +213,6 @@ export const ChatInput = memo(function ChatInput({
 	const t = useT();
 	const localReady = useAppField("ready");
 	const ready = groupDevices ? Boolean(groupReady) : localReady;
-	const isDsh = useIsDsh();
 	const capabilities = useEngineCapabilities();
 	const effectivePlanMode = Boolean(planMode && capabilities.planMode);
 	const [botDraftMode, setBotDraftMode] = useState(false);
@@ -266,6 +269,12 @@ export const ChatInput = memo(function ChatInput({
 	const groupReferences = useRef<GroupMemberReference[]>([]);
 	const groupReferenceText = useRef("");
 	const imeGuard = useImeCompositionGuard();
+	// 问卷接管输入框时，输入的文字会作为答案的补充说明随答案提交，placeholder 要跟着改口。
+	const questionTakesComposer = useSyncExternalStore(
+		subscribeActiveQuestionSubmit,
+		getActiveQuestionSubmitSnapshot,
+		getActiveQuestionSubmitSnapshot,
+	);
 
 	const { composerH, setComposerH, dragResizeRef } = useComposerResize({
 		maxH: COMPOSER_MAX_H,
@@ -933,7 +942,7 @@ export const ChatInput = memo(function ChatInput({
 		);
 	};
 
-	const canSteer = Boolean(capabilities.steer !== false && !isDsh);
+	const canSteer = Boolean(capabilities.steer !== false);
 	const showGoalToggle = goalModeEnabled && !groupDevices && !goalActive;
 	const goalToggle = showGoalToggle ? (
 		<button
@@ -1295,19 +1304,19 @@ export const ChatInput = memo(function ChatInput({
 								? t("chatInputGroupPlaceholderWithBot", { name: groupPrimaryBotName })
 								: t("chatInputGroupPlaceholder")
 							: connected
-								? streaming
-									? isDsh
-										? t("placeholderStreamingQueued")
-										: t("placeholderStreaming")
-									: botDraftMode
-										? t("agentBotsCreatePlaceholder")
-										: goalMode
-											? t("goalBarPlaceholder")
-											: effectivePlanMode
-												? t("placeholderPlanMode")
-												: isModEnter
-													? t("placeholderIdleMod", { name: idleProjectName })
-													: t("placeholderIdle", { name: idleProjectName })
+								? questionTakesComposer && !goalMode
+									? t("placeholderQuestionSupplement")
+									: streaming
+										? t("placeholderStreaming")
+										: botDraftMode
+											? t("agentBotsCreatePlaceholder")
+											: goalMode
+												? t("goalBarPlaceholder")
+												: effectivePlanMode
+													? t("placeholderPlanMode")
+													: isModEnter
+														? t("placeholderIdleMod", { name: idleProjectName })
+														: t("placeholderIdle", { name: idleProjectName })
 								: t("placeholderConnecting")
 					}
 					disabled={!connected}

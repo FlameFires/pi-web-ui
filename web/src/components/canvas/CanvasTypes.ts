@@ -23,14 +23,6 @@ export function getEngineMetas(t: Translate): Record<CanvasEngineId, EngineMeta>
 			bgColor: "color-mix(in srgb, var(--accent, #a855f7) 15%, transparent)",
 			desc: t("canvas.metadata.engine.pi.desc"),
 		},
-		dsh: {
-			id: "dsh",
-			name: t("canvas.metadata.engine.dsh.name"),
-			badge: t("canvas.metadata.engine.dsh.badge"),
-			color: "var(--info-blue, #38bdf8)",
-			bgColor: "color-mix(in srgb, var(--info-blue, #38bdf8) 15%, transparent)",
-			desc: t("canvas.metadata.engine.dsh.desc"),
-		},
 		codex: {
 			id: "codex",
 			name: t("canvas.metadata.engine.codex.name"),

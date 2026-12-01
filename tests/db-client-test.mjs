@@ -101,8 +101,8 @@ try {
 	proc = spawn(serverPath, [join(import.meta.dirname, "..", "dist", "server", "index.js")], {
 		env: {
 			...process.env,
-			PI_WEB_PORT: String(PORT),
-			PI_WEB_DATA_DIR: dataDir,
+			KEEL_PORT: String(PORT),
+			KEEL_DATA_DIR: dataDir,
 			PI_DB_CLIENT_NO_AUTOINSTALL: "1",
 		},
 		stdio: ["ignore", "ignore", "pipe"],

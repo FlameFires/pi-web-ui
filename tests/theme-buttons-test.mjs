@@ -18,7 +18,7 @@ function inlineCss(path, ancestors = new Set()) {
 }
 
 if (!CHROME_PATH) {
-	console.log("SKIP theme-buttons: Chrome unavailable (set PI_WEB_CHROME)");
+	console.log("SKIP theme-buttons: Chrome unavailable (set KEEL_CHROME)");
 } else {
 	const browser = await chromium.launch({ executablePath: CHROME_PATH, headless: true });
 	try {

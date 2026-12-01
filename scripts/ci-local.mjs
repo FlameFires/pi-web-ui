@@ -305,8 +305,8 @@ async function main() {
 	console.log(`[ci-local] 步骤：${steps.map((s) => s.id).join(" → ")}\n`);
 	printParityWarnings();
 
-	// smoke 步骤按 CI 的口径把插件市场外部源拔掉（CI: PI_WEB_PLUGIN_CATALOG_URL: ""）。
-	process.env.PI_WEB_PLUGIN_CATALOG_URL = process.env.PI_WEB_PLUGIN_CATALOG_URL ?? "";
+	// smoke 步骤按 CI 的口径把插件市场外部源拔掉（CI: KEEL_PLUGIN_CATALOG_URL: ""）。
+	process.env.KEEL_PLUGIN_CATALOG_URL = process.env.KEEL_PLUGIN_CATALOG_URL ?? "";
 
 	const results = [];
 	for (const [i, step] of steps.entries()) {

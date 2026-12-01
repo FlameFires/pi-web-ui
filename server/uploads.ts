@@ -15,7 +15,7 @@ export function uploadsRoot(dataDir = resolveDataDir()): string {
 }
 
 export function uploadRetentionDays(): number {
-	const v = Number(process.env.PI_WEB_UPLOAD_RETENTION_DAYS);
+	const v = Number(process.env.KEEL_UPLOAD_RETENTION_DAYS);
 	return Number.isFinite(v) && v >= 0 ? v : 14;
 }
 

@@ -11,7 +11,7 @@ const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const PORT = 8913;
 
 if (!CHROME_PATH || !existsSync(CHROME_PATH)) {
-	console.log("SKIP：找不到 Chrome（设置 PI_WEB_CHROME 或装一个）");
+	console.log("SKIP：找不到 Chrome（设置 KEEL_CHROME 或装一个）");
 	process.exit(0);
 }
 

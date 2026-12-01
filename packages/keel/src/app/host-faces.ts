@@ -19,10 +19,11 @@ import type { PresetTranscriptPort } from "../contracts/presets.js";
 import type { ToolInfoPort } from "../contracts/session.js";
 import type { QuickAskConversationReadPort } from "../contracts/quick-ask.js";
 import type { UiBridgePort } from "../contracts/ui-bridge.js";
-import type { DshPatchPort, EnginePermissionModePort } from "../contracts/engine-extras.js";
+import type { EnginePermissionModePort } from "../contracts/engine-extras.js";
 import type { MobileNotificationEvent } from "../mobile-notification-events.js";
 import type { ServerLang } from "../i18n.js";
 import type { ProjectSource } from "../adapters/state/index.js";
+import { jobExitNotice, jobProgressNotice, type BgJobNotice } from "../bg-job-notice.js";
 import { chatModeTranscriptOf, type ChatModeTranscript } from "../adapters/sdk/chat-mode.js";
 import type { ModelPusher } from "../domains/models/index.js";
 import { createHostModelPusher } from "./host-model-pusher.js";
@@ -147,9 +148,10 @@ export interface CoreBackgroundJobNotice {
 	origin?: string;
 	since: number;
 	logPath: string;
-	state: string;
+	/** 兼容面二态（与 `JobSnapshotCompat.state` 同源）；投影按它 + `reason` 推终态。 */
+	state: "running" | "exited";
 	exitCode: number | null;
-	reason?: string;
+	reason?: "exit" | "timeout" | "idle" | "killed" | "spawn-error";
 	tail?: string;
 }
 
@@ -276,11 +278,6 @@ export interface HostFaceFactories {
 		context?: UiBridgeHostContext,
 	) => UiBridgePort | undefined;
 	/**
-	 * DSH 补丁管理面工厂（宿主实现 `server/core-engine-extras-adapter.ts`，包 `DshClientSession` 六个现有方法）；
-	 * 缺省 = 未接（六个 handler 同步抛）。非 dsh 引擎上调到时由宿主回可读错，不静默假成功。
-	 */
-	dshPatches?: (sinks: CoreEngineExtrasSinks) => DshPatchPort;
-	/**
 	 * 引擎自带权限模式面工厂（同一个宿主适配器，包 `UniversalSession.setClaudePermissionMode`）；
 	 * 缺省 = 未接（`setClaudePermissionMode` 同步抛）。非 claude 引擎上调到时由宿主回可读错。
 	 */
@@ -343,7 +340,6 @@ export interface HostFaces {
 	toolInfo: ToolInfoPort | undefined;
 	quickAsk: QuickAskConversationReadPort | undefined;
 	uiBridge: UiBridgePort | undefined;
-	dshPatches: DshPatchPort | undefined;
 	enginePermissionMode: EnginePermissionModePort | undefined;
 	modelPusher: ModelPusher;
 	subagents: SubagentRuntime;
@@ -471,6 +467,16 @@ export function createHostFaces(deps: HostFaceDeps): HostFaces {
 		},
 	});
 	// 后台任务面：清理阀值读的也是设置，所以用一个不取快照的闭包（用户改了阈值立刻生效）。
+	/**
+	 * 任务状态（终态 / 进度）的**唯一投递口**：一条结构化 custom 消息 + 当时的 job 行。
+	 * 面板只从转录派生，纯文本说明它读不出来（任务会一直停在 running）；引擎不支持就回退成文本旁述。
+	 */
+	const noteJobEvent = (conversationId: string, notice: BgJobNotice): void => {
+		void runtime.noteConversation(conversationId, notice.text, notice).catch(() => {
+			if (deps.isDisposed()) return;
+			void runtime.noteConversation(conversationId, notice.text).catch(() => {});
+		});
+	};
 	const background = deps.background?.({
 		clientId,
 		emit: (msg) => transport.send(msg),
@@ -484,24 +490,14 @@ export function createHostFaces(deps: HostFaceDeps): HostFaces {
 		...(deps.stopBgTask ? { stopBgTask: (taskId: string) => deps.stopBgTask?.(taskId) ?? false } : {}),
 		onJobExit: (job) => {
 			if (!job.origin || deps.isDisposed()) return;
-			const status =
-				job.reason === "timeout"
-					? `timed out (exit=${job.exitCode ?? "null"})`
-					: job.reason === "idle"
-						? `idle timeout (exit=${job.exitCode ?? "null"})`
-						: job.reason === "killed"
-							? `killed (exit=${job.exitCode ?? "null"})`
-							: `exited with code ${job.exitCode ?? "null"}`;
-			const tail = job.tail?.trim() ? `\nLast output:\n${job.tail.trim()}` : "";
-			const note = `[Background job ${job.id} ${status}]\nCommand: ${job.command}\nLog: ${job.logPath}${tail}`;
-			void runtime.noteConversation(job.origin, note).catch(() => {});
+			const notice = jobExitNotice(job, job.tail);
+			noteJobEvent(job.origin, notice);
 		},
 		onJobNotify: (job) => {
 			if (!job.origin || deps.isDisposed()) return;
 			const elapsed = Math.max(1, Math.round((Date.now() - job.since) / 1000));
-			const tail = job.tail?.trim() ? `\nRecent output:\n${job.tail.trim()}` : "";
-			const note = `[Background job ${job.id} still running after ${elapsed}s]\nCommand: ${job.command}\nLog: ${job.logPath}${tail}`;
-			void runtime.noteConversation(job.origin, note).catch(() => {});
+			const notice = jobProgressNotice(job, elapsed, job.tail);
+			noteJobEvent(job.origin, notice);
 		},
 	});
 	// 沙盒 / 工作区宿主面都是「每客户端一份」（帧出口跟着连接走）。
@@ -523,9 +519,8 @@ export function createHostFaces(deps: HostFaceDeps): HostFaces {
 		activeConversationId: () => runtime.registry.activeId() || null,
 		isConversationAlive: (conversationId) => runtime.registry.has(conversationId),
 	});
-	// 引擎专属面（DSH 补丁 / claude 权限模式）：这两个端口本来就不是本引擎的语义，
+	// 引擎专属面（claude 权限模式）：这个端口本来就不是本引擎的语义，
 	// 「这条连接跑的是哪个引擎」只有宿主答得上来，所以只把 clientId 递进去，判定在适配器里。
-	const dshPatches = deps.dshPatches?.({ clientId });
 	const enginePermissionMode = deps.enginePermissionMode?.({ clientId });
 	const modelPusher = createHostModelPusher(transport, agentDir, runtime, sessions);
 	const subagents = createSubagentRuntime({
@@ -581,7 +576,6 @@ export function createHostFaces(deps: HostFaceDeps): HostFaces {
 		toolInfo,
 		quickAsk,
 		uiBridge,
-		dshPatches,
 		enginePermissionMode,
 		modelPusher,
 		subagents,

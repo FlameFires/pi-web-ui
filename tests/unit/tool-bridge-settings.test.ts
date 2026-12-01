@@ -46,15 +46,15 @@ describe("per-engine tool bridge settings", () => {
 			"c1",
 			{
 				toolBridge: {
-					engine: "dsh",
+					engine: "codex",
 					enabled: false,
 					disabledHostTools: [],
 					disabledPluginTools: [],
 				},
 			},
-			{ engine: "dsh" },
+			{ engine: "codex" },
 		);
-		expect(resolveToolBridgeConfig(state.getSettings("c1"), "dsh")).toEqual({
+		expect(resolveToolBridgeConfig(state.getSettings("c1"), "codex")).toEqual({
 			enabled: false,
 			disabledHostTools: [],
 			disabledPluginTools: [],

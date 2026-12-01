@@ -22,9 +22,9 @@ async function startServer() {
 		cwd: PROJ,
 		env: {
 			...process.env,
-			PI_WEB_PORT: String(PORT),
-			PI_WEB_CWD: mkdtempSync(join(tmpdir(), "piweb-toolstatus-")),
-			PI_WEB_DATA_DIR: mkdtempSync(join(tmpdir(), "piweb-toolstatus-data-")),
+			KEEL_PORT: String(PORT),
+			KEEL_CWD: mkdtempSync(join(tmpdir(), "piweb-toolstatus-")),
+			KEEL_DATA_DIR: mkdtempSync(join(tmpdir(), "piweb-toolstatus-data-")),
 		},
 		stdio: "ignore",
 	});

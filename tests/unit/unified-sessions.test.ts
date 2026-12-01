@@ -46,12 +46,12 @@ describe("UnifiedSessionIndex", () => {
 				pinned: true,
 			},
 		]);
-		idx.syncEngineSessions("dsh", "/proj/b", [
+		idx.syncEngineSessions("codex", "/proj/b", [
 			{
-				path: "/dsh/1/session.jsonl",
-				sessionId: "dsh-1",
+				path: "/codex/1.json",
+				sessionId: "cx-1",
 				cwd: "/proj/b",
-				firstMessage: "hi dsh",
+				firstMessage: "hi codex",
 				modified: 300,
 				messageCount: 3,
 			},
@@ -148,13 +148,13 @@ describe("UnifiedSessionIndex", () => {
 				messageCount: 3,
 			},
 		]);
-		idx.syncEngineSessions("dsh", "/proj/y", [
+		idx.syncEngineSessions("codex", "/proj/y", [
 			{
-				path: "/dsh/y1/session.jsonl",
+				path: "/codex/y1.json",
 				sessionId: "y1",
 				cwd: "/proj/y",
 				displayName: "Deploy Notes",
-				firstMessage: "dsh deploy",
+				firstMessage: "codex deploy",
 				modified: 200,
 				messageCount: 2,
 			},
@@ -257,12 +257,10 @@ describe("UnifiedSessionIndex", () => {
 		expect(searchFrame!.results.find((r) => r.sessionId === "x1")?.anchors).toHaveLength(1);
 	});
 
-	it("bootstraps existing universal & dsh histories asynchronously without overwriting live entries", async () => {
+	it("bootstraps existing universal histories asynchronously without overwriting live entries", async () => {
 		const dataDir = join(dir, "data");
 		const uDir = join(dataDir, "universal-sessions", "claude", "hash1");
-		const dshDir = join(dataDir, "dsh-sessions", "dsh-old-1");
 		mkdirSync(uDir, { recursive: true });
-		mkdirSync(dshDir, { recursive: true });
 
 		writeFileSync(
 			join(uDir, "cl-old-1.json"),
@@ -276,13 +274,12 @@ describe("UnifiedSessionIndex", () => {
 				messages: [{ role: "user", content: [{ type: "text", text: "legacy question" }] }],
 			}),
 		);
-		writeFileSync(join(dshDir, "session.jsonl"), JSON.stringify({ cwd: "/legacy/proj", title: "Legacy DSH" }) + "\n");
 
 		const idx = new UnifiedSessionIndex(dataDir);
 		await bootstrapUnifiedSessionIndex(idx, { dataDir });
 
 		const listed = idx.listSessions("/legacy/proj").sessions;
-		expect(listed.map((s) => s.sessionId).sort()).toEqual(["cl-old-1", "dsh-old-1"]);
+		expect(listed.map((s) => s.sessionId).sort()).toEqual(["cl-old-1"]);
 		expect(idx.resolveEngine("cl-old-1")).toBe("claude");
 	});
 

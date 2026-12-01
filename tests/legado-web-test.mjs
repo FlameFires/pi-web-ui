@@ -119,9 +119,9 @@ try {
 	proc = spawn(serverPath, [join(import.meta.dirname, "..", "dist", "server", "index.js")], {
 		env: {
 			...process.env,
-			PI_WEB_PORT: String(PORT),
-			PI_WEB_DATA_DIR: dataDir,
-			PI_WEB_CWD: import.meta.dirname,
+			KEEL_PORT: String(PORT),
+			KEEL_DATA_DIR: dataDir,
+			KEEL_CWD: import.meta.dirname,
 			LEGADO_ALLOW_PRIVATE_HOSTS: process.env.LEGADO_ALLOW_PRIVATE_HOSTS ?? "127.0.0.1,localhost",
 		},
 		stdio: ["ignore", "pipe", "pipe"],

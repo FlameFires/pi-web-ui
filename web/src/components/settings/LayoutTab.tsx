@@ -60,14 +60,12 @@ export function LayoutTab({
 	layout,
 	uiSlots,
 	uiDiagnostics,
-	isDsh,
 	onUpdateLayout,
 	onOpenIconEdit,
 }: {
 	layout?: UiLayoutPrefs;
 	uiSlots: Record<UiSlotId, UiSlotEntry[]>;
 	uiDiagnostics: UiDiagnostic[];
-	isDsh: boolean;
 	onUpdateLayout: (next: UiLayoutPrefs) => void;
 	onOpenIconEdit?: () => void;
 }) {
@@ -202,10 +200,9 @@ export function LayoutTab({
 			{UI_LAYOUT_SECTIONS.map(({ slot, labelKey }) => {
 				const entries = (uiSlots[slot] ?? []).filter(
 					(e) =>
-						(isDsh ||
-							(e.id !== "host:composer-dsh-perm" &&
-								e.id !== "host:composer-dsh-preset" &&
-								e.id !== "host:goal-plan")) &&
+						e.id !== "host:composer-dsh-perm" &&
+						e.id !== "host:composer-dsh-preset" &&
+						e.id !== "host:goal-plan" &&
 						!HIDDEN_FROM_LAYOUT_ITEM_IDS.has(e.id),
 				);
 				const q = uiLayoutFilter.trim().toLowerCase();

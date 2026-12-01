@@ -242,9 +242,6 @@ export function handleBgServerMessage(msg: ClientMessage, cs: DispatchSession): 
 
 export function handlePresetAndDshMessage(msg: ClientMessage, cs: DispatchSession): boolean {
 	switch (msg.type) {
-		case "dsh_patches_list":
-			void cs.listDshPatches?.();
-			return true;
 		case "dsh_preset_list":
 			void cs.refreshAgentPresets?.();
 			return true;
@@ -262,21 +259,6 @@ export function handlePresetAndDshMessage(msg: ClientMessage, cs: DispatchSessio
 			return true;
 		case "claude_permission_mode":
 			void cs.setClaudePermissionMode?.(msg.mode);
-			return true;
-		case "dsh_patches_rescan":
-			void cs.rescanDshPatches?.();
-			return true;
-		case "dsh_patch_install":
-			void cs.installDshPatch?.(msg.spec, msg.id);
-			return true;
-		case "dsh_patch_toggle":
-			void cs.toggleDshPatch?.(msg.name, msg.enabled);
-			return true;
-		case "dsh_patch_delete":
-			void cs.deleteDshPatch?.(msg.name);
-			return true;
-		case "dsh_market_fetch":
-			void cs.fetchDshMarket?.(msg.force);
 			return true;
 		case "save_preset":
 			void cs.savePreset(msg.name, msg.groups);

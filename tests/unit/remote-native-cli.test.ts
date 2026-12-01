@@ -76,7 +76,7 @@ function run(command: string, extraEnv: NodeJS.ProcessEnv = {}) {
 function mockService(files: string[], remotePath = "/remote/node/bin:/usr/bin") {
 	return {
 		execInWorkspace: vi.fn(async (_uri: string, command: string) => ({
-			stdout: `${/PI_WEB_DISCOVERY_[a-f0-9]{48}/.exec(command)![0]}\0${remotePath}\0${files.join("\0")}\0`,
+			stdout: `${/KEEL_DISCOVERY_[a-f0-9]{48}/.exec(command)![0]}\0${remotePath}\0${files.join("\0")}\0`,
 			stderr: "",
 			exitCode: 0,
 		})),
@@ -149,8 +149,8 @@ describe("remote CLI resolution", () => {
 		);
 		expect(launch.args).toContain("--model=explicit");
 		expect(launch.args).not.toContain("fallback");
-		expect(launch.env?.PI_WEB_CLI_API_KEY).toBe("private-key");
-		expect(launch.env?.[`PI_WEB_CLI_HEADER_${0}`]).toBe("private-header");
+		expect(launch.env?.KEEL_CLI_API_KEY).toBe("private-key");
+		expect(launch.env?.[`KEEL_CLI_HEADER_${0}`]).toBe("private-header");
 		expect(launch.args.join(" ")).not.toContain("private-key");
 		expect(launch.args.join(" ")).not.toContain("private-header");
 	});

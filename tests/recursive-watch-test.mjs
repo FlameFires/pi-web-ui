@@ -71,10 +71,10 @@ async function main() {
 		child = spawn(realpathSync(process.execPath), [join("dist", "server", "index.js")], {
 			env: {
 				...process.env,
-				PI_WEB_PORT: String(PORT),
-				PI_WEB_CWD: workspace,
-				PI_WEB_DATA_DIR: dataDir,
-				PI_WEB_HOST: "127.0.0.1",
+				KEEL_PORT: String(PORT),
+				KEEL_CWD: workspace,
+				KEEL_DATA_DIR: dataDir,
+				KEEL_HOST: "127.0.0.1",
 			},
 			stdio: ["ignore", "pipe", "pipe"],
 		});

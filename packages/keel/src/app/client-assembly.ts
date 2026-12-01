@@ -13,6 +13,7 @@ import type { PluginRunEvent, PluginToolEvent } from "../contracts/plugin.js";
 import { ChatModeState, PresetState } from "../domains/tools/index.js";
 import { NativeCliConversations } from "../domains/native-cli/index.js";
 import { conversationPresetViewOf } from "./preset-handlers.js";
+import { createPlanStoreFor } from "./goal-handlers.js";
 import {
 	InteractionInbox,
 	createApprovalWaiter,
@@ -124,6 +125,8 @@ export function assembleClient(ctx: ClientAssemblyContext): {
 	});
 
 	const chatModes = new ChatModeState();
+	// 计划缓存：写（`plan_update` handler）与读（快照投影）共用这一份，否则看板只活在帧里。
+	const planStore = createPlanStoreFor(stateStore.dataDir);
 	const cliConversations = new NativeCliConversations();
 	const presets = new PresetState();
 	const bashKills = new BashKills();
@@ -218,7 +221,7 @@ export function assembleClient(ctx: ClientAssemblyContext): {
 	runtime = new ClientRuntime({
 		clientId,
 		cwd,
-		workspaceRoots: stateStore.getWorkspaceRoots(clientId, cwd),
+		workspaceRoots: cwd ? stateStore.getWorkspaceRoots(clientId, cwd) : [],
 		clock: systemClock,
 		transport,
 		sessions,
@@ -280,7 +283,6 @@ export function assembleClient(ctx: ClientAssemblyContext): {
 		toolInfo: () => faces.toolInfo,
 		quickAskConversation: () => faces.quickAsk,
 		uiBridge: () => faces.uiBridge,
-		dshPatches: () => faces.dshPatches,
 		enginePermissionMode: () => faces.enginePermissionMode,
 		plugins: () => faces.plugins,
 		background: () => faces.background,
@@ -288,6 +290,8 @@ export function assembleClient(ctx: ClientAssemblyContext): {
 		scmCommitMessage: () => faces.scmCommitMessage,
 		sandbox: () => faces.sandbox,
 		stateStore: () => stateStore,
+		// 计划缓存：`plan_update` 写它、快照投影读它，必须是同一实例（见 `conversationView`）。
+		plans: () => planStore,
 		workspaceHost: () => faces.workspaceHost,
 		worktree: () => options.worktree?.(),
 		commandCwd: () => runtime.registry.activeConv()?.meta.cwd ?? cwd,
@@ -378,7 +382,6 @@ export function assembleClient(ctx: ClientAssemblyContext): {
 		toolInfo: options.toolInfo,
 		quickAsk: options.quickAsk,
 		uiBridge: options.uiBridge,
-		dshPatches: options.dshPatches,
 		enginePermissionMode: options.enginePermissionMode,
 		subagentsRegistry: ctx.subagentsRegistry,
 		communication,

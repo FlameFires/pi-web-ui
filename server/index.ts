@@ -7,9 +7,8 @@
  *   protocol defined in protocol.ts.
  *
  * Env:
- *   PI_WEB_PORT     HTTP port (default 8787)
- *   PI_WEB_CWD      workspace the agent operates in (default: process.cwd())
- *   PI_WEB_DATA_DIR where per-client UI state is stored (client-state.json,
+ *   KEEL_PORT     HTTP port (default 8787)
+ *   KEEL_DATA_DIR where per-client UI state is stored (client-state.json,
  *   default: <home>/.pi-web). Chat sessions are NOT stored here — they live
  *   in the pi agent's global TUI session dir (~/.pi/agent/sessions/--<cwd>--/)
  *   via the SDK default, so this web UI, the dev instance, and the pi CLI/TUI
@@ -19,6 +18,8 @@
 // 必须排在所有 import 之前：先装上「Windows 不弹控制台」进程级开关，后面求值的模块
 // （含 module 作用域里的 `promisify(execFile)` 捕获、插件里的 spawn）才都吃到它。
 import "../shared/hide-console-windows.js";
+import { migrateLegacyEnv } from "../shared/env-compat.js";
+migrateLegacyEnv();
 import { resolveDefaultDataDir } from "../shared/data-dir.js";
 import { sleep } from "./async-utils.js";
 import * as compactionSidecar from "./compaction-state.js";
@@ -85,7 +86,7 @@ import { createCoreGoalRunPort } from "./core-goal-run-adapter.js";
 import { createCorePresetTranscriptPort } from "./core-preset-adapter.js";
 import { createCoreToolInfoAdapter } from "./core-tool-info-adapter.js";
 import { createCoreQuickAskAdapter } from "./core-quick-ask-adapter.js";
-import { createCoreDshPatches, createCoreEnginePermissionMode } from "./core-engine-extras-adapter.js";
+import { createCoreEnginePermissionMode } from "./core-engine-extras-adapter.js";
 import { CoreUiBridges } from "./core-ui-bridge-adapter.js";
 import { WebUIContext } from "./webui-context.js";
 import { ClientStateStore } from "./client-state.js";
@@ -185,7 +186,9 @@ import {
 	configFilePath,
 	isLoopbackAddress,
 	loadServerFileConfig,
+	resolveConfigEnv,
 	saveServerFileConfig,
+	setActiveServerConfig,
 	tokenWarning,
 } from "./server-config.js";
 import { renderSetupHtml } from "./setup-page.js";
@@ -199,6 +202,8 @@ import {
 	webBuildHealth,
 } from "./web-build.js";
 import { storageIntegritySnapshot } from "./versioned-doc.js";
+import { backgroundTaskHost, disposeBackgroundTaskHost } from "./bg-tasks/host.js";
+import { JOB_TASK_PREFIX, outputSize, readFromOffset, readTailText } from "./bg-tasks/index.js";
 import { buildLangCookie, readLangCookie, renderUnauthorizedHtml, resolvePageLang } from "./unauthorized-page.js";
 import { formatStartupBannerLines } from "./startup-banner.js";
 import { getAppVersion, getPkgRoot } from "./pkg-info.js";
@@ -260,33 +265,40 @@ function cliFlag(name: string): string | undefined {
 	return undefined;
 }
 
-const CWD = resolve(cliFlag("--cwd") ?? process.env.PI_WEB_CWD ?? process.cwd());
 const DATA_DIR = resolveDefaultDataDir({ explicit: cliFlag("--data-dir") });
 try {
 	mkdirSync(DATA_DIR, { recursive: true });
 } catch (err) {
 	console.warn(`[data] 无法创建数据目录 ${DATA_DIR}: ${(err as Error).message}`);
 }
-try {
-	mkdirSync(CWD, { recursive: true });
-} catch (err) {
-	console.warn(`[cwd] 无法创建工作区目录 ${CWD}: ${(err as Error).message}`);
+const sharedStateStore = new ClientStateStore(join(DATA_DIR, "client-state.json"));
+const EXPLICIT_CWD = cliFlag("--cwd");
+const CWD = EXPLICIT_CWD ? resolve(EXPLICIT_CWD) : (sharedStateStore.getLastCwd() ?? "");
+if (CWD) {
+	try {
+		mkdirSync(CWD, { recursive: true });
+	} catch (err) {
+		console.warn(`[cwd] 无法创建工作区目录 ${CWD}: ${(err as Error).message}`);
+	}
 }
 const FILE_CFG = loadServerFileConfig(DATA_DIR);
-const PORT = Number(cliFlag("--port") ?? process.env.PI_WEB_PORT ?? FILE_CFG.port ?? 8787);
+setActiveServerConfig(FILE_CFG);
+const PORT = Number(cliFlag("--port") ?? process.env.KEEL_PORT ?? FILE_CFG.port ?? 8787);
 if (!Number.isInteger(PORT) || PORT <= 0 || PORT > 65535) {
-	console.error(`无效端口: ${cliFlag("--port") ?? process.env.PI_WEB_PORT} (--port / PI_WEB_PORT)`);
-	console.error(`Invalid port: ${cliFlag("--port") ?? process.env.PI_WEB_PORT} (--port / PI_WEB_PORT)`);
+	console.error(`无效端口: ${cliFlag("--port") ?? process.env.KEEL_PORT} (--port / KEEL_PORT)`);
+	console.error(`Invalid port: ${cliFlag("--port") ?? process.env.KEEL_PORT} (--port / KEEL_PORT)`);
 	process.exit(1);
 }
-try {
-	if (resolve(CWD) === resolve(homedir())) {
-		console.warn(
-			`[ws] 工作区为用户主目录 ${CWD}：目录扫描可能因外部卷/同步盘挂载而长时间阻塞，` +
-				`建议用 \`keel server install --cwd <项目目录>\` 重装迁移。`,
-		);
-	}
-} catch {}
+if (CWD) {
+	try {
+		if (resolve(CWD) === resolve(homedir())) {
+			console.warn(
+				`[ws] 工作区为用户主目录 ${CWD}：目录扫描可能因外部卷/同步盘挂载而长时间阻塞，` +
+					`建议在界面中打开具体项目目录。`,
+			);
+		}
+	} catch {}
+}
 // route runs before any client attaches). Reads the same global settings blob.
 function readDevNoCacheSetting(): boolean | undefined {
 	try {
@@ -299,19 +311,19 @@ function readDevNoCacheSetting(): boolean | undefined {
 	}
 }
 
-const HOST = cliFlag("--host") ?? process.env.PI_WEB_HOST ?? FILE_CFG.host ?? "127.0.0.1";
-const ALLOW_HOSTS = (process.env.PI_WEB_ALLOW_HOSTS ?? FILE_CFG.allowHosts ?? "")
+const HOST = cliFlag("--host") ?? process.env.KEEL_HOST ?? FILE_CFG.host ?? "127.0.0.1";
+const ALLOW_HOSTS = (process.env.KEEL_ALLOW_HOSTS ?? FILE_CFG.allowHosts ?? "")
 	.split(",")
 	.map((s) => s.trim().toLowerCase())
 	.filter(Boolean);
-const ALLOW_ORIGINS = (process.env.PI_WEB_ALLOW_ORIGINS ?? FILE_CFG.allowOrigins ?? "")
+const ALLOW_ORIGINS = (process.env.KEEL_ALLOW_ORIGINS ?? FILE_CFG.allowOrigins ?? "")
 	.split(",")
 	.map((s) => s.trim().toLowerCase())
 	.filter(Boolean);
-let AUTH_TOKEN = (process.env.PI_WEB_TOKEN ?? FILE_CFG.token ?? "").trim();
+let AUTH_TOKEN = (process.env.KEEL_TOKEN ?? FILE_CFG.token ?? "").trim();
 
 const ALLOW_INSECURE_NO_AUTH = /^(1|true|yes)$/i.test(
-	process.env.PI_WEB_INSECURE_NO_AUTH ?? process.env.PI_WEB_ALLOW_INSECURE_NO_AUTH ?? "",
+	process.env.KEEL_INSECURE_NO_AUTH ?? process.env.KEEL_ALLOW_INSECURE_NO_AUTH ?? "",
 );
 
 let autoGeneratedToken = "";
@@ -327,7 +339,7 @@ if (!isLoopbackHost(HOST) && !AUTH_TOKEN && !ALLOW_INSECURE_NO_AUTH) {
 	}
 }
 const LOCALE_BASE_URL =
-	process.env.PI_WEB_LOCALE_BASE_URL?.trim() || "https://raw.githubusercontent.com/xing-shuyin/keel";
+	process.env.KEEL_LOCALE_BASE_URL?.trim() || "https://raw.githubusercontent.com/xing-shuyin/keel";
 function appVersion(): string {
 	return getAppVersion();
 }
@@ -360,7 +372,7 @@ if (proxyInfo.active) {
 const nodePathDirs = augmentNodePath();
 if (nodePathDirs.length > 0) console.log(`[path] prepended node dirs: ${nodePathDirs.join(delimiter)}`);
 // 还找不到 npm/node 时走机制层：抓一次交互式登录 shell 的真实环境（VS Code resolveShellEnv 同款）。
-// 硬超时可用 PI_WEB_PATH_CAPTURE_TIMEOUT_MS（默认 1500ms，夹 200ms～10s）单独放宽。
+// 硬超时可用 KEEL_PATH_CAPTURE_TIMEOUT_MS（默认 1500ms，夹 200ms～10s）单独放宽。
 const shellPath = await augmentNodePathFromShell();
 if (shellPath.reason === "merged")
 	console.log(
@@ -781,8 +793,8 @@ app.use((req, res, next) => {
 		.status(401)
 		.send(
 			cookie
-				? "unauthorized: PI_WEB_TOKEN required — 服务端口令已变更？已清除旧 token cookie，请用当前 ?token= 重新进入"
-				: "unauthorized: PI_WEB_TOKEN required (?token=…)",
+				? "unauthorized: KEEL_TOKEN required — 服务端口令已变更？已清除旧 token cookie，请用当前 ?token= 重新进入"
+				: "unauthorized: KEEL_TOKEN required (?token=…)",
 		);
 });
 
@@ -839,13 +851,24 @@ mobilePush.registerRoutes(app);
 registerTtsRoutes(app);
 registerCanvasMediaRoutes(app, DATA_DIR);
 
-const sharedStateStore = new ClientStateStore(join(DATA_DIR, "client-state.json"));
+// Shared state store already initialized above before CWD resolution.
 const unifiedSessionIndex = new UnifiedSessionIndex(DATA_DIR);
 void bootstrapUnifiedSessionIndex(unifiedSessionIndex, { dataDir: DATA_DIR, agentDir: getAgentDir() });
 const backgroundTasks = new BackgroundTaskService({
 	dataDir: DATA_DIR,
 	getSession: (clientId) => service.get(clientId),
 });
+/**
+ * 后台任务注册表（`server/bg-tasks/`）的**进程单例**：目录单源 `<dataDir>/bg-tasks/`。
+ *
+ * 它是 `bash({ background: true })`、`bg_task` 工具、`npm run` 脚本与顶栏面板**共用的唯一真值**
+ * （旧 `server/job-runner.ts` 已删除）。boot 时做重启对账（上次说还在跑、进程已经不在了 → 按 failed
+ * 收场，不复活不接管 pid），shutdown 时 `dispose()` 杀整棵进程树。
+ *
+ * 这里先建（带对账），`BackgroundTaskService` 装配时再用 `backgroundTaskHost(dataDir, hooks)` 把
+ * onChange / onTerminal 挂上去 —— 单例只有一份，后给的 hook 只覆盖传了值的那几项。
+ */
+backgroundTaskHost(DATA_DIR);
 registerPromptTemplateRoutes(app, DATA_DIR);
 registerGlobalPromptRoutes(app, { dataDir: DATA_DIR, agentDir: getAgentDir() });
 registerSystemScreenshotRoutes(app);
@@ -878,7 +901,7 @@ registerQuickAskRoutes(app, {
 	},
 });
 
-const EXPLICIT_ENGINE_ARG = cliFlag("--engine") ?? process.env.PI_WEB_ENGINE;
+const EXPLICIT_ENGINE_ARG = cliFlag("--engine") ?? resolveConfigEnv("engine", "KEEL_ENGINE");
 let currentDefaultEngine: EngineId =
 	EXPLICIT_ENGINE_ARG === "agy"
 		? "agy"
@@ -888,11 +911,9 @@ let currentDefaultEngine: EngineId =
 				? "durable"
 				: EXPLICIT_ENGINE_ARG === "claude"
 					? "claude"
-					: EXPLICIT_ENGINE_ARG === "dsh"
-						? "dsh"
-						: EXPLICIT_ENGINE_ARG === "pi"
-							? "pi"
-							: (sharedStateStore.getDefaultEngine() ?? "pi");
+					: EXPLICIT_ENGINE_ARG === "pi"
+						? "pi"
+						: (sharedStateStore.getDefaultEngine() ?? "pi");
 const clientEngines = new Map<string, EngineId>();
 
 function resolveClientEngine(clientId: string): EngineId {
@@ -927,19 +948,25 @@ const SERVICE_INFO = toServiceInfo(ORIGIN);
  */
 const KERNEL_STARTED_AT = Date.now();
 /** 接力子进程的标记（外部编排换启新进程时置 `1`）。单源在这里：锁要先等老内核腾出来。 */
-const RESTART_CHILD_ENV = "PI_WEB_RESTART_CHILD";
+const RESTART_CHILD_ENV = "KEEL_RESTART_CHILD";
 /** 接力子进程等老内核腾出「数据目录锁 + 端口」的窗口（与下面等端口那段同一个值）。 */
 const HANDOFF_WAIT_MS = 20_000;
 
 /**
  * 抢数据目录锁。
- * `PI_WEB_RESTART_CHILD=1` 的接力子进程是**故意**在老内核还活着时被拉起来的（外部编排先起
+ * `KEEL_RESTART_CHILD=1` 的接力子进程是**故意**在老内核还活着时被拉起来的（外部编排先起
  * 新进程再让旧的退），所以这里要等它释放锁，而不是一开机就判死——否则 `restart-handoff-test`
  * 描的交接契约（新进程活下来、旧进程退出后接管端口）直接失效。
  */
 async function acquireStartupLock(): Promise<ReturnType<typeof acquireKernelLock>> {
 	const acquire = () =>
-		acquireKernelLock({ dataDir: DATA_DIR, version: appVersion(), cwd: CWD, port: PORT, now: KERNEL_STARTED_AT });
+		acquireKernelLock({
+			dataDir: DATA_DIR,
+			version: appVersion(),
+			cwd: CWD || DATA_DIR,
+			port: PORT,
+			now: KERNEL_STARTED_AT,
+		});
 	let lock = acquire();
 	if (lock.state !== "denied" || process.env[RESTART_CHILD_ENV] !== "1") return lock;
 	const deadline = Date.now() + HANDOFF_WAIT_MS;
@@ -997,8 +1024,8 @@ app.get("/api/health", (_req, res) => {
 		piVersion: VERSION,
 		piSdkCopies: sdkCopies(),
 		engine: currentDefaultEngine,
-		instanceName: process.env.PI_WEB_INSTANCE_NAME?.trim() || undefined,
-		faviconColor: process.env.PI_WEB_FAVICON_COLOR?.trim() || undefined,
+		instanceName: resolveConfigEnv("instanceName", "KEEL_INSTANCE_NAME")?.trim() || undefined,
+		faviconColor: resolveConfigEnv("faviconColor", "KEEL_FAVICON_COLOR")?.trim() || undefined,
 		// 内核身份（客户端据此判断"关掉桌面壳后这个内核还在不在、归谁托管"）。
 		// 免鉴权端点上只给"形态"，不给 pid/路径：见 server/kernel-identity.ts 的注释。
 		kernel: kernelInfo(),
@@ -1083,6 +1110,47 @@ app.get("/api/file", async (req, res) => {
 	} catch {
 		res.status(404).end("not found");
 	}
+});
+
+app.get("/api/bg-tasks/:id/log", (req, res) => {
+	const rawId = String(req.params.id ?? "").trim();
+	const id = rawId.startsWith(JOB_TASK_PREFIX) ? rawId.slice(JOB_TASK_PREFIX.length) : rawId;
+	const task = backgroundTaskHost(DATA_DIR).get(id);
+	if (!task) {
+		res.status(404).json({ error: "Background task not found" });
+		return;
+	}
+	const offsetParam = req.query.offset;
+	if (typeof offsetParam === "string" && offsetParam.trim() !== "") {
+		const offset = Number(offsetParam);
+		if (!Number.isFinite(offset) || offset < 0) {
+			res.status(400).json({ error: "Invalid offset" });
+			return;
+		}
+		const { text, next } = readFromOffset(task.outputPath, Math.floor(offset));
+		res.json({ text, next, status: task.status, exitCode: task.exitCode ?? null });
+		return;
+	}
+	const tailLines = Math.max(1, Math.min(500, Number(req.query.tail) || 120));
+	const text = readTailText(task.outputPath, tailLines);
+	const next = outputSize(task.outputPath);
+	res.json({ text, next, status: task.status, exitCode: task.exitCode ?? null });
+});
+
+app.post("/api/bg-tasks/:id/input", (req, res) => {
+	const rawId = String(req.params.id ?? "").trim();
+	const id = rawId.startsWith(JOB_TASK_PREFIX) ? rawId.slice(JOB_TASK_PREFIX.length) : rawId;
+	const input = typeof req.body?.input === "string" ? req.body.input : "";
+	if (!input) {
+		res.status(400).json({ error: "Missing input" });
+		return;
+	}
+	const result = backgroundTaskHost(DATA_DIR).writeInput(id, input);
+	if (!result.ok) {
+		res.status(400).json({ error: result.error ?? "Failed to write stdin" });
+		return;
+	}
+	res.json({ ok: true });
 });
 
 app.get("/api/office-media", async (req, res) => {
@@ -1212,9 +1280,9 @@ const BUILTIN_THEMES_DIR = join(pkgRoot, "themes");
 const USER_THEMES_DIR = join(DATA_DIR, "themes");
 const THEME_CATALOG_PATH = join(DATA_DIR, "theme-catalog.json");
 const BOOT_THEME_CATALOG_URL =
-	process.env.PI_WEB_THEME_CATALOG_URL === undefined
+	process.env.KEEL_THEME_CATALOG_URL === undefined
 		? OFFICIAL_THEME_CATALOG_URL
-		: process.env.PI_WEB_THEME_CATALOG_URL.trim();
+		: process.env.KEEL_THEME_CATALOG_URL.trim();
 const bootThemeCatalogDisabled = !BOOT_THEME_CATALOG_URL || /^(0|off|false|no)$/i.test(BOOT_THEME_CATALOG_URL);
 
 app.get("/api/themes", (_req, res) => {
@@ -1425,7 +1493,7 @@ const deviceCenter = await installLocalDeviceCenter({
 	// 模型/思考强度**每次现取**：设置 →「智能体」里可以单独指定，不指定则跟随本机默认模型。
 	draftBotFromRequest: createBotDraftRunner({
 		agentDir: getAgentDir(),
-		cwd: process.env.PI_WEB_CWD ? process.env.PI_WEB_CWD : process.cwd(),
+		cwd: CWD || DATA_DIR,
 		model: () => {
 			const settings = sharedStateStore.getSettingsSnapshot("");
 			return settings.botDraftModel ?? sharedStateStore.getDefaultModel("pi");
@@ -1611,7 +1679,7 @@ app.get(/^\/(?!api\/|ws).*/, (_req, res) => {
 		sendWebBuildDiagnostic(res, build);
 		return;
 	}
-	const devCache = process.env.PI_WEB_DEV_CACHE;
+	const devCache = process.env.KEEL_DEV_CACHE;
 	const fromSource = existsSync(join(pkgRoot, ".git"));
 	const envDefault = devCache !== undefined ? devCache !== "0" : fromSource;
 	const stored = readDevNoCacheSetting();
@@ -1809,7 +1877,6 @@ const heartbeatTimer = setInterval(() => {
 }, HEARTBEAT_INTERVAL_MS);
 heartbeatTimer.unref?.();
 
-import { DshAgentService } from "./dsh/dsh-agent-service.js";
 import {
 	UniversalAgentService,
 	ClaudeAcpDriver,
@@ -1842,7 +1909,6 @@ import {
 
 const groupRouterModels = createGroupRouterModelDirectory(() => process.env.PI_CODING_AGENT_DIR ?? getAgentDir());
 let piServiceInstance: EngineService | null = null;
-let dshServiceInstance: DshAgentService | null = null;
 let claudeServiceInstance: UniversalAgentService | null = null;
 let codexServiceInstance: UniversalAgentService | null = null;
 let agyServiceInstance: UniversalAgentService | null = null;
@@ -1885,7 +1951,6 @@ function coreWebUiOf(
 function activeEngines(): EngineService[] {
 	const list: EngineService[] = [];
 	if (piServiceInstance) list.push(piServiceInstance);
-	if (dshServiceInstance) list.push(dshServiceInstance);
 	if (claudeServiceInstance) list.push(claudeServiceInstance);
 	if (codexServiceInstance) list.push(codexServiceInstance);
 	if (agyServiceInstance) list.push(agyServiceInstance);
@@ -1979,22 +2044,6 @@ function ensureEngine(engine: EngineId): EngineService {
 			wireEngineHooks?.(claudeServiceInstance);
 		}
 		return claudeServiceInstance;
-	}
-	if (engine === "dsh") {
-		if (!dshServiceInstance) {
-			dshServiceInstance = new DshAgentService(
-				CWD,
-				sharedStateStore,
-				DATA_DIR,
-				getAgentDir(),
-				backgroundTasks,
-				() => mcpProjects,
-			);
-			for (let i = 0; i < sharedSocketCount; i++) dshServiceInstance.noteSocketOpen();
-			if (sharedQuiesced) dshServiceInstance.quiesce();
-			wireEngineHooks?.(dshServiceInstance);
-		}
-		return dshServiceInstance;
 	}
 	if (!piServiceInstance) {
 		// 启动时就落一行：哪个编排层在跑、能不能接客户端（排查「我用的到底是哪版」的第一现场）。
@@ -2102,15 +2151,6 @@ function ensureEngine(engine: EngineId): EngineService {
 			uiBridge: (clientId, send, context) =>
 				coreUiBridges.portOf(clientId, coreWebUiOf(clientId, send, context), () => {
 					coreWebUis.delete(clientId);
-				}),
-			// 引擎专属面（DSH 补丁 6 + claude 权限模式）：都不是 pi 引擎的语义，内核只转发；
-			// 这里包的是老派发路径本来就用的**同一个会话对象**（`EngineService.get(clientId)`，即 legacy 里的 `cs`），
-			// 不替它起引擎；引擎不对 / 没这会话时就地回可读错（不静默假成功）。
-			dshPatches: (sinks) =>
-				createCoreDshPatches({
-					clientId: sinks.clientId,
-					engine: () => resolveClientEngine(sinks.clientId),
-					session: () => dshServiceInstance?.get(sinks.clientId),
 				}),
 			// 换活动对话时「保留还是退役」里只有宿主知道的几项（老 shouldRetainActive 同一条口径）：
 			// 三份扫描都读 PI_SUBAGENTS_TEMP_ROOT 下的运行态账，内核不认这个目录布局。
@@ -2792,7 +2832,6 @@ pluginMgr.conversationProvider = (opts) => {
 	}
 	const entries: Array<[EngineId, EngineService]> = [
 		...(piServiceInstance ? ([["pi", piServiceInstance]] as Array<[EngineId, EngineService]>) : []),
-		...(dshServiceInstance ? ([["dsh", dshServiceInstance]] as Array<[EngineId, EngineService]>) : []),
 		...(claudeServiceInstance ? ([["claude", claudeServiceInstance]] as Array<[EngineId, EngineService]>) : []),
 		...(codexServiceInstance ? ([["codex", codexServiceInstance]] as Array<[EngineId, EngineService]>) : []),
 		...(agyServiceInstance ? ([["agy", agyServiceInstance]] as Array<[EngineId, EngineService]>) : []),
@@ -2821,8 +2860,8 @@ pluginMgr.onMarkersChanged = () => service.applyPluginMarkers?.();
 pluginMgr.onBgTasksChanged = () => service.refreshBackgroundServers();
 
 // ── 后台执行者登记：所有「无客户端连接也该活着」的组件都在这里启动 ──
-// 只影响 boot 期插件诊断文案的语言（无客户端时取不到 cs.getLang()），复用已有的 PI_WEB_LOCALE。
-const bootLang = (): string => process.env.PI_WEB_LOCALE?.trim() || "zh";
+// 只影响 boot 期插件诊断文案的语言（无客户端时取不到 cs.getLang()），复用已有的 KEEL_LOCALE。
+const bootLang = (): string => resolveConfigEnv("locale", "KEEL_LOCALE")?.trim() || "zh";
 backgroundExecutors.register({
 	id: "scheduler",
 	kind: "boot",
@@ -3197,17 +3236,15 @@ wss.on("connection", (ws) => {
 						? "durable"
 						: msg.engine === "claude"
 							? "claude"
-							: msg.engine === "dsh"
-								? "dsh"
-								: msg.engine === "pi"
-									? "pi"
-									: null;
+							: msg.engine === "pi"
+								? "pi"
+								: null;
 		if (!targetEngine) {
 			send({
 				type: "notice",
 				level: "error",
-				text: `无效的引擎类型：${String(msg.engine)}（仅支持 pi / dsh / codex / claude / agy / durable）`,
-				textEn: `Invalid engine "${String(msg.engine)}" (supported: pi, dsh, codex, claude, agy, durable)`,
+				text: `无效的引擎类型：${String(msg.engine)}（仅支持 pi / codex / claude / agy / durable）`,
+				textEn: `Invalid engine "${String(msg.engine)}" (supported: pi, codex, claude, agy, durable)`,
 			});
 			return;
 		}
@@ -3279,6 +3316,9 @@ wss.on("connection", (ws) => {
 					nextSvc.detach(cid, send);
 					return;
 				}
+				// 这条路径（device-task 连接的引擎热切）不走 broker，没人会调 setEngineActive；
+				// 不激活的话 universal 引擎的活动空白对话永远不入列。
+				newCs.setEngineActive?.(true);
 				nextSvc.applyPluginCommandCatalog();
 				newCs.flushSnapshot();
 				newCs.pushSettings();
@@ -3311,12 +3351,6 @@ wss.on("connection", (ws) => {
 							);
 						}
 					});
-				} else if (targetEngine === "dsh") {
-					newCs.emitNotice(
-						"info",
-						"已热切换至 DSH 引擎（其他引擎后台会话保持运行，可随时切回）",
-						"Switched to DSH engine in-place (other background conversations keep running)",
-					);
 				} else if (targetEngine === "codex") {
 					newCs.emitNotice(
 						"info",
@@ -3353,6 +3387,7 @@ wss.on("connection", (ws) => {
 							ensureEngine(prevEngine).detach(cid, send);
 							return;
 						}
+						rollbackCs.setEngineActive?.(true);
 						rollbackCs.flushSnapshot();
 						attachDone = true;
 						drainPending();
@@ -3400,7 +3435,6 @@ wss.on("connection", (ws) => {
 
 		const engineDisplayNames: Record<string, { zh: string; en: string }> = {
 			pi: { zh: "Pi", en: "Pi" },
-			dsh: { zh: "DSH", en: "DSH" },
 			claude: { zh: "Claude Code", en: "Claude Code" },
 			codex: { zh: "Codex", en: "Codex" },
 			durable: { zh: "Pi Durable", en: "Pi Durable" },
@@ -3504,7 +3538,6 @@ wss.on("connection", (ws) => {
 
 		const engineDisplayNames: Record<string, { zh: string; en: string }> = {
 			pi: { zh: "Pi", en: "Pi" },
-			dsh: { zh: "DSH", en: "DSH" },
 			claude: { zh: "Claude Code", en: "Claude Code" },
 			codex: { zh: "Codex", en: "Codex" },
 			durable: { zh: "Pi Durable", en: "Pi Durable" },
@@ -4131,7 +4164,7 @@ wss.on("connection", (ws) => {
 				broker = new MultiEngineBroker({
 					clientId: cid,
 					initialEngine: resolveClientEngine(cid),
-					allEngines: ["pi", "dsh", "claude", "codex", "agy", "durable"],
+					allEngines: ["pi", "claude", "codex", "agy", "durable"],
 					ensureEngine,
 					probeEngine: (engine, force) => probeEngine(engine, force, { skipUpdateCheck: true }),
 					send,
@@ -4168,6 +4201,8 @@ wss.on("connection", (ws) => {
 						else helloSvc.detach(cid, send);
 						return;
 					}
+					// device-task 连接没有 broker，引擎归属由本连接独占：显式激活，让活动空白对话能入列。
+					if (!broker) cs.setEngineActive?.(true);
 					pluginMgr
 						.ensureLoaded(() => service.get(cid)?.getLang() ?? "en")
 						.then((plugins) => {
@@ -4288,8 +4323,8 @@ if (process.env[RESTART_CHILD_ENV] === "1") {
 httpServer.listen(PORT, HOST, () => {
 	const sdkNote = sdkOriginNote(sdkCopies(), VERSION);
 	// 只报口令来源，不报口令本体（issue #969）：stdout 会进日志、CI 与工单。
-	const tokenSource = process.env.PI_WEB_TOKEN?.trim()
-		? "env PI_WEB_TOKEN"
+	const tokenSource = process.env.KEEL_TOKEN?.trim()
+		? "env KEEL_TOKEN"
 		: FILE_CFG.token?.trim()
 			? `file ${configFilePath(DATA_DIR)}`
 			: autoGeneratedToken
@@ -4319,23 +4354,23 @@ httpServer.listen(PORT, HOST, () => {
 		console.log(`  检测到监听非回环地址且未配置口令，已生成访问口令并写入：`);
 		console.log(`    ${configFilePath(DATA_DIR)}  (0600，仅属主可读)`);
 		console.log(`  口令不再打印到日志（issue #969）。本机打开 /setup 可查看/重设；`);
-		console.log(`  远程请用该文件里的口令登录，或直接设置 PI_WEB_TOKEN。`);
-		console.log(`  若确实需要在局域网完全免密公开，可设置 PI_WEB_INSECURE_NO_AUTH=1 启动。`);
+		console.log(`  远程请用该文件里的口令登录，或直接设置 KEEL_TOKEN。`);
+		console.log(`  若确实需要在局域网完全免密公开，可设置 KEEL_INSECURE_NO_AUTH=1 启动。`);
 	} else if (!isLoopbackHost(HOST) && !AUTH_TOKEN && ALLOW_INSECURE_NO_AUTH) {
-		const requireAuth = /^(1|true|yes)$/i.test(process.env.PI_WEB_REQUIRE_AUTH ?? "");
+		const requireAuth = /^(1|true|yes)$/i.test(process.env.KEEL_REQUIRE_AUTH ?? "");
 		if (requireAuth) {
 			console.error("");
 			console.error(
-				`  [FATAL] PI_WEB_REQUIRE_AUTH is enabled, but server is bound to non-loopback host (${HOST}) without PI_WEB_TOKEN.`,
+				`  [FATAL] KEEL_REQUIRE_AUTH is enabled, but server is bound to non-loopback host (${HOST}) without KEEL_TOKEN.`,
 			);
-			console.error("  Please set PI_WEB_TOKEN or bind to 127.0.0.1.");
+			console.error("  Please set KEEL_TOKEN or bind to 127.0.0.1.");
 			console.error("");
 			process.exit(1);
 		}
 		console.warn("");
 		console.warn("  ─────────────────────────────────────────────────────────────────────────────");
 		console.warn(
-			`  ⚠️  【安全告警】服务监听在非回环地址 (${HOST}:${PORT}) 且显式开启了全开放免密模式 (PI_WEB_INSECURE_NO_AUTH=1)！`,
+			`  ⚠️  【安全告警】服务监听在非回环地址 (${HOST}:${PORT}) 且显式开启了全开放免密模式 (KEEL_INSECURE_NO_AUTH=1)！`,
 		);
 		console.warn("     局域网（或公网路由）任意设备均可在未授权状态下访问 Web 界面并执行系统命令！");
 		console.warn("  ─────────────────────────────────────────────────────────────────────────────");
@@ -4353,11 +4388,11 @@ scheduleUploadCleanup();
 
 const OFFICIAL_PLUGIN_CATALOG_URL = "https://xing-shuyin.github.io/pi-web-ui-plugins/catalog.json";
 const BOOT_CATALOG_URL =
-	process.env.PI_WEB_PLUGIN_CATALOG_URL === undefined
+	process.env.KEEL_PLUGIN_CATALOG_URL === undefined
 		? OFFICIAL_PLUGIN_CATALOG_URL
-		: process.env.PI_WEB_PLUGIN_CATALOG_URL.trim();
+		: process.env.KEEL_PLUGIN_CATALOG_URL.trim();
 const bootCatalogDisabled = !BOOT_CATALOG_URL || /^(0|off|false|no)$/i.test(BOOT_CATALOG_URL);
-const autoInstall = /^(1|true|yes)$/i.test(process.env.PI_WEB_PLUGIN_CATALOG_INSTALL ?? "");
+const autoInstall = /^(1|true|yes)$/i.test(process.env.KEEL_PLUGIN_CATALOG_INSTALL ?? "");
 
 if (!bootCatalogDisabled) {
 	void syncPluginCatalog(
@@ -4454,6 +4489,7 @@ async function shutdown(signal: "SIGINT" | "SIGTERM" = "SIGINT"): Promise<void> 
 		await globalLspPool.shutdownAll();
 		clientTerminals.disposeAll();
 		await service.disposeAll();
+		await disposeBackgroundTaskHost();
 		await mobilePush.dispose();
 		for (const ws of wss.clients) {
 			try {

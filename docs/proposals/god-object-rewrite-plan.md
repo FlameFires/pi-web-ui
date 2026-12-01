@@ -143,10 +143,10 @@ server/core/
 ## 4. 交付载体与切换机制
 
 1. **新引擎 id 沿用 `pi`**（用户设置里存的就是 `pi`，不改用户可见标识）；实现由环境变量决定：
-   - `PI_WEB_PI_ENGINE=legacy`（W0~W5 默认）
-   - `PI_WEB_PI_ENGINE=core`（W2 起可手动狗粮）
-   - `PI_WEB_PI_ENGINE=shadow`（**只用于测试**：同进程双跑、比对下发帧，不用于生产）
-2. **`ensureEngine("pi")` 里做一次二选一**：`PI_WEB_PI_ENGINE === "core" ? new CoreEngine(...) : new AgentService(...)`。改动面 = 1 个函数，回滚面 = 1 个 env。
+   - `KEEL_PI_ENGINE=legacy`（W0~W5 默认）
+   - `KEEL_PI_ENGINE=core`（W2 起可手动狗粮）
+   - `KEEL_PI_ENGINE=shadow`（**只用于测试**：同进程双跑、比对下发帧，不用于生产）
+2. **`ensureEngine("pi")` 里做一次二选一**：`KEEL_PI_ENGINE === "core" ? new CoreEngine(...) : new AgentService(...)`。改动面 = 1 个函数，回滚面 = 1 个 env。
 3. **不存在"两套状态共存"**：切换是进程级/客户端级的，一个新对话只会落在一侧；老树的会话在切回 legacy 时照旧可读（会话文件格式不变）。
 4. **灰度顺序**：本机 dogfood（W2）→ 单客户端设置项（W6）→ 新装默认（W7 之后）→ 删老树（W7）。
 
@@ -163,7 +163,7 @@ server/core/
 - `app/core-engine.ts`：`implements EngineService`，49 个成员全 `throw new Error("not implemented")`，但 `attach/detach/get/quiesce/unquiesce/serviceStatus` 真实现 → **空引擎能起、能连、能断开**。
 - `app/composition-root.ts` + `ensureEngine("pi")` 二选一开关。
 - `conformance/` 脚手架：同一批场景测试**参数化跑两个实现**（`describe.each([legacy, core])`）。
-- **验收**：`PI_WEB_PI_ENGINE=core npm run dev` 能连上、UI 不崩（只显示空会话列表）；`npm run typecheck` 绿；`core-boundaries` 守卫绿。
+- **验收**：`KEEL_PI_ENGINE=core npm run dev` 能连上、UI 不崩（只显示空会话列表）；`npm run typecheck` 绿；`core-boundaries` 守卫绿。
 
 ### W1 · 对话内核（2 周）—— 全案风险最高、必须先做
 
@@ -200,7 +200,7 @@ server/core/
 
 - `domains/settings`：`setSettings`(119) + 12 个 `apply*` + 14 个 `refresh*` + 9 个 `push*`；`applySessionModel` 仍是换模型唯一入口。
 - `domains/goals`（复用 `goal-service.ts` / `plan-mode.ts` / `delegate-mode.ts`）、`domains/bots`（`botOf` / 工具授权按执行会话解析）。
-- **退出条件（gate）**：`PI_WEB_PI_ENGINE=shadow` 下双跑一致率 100%（§7 层 2）、`smoke` 全量在 core 下全绿 → 把默认档改成 `core`。
+- **退出条件（gate）**：`KEEL_PI_ENGINE=shadow` 下双跑一致率 100%（§7 层 2）、`smoke` 全量在 core 下全绿 → 把默认档改成 `core`。
 
 ### W7 · 删旧树（1 周）—— 本方案"完成"的定义在这
 
@@ -271,7 +271,7 @@ server/core/
 npx prettier --write <改动>
 npm run typecheck && npm run lint && npm run check:protocol
 npx vitest run tests/unit/core-boundaries.test.ts tests/unit/conformance tests/unit/<该域>
-PI_WEB_PI_ENGINE=core node tests/run-smoke.mjs --core --no-build   # 该期相关编排
+KEEL_PI_ENGINE=core node tests/run-smoke.mjs --core --no-build   # 该期相关编排
 ```
 
 ---
@@ -312,4 +312,4 @@ PI_WEB_PI_ENGINE=core node tests/run-smoke.mjs --core --no-build   # 该期相�
 4. `conformance/engine-contract.test.ts`：双实现参数化脚手架（`core` 先全 skip，随 W1 逐条打开）。
 5. `scripts/record-wire.mjs` + 第一条 golden（`conv-cwd` 脚本）：证明回放机制能跑通，再扩到 12 条。
 
-做完这 5 项（约 3~4 天），`PI_WEB_PI_ENGINE=core` 应该能起一个"能连、能断、不能聊"的引擎——这就是 C 的立足点。
+做完这 5 项（约 3~4 天），`KEEL_PI_ENGINE=core` 应该能起一个"能连、能断、不能聊"的引擎——这就是 C 的立足点。

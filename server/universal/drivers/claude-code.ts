@@ -120,8 +120,8 @@ const DEFAULT_PERMISSION_MODE = "bypassPermissions";
  * dialog can never appear.
  *
  * Env:
- * - PI_WEB_CLAUDE_PERMISSION_MODE   bypassPermissions (default) | acceptEdits | auto | manual | dontAsk | plan
- * - PI_WEB_CLAUDE_PERMISSION_PROMPTS host (default) | none  ("none" auto-denies anything that would prompt)
+ * - KEEL_CLAUDE_PERMISSION_MODE   bypassPermissions (default) | acceptEdits | auto | manual | dontAsk | plan
+ * - KEEL_CLAUDE_PERMISSION_PROMPTS host (default) | none  ("none" auto-denies anything that would prompt)
  */
 let permissionModeOverride: string | null = null;
 
@@ -134,13 +134,13 @@ export const CLAUDE_PERMISSION_MODE_OPTIONS = [...CLAUDE_PERMISSION_MODES];
 
 /** Current effective mode (UI override > env > default). */
 export function currentClaudePermissionMode(): string {
-	const raw = (permissionModeOverride ?? process.env.PI_WEB_CLAUDE_PERMISSION_MODE ?? DEFAULT_PERMISSION_MODE).trim();
+	const raw = (permissionModeOverride ?? process.env.KEEL_CLAUDE_PERMISSION_MODE ?? DEFAULT_PERMISSION_MODE).trim();
 	return (CLAUDE_PERMISSION_MODES as readonly string[]).includes(raw) ? raw : DEFAULT_PERMISSION_MODE;
 }
 
 function buildPermissionArgs(): string[] {
 	const mode = currentClaudePermissionMode();
-	const prompts = (process.env.PI_WEB_CLAUDE_PERMISSION_PROMPTS ?? "host").trim();
+	const prompts = (process.env.KEEL_CLAUDE_PERMISSION_PROMPTS ?? "host").trim();
 	const args = ["--permission-mode", mode];
 	if (prompts === "none") args.push("--permission-prompts", "none");
 	else args.push("--permission-prompt-tool", "stdio");
@@ -199,6 +199,39 @@ export async function probeClaudeCode(executablePath?: string): Promise<{
 	return { installed: available, ...result };
 }
 
+function usageNumber(value: unknown): number {
+	return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
+}
+
+/**
+ * 上下文占用 = 一次 API 调用的 prompt + output。
+ *
+ * 按 Anthropic API，`input_tokens` 不含 cache 计数（cache_read / cache_creation 单独报），
+ * 所以 prompt 大小是四项之和；output 也留在转写里算作下一轮的输入。
+ */
+function contextTokensOfUsage(usage: Record<string, unknown> | undefined): number | null {
+	if (!usage) return null;
+	const total =
+		usageNumber(usage.input_tokens) +
+		usageNumber(usage.output_tokens) +
+		usageNumber(usage.cache_read_input_tokens) +
+		usageNumber(usage.cache_creation_input_tokens);
+	return total > 0 ? total : null;
+}
+
+/** `result.modelUsage` 里 CLI 自报的上下文窗口（按模型 id 分列，权威值）。 */
+function contextWindowOfModelUsage(modelUsage: unknown, model: string): number | undefined {
+	if (!modelUsage || typeof modelUsage !== "object") return undefined;
+	const rows = Object.entries(modelUsage as Record<string, unknown>);
+	const row =
+		rows.find(([id]) => id === model)?.[1] ??
+		rows.find(([id]) => Boolean(model) && model.includes(id))?.[1] ??
+		rows[0]?.[1];
+	if (!row || typeof row !== "object") return undefined;
+	const win = (row as Record<string, unknown>).contextWindow;
+	return typeof win === "number" && Number.isFinite(win) && win > 0 ? win : undefined;
+}
+
 function toolResultText(content: unknown): string {
 	if (typeof content === "string") return content;
 	if (Array.isArray(content)) {
@@ -248,6 +281,8 @@ export class ClaudeCodeDriver extends BaseAgentDriver {
 	private turnHadText = false;
 	private turnCompleteEmitted = false;
 	private resultFailed = false;
+	/** 本回合最后一条 assistant 消息的占用（输入 + 输出 + 缓存），即真实上下文大小。 */
+	private lastAssistantContextTokens: number | null = null;
 	private currentThinkingLevel: string = "medium";
 	private readonly seenToolStarts = new Set<string>();
 	private readonly seenToolEnds = new Set<string>();
@@ -449,6 +484,7 @@ export class ClaudeCodeDriver extends BaseAgentDriver {
 		this.turnHadText = false;
 		this.turnCompleteEmitted = false;
 		this.resultFailed = false;
+		this.lastAssistantContextTokens = null;
 		this.seenToolStarts.clear();
 		this.seenToolEnds.clear();
 
@@ -761,6 +797,10 @@ export class ClaudeCodeDriver extends BaseAgentDriver {
 					}
 				}
 			}
+			// 每条 assistant 消息都带本次 API 调用的 usage：最后一条就是当前上下文占用。
+			// （`result.usage` 是全回合累加值，拿去当占用会把前缀重复计多次。）
+			const snapshot = contextTokensOfUsage(msg?.usage as Record<string, unknown> | undefined);
+			if (snapshot !== null) this.lastAssistantContextTokens = snapshot;
 			if (event.error) {
 				this.lastErrorHint = typeof event.error === "string" ? event.error : JSON.stringify(event.error);
 			}
@@ -821,12 +861,18 @@ export class ClaudeCodeDriver extends BaseAgentDriver {
 				this.resultFailed = true; // reported once on close, with lastErrorHint
 				return;
 			}
+			const reportedModel = typeof event.model === "string" ? event.model : this.currentModel;
 			this.turnCompleteEmitted = true;
 			sink.onTurnComplete({
 				usage: usage ? { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, costUSD } : undefined,
 				costUSD,
-				contextTokens: inputTokens > 0 ? inputTokens + outputTokens : undefined,
-				model: typeof event.model === "string" ? event.model : this.currentModel,
+				contextTokens:
+					this.lastAssistantContextTokens ??
+					(inputTokens + cacheReadTokens + cacheWriteTokens > 0
+						? inputTokens + cacheReadTokens + cacheWriteTokens + outputTokens
+						: undefined),
+				contextWindow: contextWindowOfModelUsage(event.modelUsage, reportedModel),
+				model: reportedModel,
 			});
 		}
 	}

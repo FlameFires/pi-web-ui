@@ -1,5 +1,6 @@
 import type { PromptAttachment, AgentEngineCapabilities, SlashCommandInfo } from "../protocol.js";
 import { DEFAULT_UNIVERSAL_CAPABILITIES } from "../engine-capabilities.js";
+import { turnCostOf, type CostBasis, type TurnCostInput, type TurnCostResult } from "./turn-cost.js";
 
 export interface AgentCapabilities {
 	supportsTreeFork?: boolean;
@@ -24,7 +25,10 @@ export interface AgentTurnUsage {
 	outputTokens?: number;
 	cacheReadTokens?: number;
 	cacheWriteTokens?: number;
+	/** 成本读数（USD）；口径由 `costBasis` 决定，默认本回合值。 */
 	costUSD?: number;
+	/** `costUSD` 的口径：默认本回合值；`cumulative` = 会话累计读数（宿主取差分）。 */
+	costBasis?: CostBasis;
 	contextTokens?: number;
 	contextWindow?: number;
 }
@@ -32,6 +36,7 @@ export interface AgentTurnUsage {
 export interface AgentTurnMeta {
 	usage?: AgentTurnUsage;
 	model?: string;
+	/** 成本读数（USD）；不填时取 `usage.costUSD`。口径看 `usage.costBasis`。 */
 	costUSD?: number;
 	contextTokens?: number;
 	contextWindow?: number;
@@ -146,6 +151,17 @@ export abstract class BaseAgentDriver {
 			toolPromptOverride: this.capabilities.supportsToolPromptOverride ?? false,
 			subagents: this.capabilities.supportsSubagents ?? DEFAULT_UNIVERSAL_CAPABILITIES.subagents,
 		};
+	}
+
+	/**
+	 * 引擎自己的价格计算函数：本回合读数 → 本回合成本增量（USD）。
+	 *
+	 * 通用底座只在这里调一次，所有引擎走同一出口。默认实现就是「引擎报什么算什么」：
+	 * `costBasis` 为 `cumulative` 的读数取差分（见 `turnCostOf`）。只报 token、不报成本的
+	 * 引擎覆盖这个方法，用自家价目表算（`dsh` 的 `estimateCost` 就是这种形态）。
+	 */
+	computeTurnCost(input: TurnCostInput): TurnCostResult {
+		return turnCostOf(input);
 	}
 
 	abstract dispose(): Promise<void> | void;

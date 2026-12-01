@@ -69,9 +69,9 @@ const server = spawn("node", ["dist/server/index.js"], {
 	cwd: PROJ,
 	env: {
 		...process.env,
-		PI_WEB_PORT: String(PORT),
-		PI_WEB_CWD: WS,
-		PI_WEB_DATA_DIR: DATA_DIR,
+		KEEL_PORT: String(PORT),
+		KEEL_CWD: WS,
+		KEEL_DATA_DIR: DATA_DIR,
 		PI_CODING_AGENT_DIR: AGENT_DIR,
 	},
 	stdio: "ignore",

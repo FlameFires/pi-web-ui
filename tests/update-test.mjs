@@ -11,9 +11,9 @@ import { chromium } from "playwright-core";
 const PORT = 30000 + Math.floor(Math.random() * 10000);
 const base = mkdtempSync(join(tmpdir(), "piweb-update-"));
 mkdirSync(join(base, "work"), { recursive: true });
-process.env.PI_WEB_PORT = String(PORT);
-process.env.PI_WEB_CWD = join(base, "work");
-process.env.PI_WEB_DATA_DIR = join(base, "data");
+process.env.KEEL_PORT = String(PORT);
+process.env.KEEL_CWD = join(base, "work");
+process.env.KEEL_DATA_DIR = join(base, "data");
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const server = spawn(process.execPath, [join(repoRoot, "dist", "server", "index.js")], {

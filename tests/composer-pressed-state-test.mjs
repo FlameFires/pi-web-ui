@@ -27,7 +27,7 @@ const REPO_ROOT = fileURLToPath(new URL("../", import.meta.url));
 const PORT = 8961;
 
 if (!CHROME_PATH) {
-	console.log("SKIP composer-pressed-state: Chrome unavailable (set PI_WEB_CHROME)");
+	console.log("SKIP composer-pressed-state: Chrome unavailable (set KEEL_CHROME)");
 	process.exit(0);
 }
 
@@ -65,9 +65,9 @@ const server = spawn("node", ["dist/server/index.js"], {
 	cwd: REPO_ROOT,
 	env: {
 		...process.env,
-		PI_WEB_PORT: String(PORT),
-		PI_WEB_CWD: workdir,
-		PI_WEB_DATA_DIR: dataDir,
+		KEEL_PORT: String(PORT),
+		KEEL_CWD: workdir,
+		KEEL_DATA_DIR: dataDir,
 		PI_CODING_AGENT_DIR: agentDir,
 	},
 	stdio: "ignore",

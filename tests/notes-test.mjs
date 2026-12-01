@@ -29,7 +29,7 @@ let sock = null;
 
 function startServer() {
 	const p = spawn(serverPath, [join(repoRoot, "dist", "server", "index.js")], {
-		env: { ...process.env, PI_WEB_PORT: String(PORT), PI_WEB_DATA_DIR: dataDir, PI_WEB_CWD: cwd },
+		env: { ...process.env, KEEL_PORT: String(PORT), KEEL_DATA_DIR: dataDir, KEEL_CWD: cwd },
 		stdio: ["ignore", "pipe", "pipe"],
 	});
 	p.stderr.on("data", (d) => process.stderr.write(`[server] ${d}`));

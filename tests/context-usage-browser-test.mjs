@@ -49,12 +49,12 @@ const server = spawn(process.execPath, ["dist/server/index.js"], {
 	cwd: repo,
 	env: {
 		...process.env,
-		PI_WEB_PORT: String(port),
-		PI_WEB_CWD: cwd,
-		PI_WEB_DATA_DIR: join(base, "data"),
+		KEEL_PORT: String(port),
+		KEEL_CWD: cwd,
+		KEEL_DATA_DIR: join(base, "data"),
 		PI_CODING_AGENT_DIR: agentDir,
-		PI_WEB_SDK: "bundled",
-		PI_WEB_PLUGIN_CATALOG_URL: "",
+		KEEL_SDK: "bundled",
+		KEEL_PLUGIN_CATALOG_URL: "",
 	},
 	stdio: ["ignore", "pipe", "pipe"],
 });

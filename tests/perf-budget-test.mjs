@@ -10,7 +10,7 @@ import { ensureBuild } from "./lib/ensure-build.mjs";
 import { freePort, portUp } from "./lib/port-utils.mjs";
 
 if (!CHROME_PATH) {
-	console.log("SKIP: 未找到 Chrome（设置 PI_WEB_CHROME 可指定路径）");
+	console.log("SKIP: 未找到 Chrome（设置 KEEL_CHROME 可指定路径）");
 	process.exit(0);
 }
 
@@ -110,11 +110,11 @@ try {
 		cwd: WORK,
 		env: {
 			...process.env,
-			PI_WEB_PORT: String(PORT),
-			PI_WEB_DATA_DIR: DATA_DIR,
+			KEEL_PORT: String(PORT),
+			KEEL_DATA_DIR: DATA_DIR,
 			PI_CODING_AGENT_DIR: AGENT_DIR,
-			PI_WEB_CWD: WORK,
-			PI_WEB_PLUGIN_CATALOG_URL: "",
+			KEEL_CWD: WORK,
+			KEEL_PLUGIN_CATALOG_URL: "",
 		},
 		stdio: "ignore",
 	});

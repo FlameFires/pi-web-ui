@@ -207,22 +207,24 @@ export function App() {
 	nativeCliViewRef.current = view === "chat" && isNativeCliConversation;
 	const refreshWorktrees = useCallback(() => send({ type: "refresh_worktrees" }), [send]);
 	useWorktreeRefresh(chat.state?.worktree?.mainPath, refreshWorktrees);
+	// 工作树是浮层而不是换页视图：view 保持 chat，只有这个开关决定窗口在不在。
+	const [worktreeOpen, setWorktreeOpen] = useState(false);
 	const pendingWorktreeSwitch = useRef<{ source: string; target: string } | null>(null);
 	useEffect(() => {
 		const pending = pendingWorktreeSwitch.current;
 		if (!pending || !chat.state?.cwd) return;
-		if (view !== "worktrees") {
+		if (!worktreeOpen) {
 			pendingWorktreeSwitch.current = null;
 			return;
 		}
 		if (chat.state.cwd === pending.target || chat.state.worktree?.currentPath === pending.target) {
 			pendingWorktreeSwitch.current = null;
-			setView("chat");
+			setWorktreeOpen(false);
 			focusComposer();
 		} else if (chat.state.cwd !== pending.source) {
 			pendingWorktreeSwitch.current = null;
 		}
-	}, [chat.state?.cwd, chat.state?.worktree?.currentPath, view]);
+	}, [chat.state?.cwd, chat.state?.worktree?.currentPath, worktreeOpen]);
 	const {
 		enabledPlugins,
 		uiSlots,
@@ -541,6 +543,8 @@ export function App() {
 		sharedReadOnly,
 		view,
 		setView,
+		worktreeOpen,
+		setWorktreeOpen,
 		isMobile,
 		drawer,
 		setDrawer,
@@ -588,6 +592,8 @@ export function App() {
 			locale={locale}
 			view={view}
 			setView={setView}
+			worktreeOpen={worktreeOpen}
+			setWorktreeOpen={setWorktreeOpen}
 			handleViewChange={handleViewChange}
 			zenMode={zenMode}
 			toggleZenMode={toggleZenMode}
@@ -709,7 +715,6 @@ export function App() {
 			setRightTab={setRightTab}
 			refreshWorktrees={refreshWorktrees}
 			pendingWorktreeSwitch={pendingWorktreeSwitch}
-			focusComposer={focusComposer}
 			pluginViews={pluginViews}
 			failedPluginViews={failedPluginViews}
 			bottomDockTabs={bottomDockTabs}

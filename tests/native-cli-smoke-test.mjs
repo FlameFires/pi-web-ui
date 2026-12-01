@@ -66,14 +66,14 @@ const server = spawn(node, [join(repo, "dist/server/index.js")], {
 	stdio: ["ignore", "pipe", "pipe"],
 	env: {
 		...process.env,
-		PI_WEB_HOST: "127.0.0.1",
-		PI_WEB_PORT: String(port),
-		PI_WEB_CWD: project,
-		PI_WEB_DATA_DIR: dataDir,
+		KEEL_HOST: "127.0.0.1",
+		KEEL_PORT: String(port),
+		KEEL_CWD: project,
+		KEEL_DATA_DIR: dataDir,
 		PI_CODING_AGENT_DIR: join(root, "agent"),
-		PI_WEB_TOKEN: "",
-		PI_WEB_TABS: "chat,terminal",
-		PI_WEB_TOOL_LAZY_LOADING: "0",
+		KEEL_TOKEN: "",
+		KEEL_TABS: "chat,terminal",
+		KEEL_TOOL_LAZY_LOADING: "0",
 	},
 });
 let serverOutput = "";

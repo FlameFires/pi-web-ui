@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { countBgRunning, parseBgTaskList, parseBgTaskSnapshot } from "../../web/src/bg-task-list.js";
+import { collectBgTasks } from "../../web/src/bg-task-registry.js";
 import { resolveToolHeadline } from "../../web/src/tool-args.js";
 
 const SAMPLE = [
@@ -94,5 +95,57 @@ describe("resolveToolHeadline for bg_*", () => {
 			expect(resolveToolHeadline({ name, argumentsText: '{"name":"worker"}' })?.text).toBe("worker");
 		}
 		expect(resolveToolHeadline({ name: "bg_status", argumentsText: "not-json" })).toBeNull();
+	});
+});
+
+describe("collectBgTasks", () => {
+	it("merges fallback terminal notice with prior start metadata", () => {
+		const tasks = collectBgTasks([
+			{
+				role: "custom",
+				customType: "background-task-notification",
+				content: [{ type: "text", text: "[Background job mx4ko0rn03 started]" }],
+				details: {
+					job: {
+						kind: "job",
+						taskId: "job:mx4ko0rn03",
+						id: "mx4ko0rn03",
+						name: "install:global",
+						command: "npm run install:global",
+						status: "running",
+						logPath: "C:\\Users\\c\\.keel\\bg-tasks\\mx4ko0rn03.output",
+						since: 1000,
+					},
+				},
+			},
+			{
+				role: "custom",
+				customType: "background-task-notification",
+				content: [{ type: "text", text: "[Background job mx4ko0rn03 killed (exit=null)]" }],
+				details: {
+					job: {
+						kind: "job",
+						taskId: "job:mx4ko0rn03",
+						id: "mx4ko0rn03",
+						name: "mx4ko0rn03",
+						command: "mx4ko0rn03",
+						status: "killed",
+						endedAt: 2000,
+					},
+				},
+			},
+		] as any);
+		expect(tasks).toEqual([
+			expect.objectContaining({
+				id: "mx4ko0rn03",
+				taskId: "job:mx4ko0rn03",
+				name: "install:global",
+				command: "npm run install:global",
+				outputPath: "C:\\Users\\c\\.keel\\bg-tasks\\mx4ko0rn03.output",
+				status: "killed",
+				startedAt: 1000,
+				endedAt: 2000,
+			}),
+		]);
 	});
 });

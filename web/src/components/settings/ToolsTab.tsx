@@ -43,7 +43,6 @@ export function ToolsTab({
 	settings,
 	plugins,
 	dshPermission,
-	isDsh,
 	isClaude,
 	isCodex,
 	piPresetFiltering,
@@ -57,7 +56,6 @@ export function ToolsTab({
 	settings: UiSettingsState;
 	plugins: UiPluginInfo[];
 	dshPermission: ChatState["dshPermission"];
-	isDsh: boolean;
 	isClaude: boolean;
 	isCodex: boolean;
 	piPresetFiltering: boolean;
@@ -207,7 +205,7 @@ export function ToolsTab({
 				enabled={settings.readDirEnabled !== false}
 				onToggle={() => onPatch({ readDirEnabled: settings.readDirEnabled === false })}
 			/>
-			{(isClaude || isCodex || isDsh) && (
+			{(isClaude || isCodex) && (
 				<ToggleRow
 					title={t("internalMcpEnabled")}
 					tip={t("internalMcpEnabledDesc")}
@@ -215,42 +213,31 @@ export function ToolsTab({
 					onToggle={() => onPatch({ internalMcpEnabled: settings.internalMcpEnabled === false })}
 				/>
 			)}
-			{!isDsh && (
-				<ToggleRow
-					title={t("toolLazyLoading")}
-					tip={t("toolLazyLoadingDesc")}
-					enabled={settings.toolLazyLoading === true}
-					onToggle={() => onPatch({ toolLazyLoading: settings.toolLazyLoading !== true })}
-				/>
-			)}
+			<ToggleRow
+				title={t("toolLazyLoading")}
+				tip={t("toolLazyLoadingDesc")}
+				enabled={settings.toolLazyLoading === true}
+				onToggle={() => onPatch({ toolLazyLoading: settings.toolLazyLoading !== true })}
+			/>
 
 			<ToggleRow
 				title={t("toolApprovalEnabled")}
-				tip={isDsh ? t("toolApprovalDshNotice") : t("toolApprovalEnabledDesc")}
-				enabled={!isDsh && settings.toolApprovalEnabled !== false}
-				disabled={isDsh}
+				tip={t("toolApprovalEnabledDesc")}
+				enabled={settings.toolApprovalEnabled !== false}
 				onToggle={() => {
-					if (isDsh) return;
 					onPatch({ toolApprovalEnabled: settings.toolApprovalEnabled === false });
 				}}
 				action={
-					!isDsh ? (
-						<button
-							type="button"
-							className="tpl-chip"
-							onClick={onOpenApprovalRules}
-							title={t("settingsApprovalRulesDesc")}
-						>
-							<FiShield /> {t("manageApprovalRules")}
-						</button>
-					) : undefined
+					<button
+						type="button"
+						className="tpl-chip"
+						onClick={onOpenApprovalRules}
+						title={t("settingsApprovalRulesDesc")}
+					>
+						<FiShield /> {t("manageApprovalRules")}
+					</button>
 				}
 			/>
-			{isDsh && (
-				<p className="set-catalog-hint warn" style={{ marginTop: 4, marginBottom: 8 }}>
-					{t("toolApprovalDshNotice")}
-				</p>
-			)}
 			{dshPermission && dshPermission.options.length > 0 && (
 				<div className="set-mode-row" style={{ marginTop: 8, marginBottom: 8 }}>
 					<label className="set-field-label">
@@ -439,265 +426,262 @@ export function ToolsTab({
 				);
 			})()}
 
-			{!isDsh && (
-				<div className="toolflow-top">
-					<div className="toolflow-counts">
-						{(() => {
-							let rs = 0,
-								lz = 0,
-								of = 0;
-							for (const c of toolFlowCats)
-								for (const it of c.items) {
-									const st = getFlowStateFor(it.name);
-									if (st === "resident") rs++;
-									else if (st === "lazy") lz++;
-									else of++;
-								}
-							return (
-								<>
-									<span className="toolflow-count">
-										{t("toolOnDemandTools")} · {onDemandEffectiveCount}
-									</span>
-									<span className="toolflow-count">
-										{t("toolFlowResident")}
-										<b>{rs}</b>
-									</span>
-									<span className="toolflow-count">
-										{t("toolFlowLazy")}
-										<b>{lz}</b>
-									</span>
-									<span className="toolflow-count">
-										{t("toolFlowOff")}
-										<b>{of}</b>
-									</span>
-								</>
-							);
-						})()}
-						<HintTip text={t("toolOnDemandToolsDesc")} />
-					</div>
-					<div className="toolflow-search">
-						<span>🔍</span>
-						<input
-							value={toolFlowQuery}
-							onChange={(e) => setToolFlowQuery(e.target.value)}
-							placeholder={t("settingsToolFlowSearch")}
-						/>
-						{toolFlowQuery && (
-							<button type="button" className="tpl-chip" onClick={() => setToolFlowQuery("")}>
-								×
-							</button>
-						)}
-					</div>
-				</div>
-			)}
-			{!isDsh &&
-				toolFlowCats.map((cat) => {
-					const title = cat.titleKeys.map((key) => t(key)).join(" · ");
-					const kw = toolFlowQuery.trim().toLowerCase();
-					const items = cat.items.filter((it) => {
-						if (!kw) return true;
-						const desc =
-							it.kind === "plugin"
-								? (it.description ?? it.pluginName ?? "")
-								: it.descKey
-									? String(t(it.descKey as never) ?? "")
-									: "";
+			<div className="toolflow-top">
+				<div className="toolflow-counts">
+					{(() => {
+						let rs = 0,
+							lz = 0,
+							of = 0;
+						for (const c of toolFlowCats)
+							for (const it of c.items) {
+								const st = getFlowStateFor(it.name);
+								if (st === "resident") rs++;
+								else if (st === "lazy") lz++;
+								else of++;
+							}
 						return (
-							it.name.toLowerCase().includes(kw) ||
-							desc.toLowerCase().includes(kw) ||
-							(it.pluginName ?? "").toLowerCase().includes(kw)
-						);
-					});
-					if (items.length === 0) return null;
-					const isPluginCat = cat.id === "plugin" || cat.id === "orphan";
-					const bulk = (target: "resident" | "lazy" | "off") =>
-						bulkFlowCat(
-							items.filter((it) => !NEVER_LAZY_NAMES.has(it.name)).map((it) => it.name),
-							(n) => isPluginCat || toolFlowInventory.some((x) => x.name === n && x.kind === "plugin"),
-							target,
-						);
-					const groups =
-						cat.id === "plugin"
-							? (() => {
-									const order: string[] = [];
-									const map = new Map<string, typeof items>();
-									for (const it of items) {
-										const pid = it.pluginId ?? "";
-										if (!map.has(pid)) {
-											map.set(pid, []);
-											order.push(pid);
-										}
-										map.get(pid)!.push(it);
-									}
-									return order.map((pid) => {
-										const list = map.get(pid)!;
-										const first = list[0];
-										return {
-											key: pid || "__unknown__",
-											label: first.pluginName ?? pid ?? t("settingsToolFlowUnknownPlugin"),
-											sub: pid,
-											list,
-										};
-									});
-								})()
-							: [{ key: "__all__", label: "", sub: "", list: items }];
-					return (
-						<div className="toolflow-cat" key={cat.id}>
-							<div className="toolflow-chead">
-								<b>{title}</b>
-								<span className="sub">{t(cat.subKey)}</span>
-								<span className="nums">
-									{(() => {
-										let rs = 0,
-											lz = 0,
-											of = 0;
-										for (const it of items) {
-											const st = getFlowStateFor(it.name);
-											if (st === "resident") rs++;
-											else if (st === "lazy") lz++;
-											else of++;
-										}
-										return (
-											<>
-												<span>
-													{t("settingsToolFlowStateResident")} {rs}
-												</span>
-												<span>
-													{t("settingsToolFlowStateLazy")} {lz}
-												</span>
-												<span>
-													{t("settingsToolFlowStateOff")} {of}
-												</span>
-											</>
-										);
-									})()}
+							<>
+								<span className="toolflow-count">
+									{t("toolOnDemandTools")} · {onDemandEffectiveCount}
 								</span>
-								<button type="button" className="tpl-chip" onClick={() => bulk("resident")}>
-									{t("settingsBulkAllResident")}
-								</button>
-								<button type="button" className="tpl-chip" onClick={() => bulk("lazy")}>
-									{t("settingsBulkAllLazy")}
-								</button>
-								<button type="button" className="tpl-chip" onClick={() => bulk("off")}>
-									{t("settingsBulkAllOff")}
-								</button>
-							</div>
-							{groups.map((g) => {
-								const gBulk = (target: "resident" | "lazy" | "off") =>
-									bulkFlowCat(
-										g.list.filter((it) => !NEVER_LAZY_NAMES.has(it.name)).map((it) => it.name),
-										() => true,
-										target,
-									);
-								return (
-									<div key={g.key}>
-										{g.label ? (
-											<div className="toolflow-subhead">
-												<b>{g.label}</b>
-												<span className="sub">{g.sub}</span>
-												<span className="ops">
-													<button type="button" className="tpl-chip" onClick={() => gBulk("resident")}>
-														{t("settingsBulkAllResident")}
-													</button>
-													<button type="button" className="tpl-chip" onClick={() => gBulk("lazy")}>
-														{t("settingsBulkAllLazy")}
-													</button>
-													<button type="button" className="tpl-chip" onClick={() => gBulk("off")}>
-														{t("settingsBulkAllOff")}
-													</button>
-												</span>
-											</div>
-										) : null}
-										<div className={cat.id === "plugin" ? "toolflow-flow toolflow-flow--wide" : "toolflow-flow"}>
-											{g.list.map((item) => {
-												const n = item.name;
-												const neverLazy = item.neverLazy || NEVER_LAZY_NAMES.has(n);
-												const blocked = isBlockedByPreset(n);
-												const pluginOff = !!item.pluginId && disabledPlugins.has(item.pluginId);
-												const st = getFlowStateFor(n);
-												const desc =
-													item.kind === "plugin"
-														? (item.description ?? item.pluginName ?? "")
-														: item.descKey
-															? String(t(item.descKey as never) ?? "")
-															: item.group;
-												const stateLabel =
-													st === "resident"
-														? t("settingsToolFlowStateResident")
-														: st === "lazy"
-															? t("settingsToolFlowStateLazy")
-															: t("settingsToolFlowStateOff");
-												const reason = neverLazy
-													? t("settingsToolFlowStateCoreResident")
-													: blocked
-														? t("toolsBlockedByPreset", { name: piPresetName })
-														: pluginOff
-															? t("pluginToolsDisabledByPlugin")
-															: "";
-												const fullDesc = desc || item.group;
-												const capped = fullDesc.length > 42 ? fullDesc.slice(0, 42) + "…" : fullDesc;
-												const disabled = neverLazy || blocked || pluginOff;
-												const isPlugin = item.kind === "plugin" || item.kind === "orphan";
-												return (
-													<div
-														key={n}
-														role="button"
-														tabIndex={disabled ? -1 : 0}
-														className="toolflow-chip"
-														data-s={st}
-														aria-disabled={disabled}
-														onClick={() => cycleFlowTool(n, isPlugin, neverLazy)}
-														onKeyDown={(e) => {
-															if (e.key === "Enter" || e.key === " ") {
-																e.preventDefault();
-																cycleFlowTool(n, isPlugin, neverLazy);
-															}
-														}}
-													>
-														<div className="nm" data-tip={n}>
-															<span className="dot" />
-															<span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{n}</span>
-														</div>
-														<div className="st">
-															<span className="st-text">
-																{stateLabel} · {desc || item.group}
-															</span>
-															<TipButton
-																className="qbtn"
-																tip={n + " · " + stateLabel + (reason ? " · " + reason : "") + " — " + capped}
-																onClick={(e) => e.stopPropagation()}
-																onKeyDown={(e) => e.stopPropagation()}
-															>
-																?
-															</TipButton>
-														</div>
-														{!isDsh && !blocked && !pluginOff ? (
-															<button
-																type="button"
-																className={"editbtn" + (editedToolNames.has(n) ? " has-edit" : "")}
-																title={
-																	editedToolNames.has(n)
-																		? t("settingsToolPromptCustomizedAction")
-																		: t("settingsToolPromptEditAction")
-																}
-																onClick={(e) => {
-																	e.stopPropagation();
-																	setEditingToolPrompt(n);
-																}}
-															>
-																{editedToolNames.has(n) ? "●✎" : "✎"}
-															</button>
-														) : null}
-													</div>
-												);
-											})}
-										</div>
-									</div>
-								);
-							})}
-						</div>
+								<span className="toolflow-count">
+									{t("toolFlowResident")}
+									<b>{rs}</b>
+								</span>
+								<span className="toolflow-count">
+									{t("toolFlowLazy")}
+									<b>{lz}</b>
+								</span>
+								<span className="toolflow-count">
+									{t("toolFlowOff")}
+									<b>{of}</b>
+								</span>
+							</>
+						);
+					})()}
+					<HintTip text={t("toolOnDemandToolsDesc")} />
+				</div>
+				<div className="toolflow-search">
+					<span>🔍</span>
+					<input
+						value={toolFlowQuery}
+						onChange={(e) => setToolFlowQuery(e.target.value)}
+						placeholder={t("settingsToolFlowSearch")}
+					/>
+					{toolFlowQuery && (
+						<button type="button" className="tpl-chip" onClick={() => setToolFlowQuery("")}>
+							×
+						</button>
+					)}
+				</div>
+			</div>
+			{toolFlowCats.map((cat) => {
+				const title = cat.titleKeys.map((key) => t(key)).join(" · ");
+				const kw = toolFlowQuery.trim().toLowerCase();
+				const items = cat.items.filter((it) => {
+					if (!kw) return true;
+					const desc =
+						it.kind === "plugin"
+							? (it.description ?? it.pluginName ?? "")
+							: it.descKey
+								? String(t(it.descKey as never) ?? "")
+								: "";
+					return (
+						it.name.toLowerCase().includes(kw) ||
+						desc.toLowerCase().includes(kw) ||
+						(it.pluginName ?? "").toLowerCase().includes(kw)
 					);
-				})}
+				});
+				if (items.length === 0) return null;
+				const isPluginCat = cat.id === "plugin" || cat.id === "orphan";
+				const bulk = (target: "resident" | "lazy" | "off") =>
+					bulkFlowCat(
+						items.filter((it) => !NEVER_LAZY_NAMES.has(it.name)).map((it) => it.name),
+						(n) => isPluginCat || toolFlowInventory.some((x) => x.name === n && x.kind === "plugin"),
+						target,
+					);
+				const groups =
+					cat.id === "plugin"
+						? (() => {
+								const order: string[] = [];
+								const map = new Map<string, typeof items>();
+								for (const it of items) {
+									const pid = it.pluginId ?? "";
+									if (!map.has(pid)) {
+										map.set(pid, []);
+										order.push(pid);
+									}
+									map.get(pid)!.push(it);
+								}
+								return order.map((pid) => {
+									const list = map.get(pid)!;
+									const first = list[0];
+									return {
+										key: pid || "__unknown__",
+										label: first.pluginName ?? pid ?? t("settingsToolFlowUnknownPlugin"),
+										sub: pid,
+										list,
+									};
+								});
+							})()
+						: [{ key: "__all__", label: "", sub: "", list: items }];
+				return (
+					<div className="toolflow-cat" key={cat.id}>
+						<div className="toolflow-chead">
+							<b>{title}</b>
+							<span className="sub">{t(cat.subKey)}</span>
+							<span className="nums">
+								{(() => {
+									let rs = 0,
+										lz = 0,
+										of = 0;
+									for (const it of items) {
+										const st = getFlowStateFor(it.name);
+										if (st === "resident") rs++;
+										else if (st === "lazy") lz++;
+										else of++;
+									}
+									return (
+										<>
+											<span>
+												{t("settingsToolFlowStateResident")} {rs}
+											</span>
+											<span>
+												{t("settingsToolFlowStateLazy")} {lz}
+											</span>
+											<span>
+												{t("settingsToolFlowStateOff")} {of}
+											</span>
+										</>
+									);
+								})()}
+							</span>
+							<button type="button" className="tpl-chip" onClick={() => bulk("resident")}>
+								{t("settingsBulkAllResident")}
+							</button>
+							<button type="button" className="tpl-chip" onClick={() => bulk("lazy")}>
+								{t("settingsBulkAllLazy")}
+							</button>
+							<button type="button" className="tpl-chip" onClick={() => bulk("off")}>
+								{t("settingsBulkAllOff")}
+							</button>
+						</div>
+						{groups.map((g) => {
+							const gBulk = (target: "resident" | "lazy" | "off") =>
+								bulkFlowCat(
+									g.list.filter((it) => !NEVER_LAZY_NAMES.has(it.name)).map((it) => it.name),
+									() => true,
+									target,
+								);
+							return (
+								<div key={g.key}>
+									{g.label ? (
+										<div className="toolflow-subhead">
+											<b>{g.label}</b>
+											<span className="sub">{g.sub}</span>
+											<span className="ops">
+												<button type="button" className="tpl-chip" onClick={() => gBulk("resident")}>
+													{t("settingsBulkAllResident")}
+												</button>
+												<button type="button" className="tpl-chip" onClick={() => gBulk("lazy")}>
+													{t("settingsBulkAllLazy")}
+												</button>
+												<button type="button" className="tpl-chip" onClick={() => gBulk("off")}>
+													{t("settingsBulkAllOff")}
+												</button>
+											</span>
+										</div>
+									) : null}
+									<div className={cat.id === "plugin" ? "toolflow-flow toolflow-flow--wide" : "toolflow-flow"}>
+										{g.list.map((item) => {
+											const n = item.name;
+											const neverLazy = item.neverLazy || NEVER_LAZY_NAMES.has(n);
+											const blocked = isBlockedByPreset(n);
+											const pluginOff = !!item.pluginId && disabledPlugins.has(item.pluginId);
+											const st = getFlowStateFor(n);
+											const desc =
+												item.kind === "plugin"
+													? (item.description ?? item.pluginName ?? "")
+													: item.descKey
+														? String(t(item.descKey as never) ?? "")
+														: item.group;
+											const stateLabel =
+												st === "resident"
+													? t("settingsToolFlowStateResident")
+													: st === "lazy"
+														? t("settingsToolFlowStateLazy")
+														: t("settingsToolFlowStateOff");
+											const reason = neverLazy
+												? t("settingsToolFlowStateCoreResident")
+												: blocked
+													? t("toolsBlockedByPreset", { name: piPresetName })
+													: pluginOff
+														? t("pluginToolsDisabledByPlugin")
+														: "";
+											const fullDesc = desc || item.group;
+											const capped = fullDesc.length > 42 ? fullDesc.slice(0, 42) + "…" : fullDesc;
+											const disabled = neverLazy || blocked || pluginOff;
+											const isPlugin = item.kind === "plugin" || item.kind === "orphan";
+											return (
+												<div
+													key={n}
+													role="button"
+													tabIndex={disabled ? -1 : 0}
+													className="toolflow-chip"
+													data-s={st}
+													aria-disabled={disabled}
+													onClick={() => cycleFlowTool(n, isPlugin, neverLazy)}
+													onKeyDown={(e) => {
+														if (e.key === "Enter" || e.key === " ") {
+															e.preventDefault();
+															cycleFlowTool(n, isPlugin, neverLazy);
+														}
+													}}
+												>
+													<div className="nm" data-tip={n}>
+														<span className="dot" />
+														<span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{n}</span>
+													</div>
+													<div className="st">
+														<span className="st-text">
+															{stateLabel} · {desc || item.group}
+														</span>
+														<TipButton
+															className="qbtn"
+															tip={n + " · " + stateLabel + (reason ? " · " + reason : "") + " — " + capped}
+															onClick={(e) => e.stopPropagation()}
+															onKeyDown={(e) => e.stopPropagation()}
+														>
+															?
+														</TipButton>
+													</div>
+													{!blocked && !pluginOff ? (
+														<button
+															type="button"
+															className={"editbtn" + (editedToolNames.has(n) ? " has-edit" : "")}
+															title={
+																editedToolNames.has(n)
+																	? t("settingsToolPromptCustomizedAction")
+																	: t("settingsToolPromptEditAction")
+															}
+															onClick={(e) => {
+																e.stopPropagation();
+																setEditingToolPrompt(n);
+															}}
+														>
+															{editedToolNames.has(n) ? "●✎" : "✎"}
+														</button>
+													) : null}
+												</div>
+											);
+										})}
+									</div>
+								</div>
+							);
+						})}
+					</div>
+				);
+			})}
 			{markersTotal === 0 && <p className="set-empty">{t("loading")}...</p>}
 			{markersTotal > 0 && settings.markers && (
 				<div className="toolflow-cat">

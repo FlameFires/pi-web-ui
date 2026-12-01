@@ -94,13 +94,14 @@ describe("deleteProjectSessions", () => {
 
 		const pi = makeSvc("pi");
 		const claude = makeSvc("claude");
-		const dsh = makeSvc("dsh");
+		const codex = makeSvc("codex");
 
 		const broker = new MultiEngineBroker({
 			clientId: "c1",
 			initialEngine: "pi",
-			allEngines: ["pi", "claude", "dsh"],
-			ensureEngine: (engine) => (engine === "claude" ? claude.service : engine === "dsh" ? dsh.service : pi.service),
+			allEngines: ["pi", "claude", "codex"],
+			ensureEngine: (engine) =>
+				engine === "claude" ? claude.service : engine === "codex" ? codex.service : pi.service,
 			probeEngine: async () => ({ installed: true }),
 			send: () => {},
 			sendShared: () => {},
@@ -113,6 +114,6 @@ describe("deleteProjectSessions", () => {
 		expect(routed.handled).toBe(false);
 		expect(routed.targetCs).toBe(pi.cs);
 		expect(claude.cs.deleteProjectSessions).toHaveBeenCalledWith("/work");
-		expect(dsh.cs.deleteProjectSessions).toHaveBeenCalledWith("/work");
+		expect(codex.cs.deleteProjectSessions).toHaveBeenCalledWith("/work");
 	});
 });

@@ -20,7 +20,7 @@ function assert(cond, message) {
 const root = mkdtempSync(join(tmpdir(), "plugin-upgrade-preserve-"));
 const pluginDir = join(root, "plugin");
 const dataDir = join(root, "data");
-const env = { ...process.env, PI_WEB_DATA_DIR: dataDir };
+const env = { ...process.env, KEEL_DATA_DIR: dataDir };
 const target = join(dataDir, "plugins", "dbx");
 
 try {

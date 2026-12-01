@@ -25,6 +25,7 @@ export interface PromptEntrySessions {
  */
 export interface PromptEntryDeps {
 	clientId: string;
+	currentCwd?: () => string;
 	registry: ConversationRegistry<Conversation>;
 	/** 连接已经被换掉 / 卸掉：之后一律不再出帧、不再喂轮。 */
 	isDisposed(): boolean;
@@ -141,6 +142,10 @@ export function createPromptEntry(deps: PromptEntryDeps): PromptEntry {
 
 	// 两个入口互引（`/new <提示>` 的首条提示要再走一遍斜杠解析）：用函数声明把顺序交给提升。
 	async function submit(text: string, attachments?: PromptAttachment[], queue?: boolean): Promise<void> {
+		if (deps.currentCwd && !deps.currentCwd()) {
+			notice("error", "请先打开一个项目再开始对话。", "Please open a project before starting a conversation.");
+			return;
+		}
 		const active = deps.registry.activeConv();
 		if (active?.meta.readOnly) {
 			notice(

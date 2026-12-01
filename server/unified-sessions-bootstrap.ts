@@ -62,59 +62,6 @@ async function scanUniversalDir(index: UnifiedSessionIndex, dataDir: string, eng
 	}
 }
 
-async function scanDshDir(index: UnifiedSessionIndex, dataDir: string): Promise<void> {
-	const root = join(dataDir, "dsh-sessions");
-	let entries: string[];
-	try {
-		entries = await readdir(root);
-	} catch {
-		return;
-	}
-	const byCwd = new Map<string, SessionSummary[]>();
-	const tryCollect = async (sessionId: string, file: string): Promise<boolean> => {
-		if (sessionId.startsWith("review-")) return false;
-		try {
-			const [raw, st] = await Promise.all([readFile(file, "utf-8"), stat(file)]);
-			const firstLine = raw.split(/\r?\n/, 1)[0];
-			if (!firstLine) return false;
-			const header = JSON.parse(firstLine) as { cwd?: string; title?: string };
-			if (!header.cwd) return false;
-			const list = byCwd.get(header.cwd) ?? [];
-			list.push({
-				path: file,
-				sessionId,
-				cwd: header.cwd,
-				...(header.title ? { name: header.title, displayName: header.title } : {}),
-				firstMessage: "",
-				messageCount: 1,
-				modified: st.mtimeMs,
-				source: "web",
-			});
-			byCwd.set(header.cwd, list);
-			return true;
-		} catch {
-			return false;
-		}
-	};
-
-	for (const entry of entries) {
-		if (entry.startsWith("review-")) continue;
-		const directFile = join(root, entry, "session.jsonl");
-		if (await tryCollect(entry, directFile)) continue;
-		// 兼容 dsh-sessions/<projectKey>/<sessionId>/session.jsonl 两级目录格式
-		try {
-			const subEntries = await readdir(join(root, entry));
-			for (const sub of subEntries) {
-				await tryCollect(sub, join(root, entry, sub, "session.jsonl"));
-			}
-		} catch {}
-	}
-	for (const [cwd, list] of byCwd) {
-		const existing = index.listSessions(cwd).sessions.some((s) => s.engine === "dsh");
-		if (!existing) index.syncEngineSessions("dsh", cwd, list);
-	}
-}
-
 async function scanPiDir(index: UnifiedSessionIndex, agentDir?: string): Promise<void> {
 	const root = piSessionsRoot() ?? (agentDir ? join(agentDir, "sessions") : undefined);
 	if (!root) return;
@@ -161,7 +108,7 @@ async function scanPiDir(index: UnifiedSessionIndex, agentDir?: string): Promise
 
 /**
  * 服务启动后的后台异步历史预导入：
- * 将磁盘上已有的 `pi` / `dsh` / `universal-sessions` 历史目录一次性补全到 `UnifiedSessionIndex`，
+ * 将磁盘上已有的 `pi` / `universal-sessions` 历史目录一次性补全到 `UnifiedSessionIndex`，
  * 仅填充尚未进入索引的项目-引擎组合，不阻塞服务启动且不覆盖运行期实时同步的数据。
  */
 export async function bootstrapUnifiedSessionIndex(
@@ -170,7 +117,6 @@ export async function bootstrapUnifiedSessionIndex(
 ): Promise<void> {
 	await Promise.allSettled([
 		...UNIVERSAL_ENGINES.map((engine) => scanUniversalDir(index, opts.dataDir, engine)),
-		scanDshDir(index, opts.dataDir),
 		scanPiDir(index, opts.agentDir),
 	]);
 	await index.flush();

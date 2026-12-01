@@ -136,10 +136,10 @@ try {
 	proc = spawn(realpathSync(process.execPath), [join(import.meta.dirname, "..", "dist", "server", "index.js")], {
 		env: {
 			...process.env,
-			PI_WEB_PORT: String(PORT),
-			PI_WEB_DATA_DIR: dataDir,
+			KEEL_PORT: String(PORT),
+			KEEL_DATA_DIR: dataDir,
 			PI_CODING_AGENT_DIR: agentDir,
-			PI_WEB_CWD: work,
+			KEEL_CWD: work,
 		},
 		stdio: ["ignore", "pipe", "pipe"],
 	});

@@ -29,9 +29,9 @@ function startServer(port, extraEnv = {}) {
 	const proc = spawn(process.execPath, [ENTRY], {
 		env: {
 			...process.env,
-			PI_WEB_PORT: String(port),
-			PI_WEB_DATA_DIR: data,
-			PI_WEB_CWD: REPO,
+			KEEL_PORT: String(port),
+			KEEL_DATA_DIR: data,
+			KEEL_CWD: REPO,
 			...extraEnv,
 		},
 		stdio: ["ignore", "pipe", "pipe"],
@@ -126,10 +126,10 @@ async function waitExit(proc, ms = 15_000) {
 	return false;
 }
 
-const svc = startServer(PORT_SVC, { PI_WEB_LAUNCHED_BY: "service", PI_WEB_SERVICE_NAME: "pi-web-ui" });
+const svc = startServer(PORT_SVC, { KEEL_LAUNCHED_BY: "service", KEEL_SERVICE_NAME: "pi-web-ui" });
 const fg = startServer(PORT_FG, {
-	PI_WEB_LAUNCHED_BY: "",
-	PI_WEB_SERVICE_NAME: "",
+	KEEL_LAUNCHED_BY: "",
+	KEEL_SERVICE_NAME: "",
 	INVOCATION_ID: "",
 	XPC_SERVICE_NAME: "",
 });
@@ -177,7 +177,7 @@ try {
 			join(svcDir, "pi-web-ui.ps1"),
 			"try {\r\n  while ($true) {\r\n    & node server.js\r\n    Start-Sleep 10\r\n  }\r\n}",
 		);
-		const legacy = startServer(PORT_LEGACY, { APPDATA: appData, PI_WEB_LAUNCHED_BY: "", PI_WEB_SERVICE_NAME: "" });
+		const legacy = startServer(PORT_LEGACY, { APPDATA: appData, KEEL_LAUNCHED_BY: "", KEEL_SERVICE_NAME: "" });
 		check("老服务实例启动", await waitHealth(PORT_LEGACY));
 		const s3 = session(PORT_LEGACY, "legacy-client");
 		const ready3 = await withTimeout(s3.readyPromise, 8000);

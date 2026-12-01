@@ -30,7 +30,7 @@ const DEFAULT_CONFIG: MessageWindowConfig = {
 };
 
 export function readMessageWindowConfig(env: NodeJS.ProcessEnv): MessageWindowConfig {
-	const raw = (env.PI_WEB_HISTORY_WINDOW ?? "").trim().toLowerCase();
+	const raw = (env.KEEL_HISTORY_WINDOW ?? "").trim().toLowerCase();
 	if (raw === "0" || raw === "off" || raw === "false" || raw === "no") return OFF_CONFIG;
 	if (raw === "") return DEFAULT_CONFIG;
 	const n = Number(raw);

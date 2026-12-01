@@ -40,10 +40,10 @@ async function pickPort() {
 const PORT = await pickPort();
 const workdir = mkdtempSync(join(tmpdir(), "piweb-scmfeat-"));
 const repo = join(workdir, "repo");
-process.env.PI_WEB_CWD = repo;
-process.env.PI_WEB_DATA_DIR = join(workdir, "data");
+process.env.KEEL_CWD = repo;
+process.env.KEEL_DATA_DIR = join(workdir, "data");
 process.env.PI_CODING_AGENT_DIR = join(workdir, "agent");
-process.env.PI_WEB_PORT = String(PORT);
+process.env.KEEL_PORT = String(PORT);
 
 let pass = 0;
 let fail = 0;

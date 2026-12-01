@@ -2,8 +2,8 @@
  * 后台任务面（宿主能力）。
  *
  * 面板上「后台任务」里其实是三类行：端口行（`BgServerTracker` 靠端口 diff 认出来的 AI 起服务）、
- * bash background 的 job 行（`JobRegistry` 显式登记，不监听端口也能看见）、插件常驻任务行（`pluginTasks`）。
- * 实现就是宿主现成的 `server/bg-servers.ts`（`BgServerTracker`）+ `server/job-runner.ts`（`JobRegistry`），
+ * bash background 的 job 行（后台任务注册表显式登记，不监听端口也能看见）、插件常驻任务行（`pluginTasks`）。
+ * 实现就是宿主现成的 `server/bg-servers.ts`（`BgServerTracker`）+ `server/bg-tasks/`（`BgTaskRegistry`），
  * 两者已经由 `AgentService` 装配成一份能出帧的状态（`this.bg` / `this.jobs` / `pluginStopBgTask`）。
  * 宿主侧适配器：`server/core-background-adapter.ts`（接线时新增）。
  *
@@ -120,11 +120,15 @@ export interface BackgroundPort {
 	/** 列出运行中的后台任务。 */
 	listJobs?(): BackgroundJobInfo[];
 
-	/** 查询单个后台任务状态与日志尾部。 */
+	/** 查询单个后台任务状态与日志尾部（或自上次读取以来的增量输出）。 */
 	getJobStatus?(
 		id: string,
 		tailLines?: number,
-	): { ok: boolean; job?: BackgroundJobInfo; tail?: string; error?: string };
+		opts?: { incremental?: boolean },
+	): { ok: boolean; job?: BackgroundJobInfo; tail?: string; incremental?: boolean; error?: string };
+
+	/** 向运行中的后台任务写入标准输入。 */
+	sendJobInput?(id: string, input: string): { ok: boolean; error?: string };
 
 	/** 终止后台任务并等待退出。 */
 	killJob?(id: string): Promise<{ ok: boolean; timedOut?: boolean }>;

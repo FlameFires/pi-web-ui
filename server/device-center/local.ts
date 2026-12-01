@@ -186,7 +186,7 @@ export async function requestDeviceHub(
 /**
  * Local-only guard for the device center API: the peer must be loopback, and the
  * Host must be loopback too — except for hostnames the operator explicitly declared
- * in PI_WEB_ALLOW_HOSTS. Those domains are the ones a reverse proxy forwards; the
+ * in KEEL_ALLOW_HOSTS. Those domains are the ones a reverse proxy forwards; the
  * global host guard already trusts them (and is in strict-whitelist mode once the
  * list is non-empty), so extending that decision here keeps a proxied deployment
  * usable without weakening DNS-rebinding protection.
@@ -194,7 +194,7 @@ export async function requestDeviceHub(
 /**
  * 写请求的 origin 判定（单源）：
  * - 常规：Origin 与 Host 同源（浏览器直连、反向代理都成立）；
- * - 例外：运维在 PI_WEB_ALLOW_ORIGINS 里显式声明的 origin（dev 的 Vite 代理会改写 Host）。
+ * - 例外：运维在 KEEL_ALLOW_ORIGINS 里显式声明的 origin（dev 的 Vite 代理会改写 Host）。
  * 放行的只是"这个声明过的页面"，不改变同源判定本身。
  */
 export function allowsLocalWriteOrigin(

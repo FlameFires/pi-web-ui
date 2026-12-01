@@ -2,7 +2,7 @@ import { Fragment, memo, useEffect, useState, type ReactNode } from "react";
 import { FiTarget, FiLock, FiUnlock, FiX, FiChevronUp, FiArrowUpRight, FiSquare } from "react-icons/fi";
 import type { GoalStatus, ModelInfo } from "../types";
 import { isZhLocale, useT, useI18n } from "../i18n";
-import { appSend, useIsDsh, useEngineCapabilities } from "../app-globals";
+import { appSend, useEngineCapabilities } from "../app-globals";
 import { composeToComposer, focusComposer } from "../composer-bridge";
 import {
 	setGoalCompose,
@@ -41,7 +41,6 @@ export const GoalBar = memo(function GoalBar({
 	const { locale } = useI18n();
 	const goalDetail = !isZhLocale(locale) && goal.statusEn ? goal.statusEn : goal.status || "";
 	const wizardDetail = !isZhLocale(locale) && goal.wizard?.statusEn ? goal.wizard.statusEn : goal.wizard?.status || "";
-	const isDsh = useIsDsh();
 	const capabilities = useEngineCapabilities();
 	const goalBelongsToActiveConversation = !goal.conversationId || goal.conversationId === activeConversationId;
 	const active = goal.goal !== null && goalBelongsToActiveConversation;
@@ -64,7 +63,7 @@ export const GoalBar = memo(function GoalBar({
 	const usageTotal = (goal.usage?.inputTokens ?? 0) + (goal.usage?.outputTokens ?? 0);
 	const fmtTok = (n: number): string =>
 		n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : `${n}`;
-	const staleBackend = !isDsh && goal.execModel === undefined;
+	const staleBackend = goal.execModel === undefined;
 
 	const [reviewModel, setReviewModel] = useState<string>(goal.reviewModel ?? "");
 	const [maxRounds, setMaxRounds] = useState(goal.maxRounds);
@@ -196,9 +195,7 @@ export const GoalBar = memo(function GoalBar({
 				<FiChevronUp />
 			</TipButton>
 		),
-		"host:goal-model": isDsh ? (
-			<p className="goalbar-dsh-note">{t("dshNoReviewModel")}</p>
-		) : (
+		"host:goal-model": (
 			<Dropdown
 				trigger={
 					<span className="goalbar-opt" title={`${t("goalBarReviewModel")}: ${reviewModelName()}`}>

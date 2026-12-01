@@ -22,9 +22,9 @@ const server = spawn(NODE, ["dist/server/index.js"], {
 	cwd: REPO,
 	env: {
 		...process.env,
-		PI_WEB_PORT: String(PORT),
-		PI_WEB_DATA_DIR: dataDir,
-		PI_WEB_CWD: workdir,
+		KEEL_PORT: String(PORT),
+		KEEL_DATA_DIR: dataDir,
+		KEEL_CWD: workdir,
 		PI_CODING_AGENT_DIR: agentDir,
 	},
 	stdio: ["ignore", "inherit", "inherit"],
@@ -64,7 +64,7 @@ const waitChatReady = (page) =>
 
 try {
 	await waitReady();
-	if (!CHROME_PATH) throw new Error("no Chrome found (set PI_WEB_CHROME)");
+	if (!CHROME_PATH) throw new Error("no Chrome found (set KEEL_CHROME)");
 	const browser = await chromium.launch({
 		executablePath: CHROME_PATH,
 		headless: true,

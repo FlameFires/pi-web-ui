@@ -148,7 +148,8 @@ describe("Agy ACP driver", () => {
 				inputTokens: 70,
 				cacheReadTokens: 50,
 				outputTokens: 20,
-				contextTokens: 140,
+				// 上下文占用取 usage_update.used（100），不是回合累加的 totalTokens（140）
+				contextTokens: 100,
 				contextWindow: 200_000,
 			},
 		});

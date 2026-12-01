@@ -141,12 +141,12 @@ const MAX_INPUT = 64 * 1024;
 const MAX_ID = 80;
 
 export function terminalIdleNotifyMs(): number {
-	const raw = Number(process.env.PI_WEB_TERMINAL_IDLE_MS);
+	const raw = Number(process.env.KEEL_TERMINAL_IDLE_MS);
 	return Number.isFinite(raw) && raw >= 0 ? raw : 15_000;
 }
 
 export function terminalIdleNotifyLines(): number {
-	const raw = Number(process.env.PI_WEB_TERMINAL_IDLE_LINES);
+	const raw = Number(process.env.KEEL_TERMINAL_IDLE_LINES);
 	const n = Number.isFinite(raw) && raw >= 0 ? Math.floor(raw) : 10;
 	return Math.max(1, Math.min(n, 500));
 }
@@ -520,7 +520,7 @@ function bashArgs(shell: string): string[] {
 
 function resolveShell(): { shell: string; args: string[] } {
 	if (isWindows) {
-		const explicit = process.env.PI_WEB_SHELL;
+		const explicit = process.env.KEEL_SHELL;
 		if (explicit) return { shell: explicit, args: bashArgs(explicit) };
 		const she = process.env.SHELL;
 		if (she && existsSync(she)) return { shell: she, args: bashArgs(she) };
@@ -541,7 +541,7 @@ function resolveShell(): { shell: string; args: string[] } {
 
 function resolveBashShell(): { shell: string; args: string[] } {
 	if (isWindows) {
-		const explicit = process.env.PI_WEB_SHELL;
+		const explicit = process.env.KEEL_SHELL;
 		if (explicit && existsSync(explicit)) return { shell: explicit, args: ["-i"] };
 		const she = process.env.SHELL;
 		if (she && existsSync(she) && she.toLowerCase().includes("bash")) return { shell: she, args: ["-i"] };

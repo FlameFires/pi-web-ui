@@ -99,7 +99,7 @@ SDK 没有自动压缩指令及权限前别名解析的公开接口，分别用 
   `browser_page` / `browser_script` / `browser_design` / `agent_bot` / `schedule` / `compact_context`）走按需，
   模型先调 `load_tools` 再拿 schema（同一份名单见 §2.6 与 `DEFAULT_CLIENT_SETTINGS.toolOnDemandTools`）。
   代价：模型忘加载会先吃一次 `Tool <name> not found`（SDK 只认已声明集）。想回到「全部常驻」的实例
-  自己关掉；部署级默认可用环境变量 `PI_WEB_TOOL_LAZY_LOADING=0` / `false` / `off` / `no` 覆盖
+  自己关掉；部署级默认可用环境变量 `KEEL_TOOL_LAZY_LOADING=0` / `false` / `off` / `no` 覆盖
   （只作默认值，用户已存盘的设置优先）。
   关着 = 按开关/预设直接全部活跃（与 pi 命令行一致，名单无效果）。**只影响新会话与之后的门控重放**——
   不会把正在跑的对话里的工具反向清空。

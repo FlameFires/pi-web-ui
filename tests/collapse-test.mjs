@@ -31,9 +31,9 @@ writeFileSync(
 		},
 	}),
 );
-process.env.PI_WEB_PORT = String(PORT);
-process.env.PI_WEB_CWD = workdir;
-process.env.PI_WEB_DATA_DIR = dataDir;
+process.env.KEEL_PORT = String(PORT);
+process.env.KEEL_CWD = workdir;
+process.env.KEEL_DATA_DIR = dataDir;
 process.env.PI_CODING_AGENT_DIR = agentDir;
 const CLIENT_ID = "collapse-test-client";
 

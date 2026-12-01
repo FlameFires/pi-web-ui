@@ -5,7 +5,7 @@
  * 覆盖 docs/architecture-kernel.md §3 §6：
  *   1. /api/health 带 kernel 块，且不含 pid / 路径（免鉴权端点的信息面）
  *   2. 同数据目录起第二个内核 → 退出码 1 且给出三条出路
- *   3. PI_WEB_ALLOW_MULTI_INSTANCE=1 → 能起，且 lock 报 disabled
+ *   3. KEEL_ALLOW_MULTI_INSTANCE=1 → 能起，且 lock 报 disabled
  *   4. 持有者被强杀（残留 kernel.lock）→ 下一个内核陈旧接管，正常启动
  *
  * 用法：node scripts/build-server.mjs && node tests/kernel-e2e-test.mjs
@@ -134,9 +134,7 @@ async function main() {
 		check("第二个内核退出码为 1", code2 === 1, `实际：${code2}\n${second.log()}`);
 		check(
 			"拒绝信息含持有者与三条出路",
-			/PI_WEB_ALLOW_MULTI_INSTANCE/.test(second.log()) &&
-				/--data-dir/.test(second.log()) &&
-				/pid \d+/.test(second.log()),
+			/KEEL_ALLOW_MULTI_INSTANCE/.test(second.log()) && /--data-dir/.test(second.log()) && /pid \d+/.test(second.log()),
 			second.log(),
 		);
 
@@ -146,11 +144,11 @@ async function main() {
 			dataDir,
 			cwd,
 			port: port3,
-			env: { PI_WEB_ALLOW_MULTI_INSTANCE: "1" },
+			env: { KEEL_ALLOW_MULTI_INSTANCE: "1" },
 		});
 		const health3 = await waitHealth(third.url);
 		check(
-			"PI_WEB_ALLOW_MULTI_INSTANCE=1 能起且 lock=disabled",
+			"KEEL_ALLOW_MULTI_INSTANCE=1 能起且 lock=disabled",
 			health3?.kernel?.lock === "disabled",
 			JSON.stringify(health3?.kernel),
 		);

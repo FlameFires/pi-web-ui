@@ -144,12 +144,12 @@ function tryCreate(path: string, payload: string): boolean {
 
 /**
  * 抢占数据目录锁。`held` = 拿到；`denied` = 另一个**活着的**内核占着；
- * `disabled` = 调用者显式关掉了单实例约束（`PI_WEB_ALLOW_MULTI_INSTANCE=1`）。
+ * `disabled` = 调用者显式关掉了单实例约束（`KEEL_ALLOW_MULTI_INSTANCE=1`）。
  */
 export function acquireKernelLock(options: AcquireKernelLockOptions): KernelLockResult {
 	const path = kernelLockPath(options.dataDir);
 	const env = options.env ?? process.env;
-	if (/^(1|true|yes)$/i.test(env.PI_WEB_ALLOW_MULTI_INSTANCE ?? "")) {
+	if (/^(1|true|yes)$/i.test(env.KEEL_ALLOW_MULTI_INSTANCE ?? "")) {
 		return { state: "disabled", path, reason: "env" };
 	}
 	const pid = options.pid ?? process.pid;
@@ -200,6 +200,6 @@ export function formatLockDenied(holder: KernelLockHolder | null, path: string):
 		`  Another kernel already holds this data directory (${who}).`,
 		"  一个数据目录只能有一个内核（避免会话/插件/定时任务双写）。",
 		"  One kernel per data directory. Stop the other one, pick another --data-dir,",
-		"  or set PI_WEB_ALLOW_MULTI_INSTANCE=1 to override.",
+		"  or set KEEL_ALLOW_MULTI_INSTANCE=1 to override.",
 	];
 }

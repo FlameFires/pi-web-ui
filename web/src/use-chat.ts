@@ -5,7 +5,6 @@ export type {
 	CatalogSyncState,
 	ChatState,
 	ConnStatus,
-	DshEngineState,
 	Notice,
 	PluginInstallInspectState,
 	PluginJobState,

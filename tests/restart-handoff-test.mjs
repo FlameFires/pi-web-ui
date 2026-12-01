@@ -32,10 +32,10 @@ await sleep(400);
 
 const env = {
 	...process.env,
-	PI_WEB_PORT: String(PORT),
-	PI_WEB_DATA_DIR: dataDir,
+	KEEL_PORT: String(PORT),
+	KEEL_DATA_DIR: dataDir,
 	PI_CODING_AGENT_DIR: agentDir,
-	PI_WEB_CWD: PROJ,
+	KEEL_CWD: PROJ,
 };
 
 const a = spawn("node", ["dist/server/index.js"], {
@@ -50,7 +50,7 @@ check("A answers health", health?.ok === true);
 
 const b = spawn("node", ["dist/server/index.js"], {
 	cwd: PROJ,
-	env: { ...env, PI_WEB_RESTART_CHILD: "1" },
+	env: { ...env, KEEL_RESTART_CHILD: "1" },
 	stdio: "ignore",
 });
 await sleep(2500);

@@ -48,7 +48,7 @@ export function legacyDataDir(home = homedir()) {
 export function resolveDefaultDataDir(options) {
 	const explicit = options?.explicit?.trim();
 	if (explicit) return resolve(explicit);
-	const envDir = (options?.env ?? process.env).PI_WEB_DATA_DIR?.trim();
+	const envDir = (options?.env ?? process.env).KEEL_DATA_DIR?.trim();
 	if (envDir) return resolve(envDir);
 	const home = options?.home ?? homedir();
 	const target = defaultDataDir(home);

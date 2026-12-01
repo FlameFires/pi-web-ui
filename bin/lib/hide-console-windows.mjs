@@ -15,7 +15,7 @@
  * 三条边界：
  * - **只在 Windows 生效**：其他平台的 `windowsHide` 无意义，装上去只会干扰排查。
  * - **显式优先**：调用点自己传了 `windowsHide: false` 的照旧生效（确实需要可见终端的场景用这个逃生口）。
- * - **`PI_WEB_SHOW_CONSOLE=1` 全局关掉本开关**：排查「某子进程在隐藏控制台下行为异常」时用。
+ * - **`KEEL_SHOW_CONSOLE=1` 全局关掉本开关**：排查「某子进程在隐藏控制台下行为异常」时用。
  *
  * `bin/lib/hide-console-windows.mjs` 是本文件编译产物的镜像（CLI 不能 import TS），
  * 由 `npm run gen:bin-mirrors` 生成、`tests/unit/bin-mirror.test.ts` 守卫漂移。
@@ -66,4 +66,4 @@ export function hideConsoleWindows() {
 	syncBuiltinESMExports();
 	return true;
 }
-if (process.platform === "win32" && process.env.PI_WEB_SHOW_CONSOLE !== "1") hideConsoleWindows();
+if (process.platform === "win32" && process.env.KEEL_SHOW_CONSOLE !== "1") hideConsoleWindows();

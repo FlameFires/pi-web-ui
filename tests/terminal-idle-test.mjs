@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-process.env.PI_WEB_TERMINAL_IDLE_MS = "700";
+process.env.KEEL_TERMINAL_IDLE_MS = "700";
 
 const REPO = fileURLToPath(new globalThis.URL("../", import.meta.url));
 const { TerminalManager } = await import(pathToFileURL(join(REPO, "dist", "server", "terminals.js")).href);

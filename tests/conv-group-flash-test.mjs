@@ -76,9 +76,9 @@ const server = spawn(process.execPath, ["dist/server/index.js"], {
 	cwd: ROOT,
 	env: {
 		...process.env,
-		PI_WEB_PORT: String(PORT),
-		PI_WEB_CWD: A,
-		PI_WEB_DATA_DIR: dataDir,
+		KEEL_PORT: String(PORT),
+		KEEL_CWD: A,
+		KEEL_DATA_DIR: dataDir,
 		PI_CODING_AGENT_DIR: agentDir,
 	},
 	stdio: "ignore",

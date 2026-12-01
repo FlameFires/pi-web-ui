@@ -36,10 +36,10 @@ pi 引擎在 `stats.contextUsage.categories` 中提供分类估算：系统提�
 ## 常用命令
 
 ```bash
-npm run dev          # 并行：node --watch --import tsx 后端(:8788，dev:server 脚本，cross-env 固定 PI_WEB_PORT=8788，
+npm run dev          # 并行：node --watch --import tsx 后端(:8788，dev:server 脚本，cross-env 固定 KEEL_PORT=8788，
 #                     避开全局 pi-web-ui 的默认 :8787) + vite 前端(:5173，代理 /ws 到 :8788)。
 #                     写接口（设备中心 POST）在 dev 下靠同源例外放行：dev:server 已设
-#                     PI_WEB_ALLOW_ORIGINS=http://localhost:5173,http://127.0.0.1:5173（Vite 代理会改写 Host）。
+#                     KEEL_ALLOW_ORIGINS=http://localhost:5173,http://127.0.0.1:5173（Vite 代理会改写 Host）。
 #                     注意：不要用 `tsx watch` 起后端——它在 Windows 下、stdio 为管道（concurrently 的 spawn 方式）
 #                     时会静默挂死（tsx 上游 bug），改用 Node 原生 --watch。
 npm run dev:totp     # 本地 TOTP 测试站（http://127.0.0.1:8791，测内置浏览器「TOTP 验证器」的扫码/自动匹配/填码，见下文「TOTP 测试站」）
@@ -89,14 +89,14 @@ node scripts/update-local-app.mjs            # 退出 app → 备份 → 替换 
 
 两条入口，职责不重叠：
 
-| 场景                                 | 用哪个                                                 | 为什么                                                                                                                           |
-| ------------------------------------ | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
-| 产品内（任意用户项目）跑长驻服务     | `bash({ background: true })`（`server/job-runner.ts`） | 进程挂在 server 里，prompt 立刻返回 job id + 日志路径，顶栏「后台任务」面板可见可停；不依赖 `scripts/`，npm / 桌面安装版天然可用 |
-| 源码仓库 / CI / 人工终端跑一次性命令 | `scripts/safe-exec.mjs`                                | 调用方不常驻，靠 `--detach` 守护进程 + jobfile 三件套（`.pid`/`.state.json`/`.cursor`）托管                                      |
+| 场景                                 | 用哪个                                             | 为什么                                                                                                                           |
+| ------------------------------------ | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| 产品内（任意用户项目）跑长驻服务     | `bash({ background: true })`（`server/bg-tasks/`） | 进程挂在 server 里，prompt 立刻返回 job id + 日志路径，顶栏「后台任务」面板可见可停；不依赖 `scripts/`，npm / 桌面安装版天然可用 |
+| 源码仓库 / CI / 人工终端跑一次性命令 | `scripts/safe-exec.mjs`                            | 调用方不常驻，靠 `--detach` 守护进程 + jobfile 三件套（`.pid`/`.state.json`/`.cursor`）托管                                      |
 
-`background: true` 的 timeout 语义与前台**故意不同**（`server/bash-timeout.ts` 分两条归一）：前台缺省 120s、上限 3600s；后台缺省 / 传 0 = **不限**，显式正数才计时（上限 7 天，仅防手滑）。所以起 FastAPI 这类服务不会被“默认 120s”杀掉。日志落 `<dataDir>/jobs/<id>-<slug>.log`，任务结束（正常退出 / 超时 / 空闲 / 被停 / 起不来）会发一条通知，有对话归属时还会补一条系统消息。
+`background: true` 的 timeout 语义与前台**故意不同**（`server/bash-timeout.ts` 分两条归一）：前台缺省 120s、上限 3600s；后台缺省 / 传 0 = **不限**，显式正数才计时（上限 7 天，仅防手滑）。所以起 FastAPI 这类服务不会被“默认 120s”杀掉。输出落 `<dataDir>/bg-tasks/<id>.output`（元数据 `<id>.json`，重启后仍在），任务结束（正常退出 / 超时 / 空闲 / 被停 / 起不来）会发一条通知，有对话归属时还会补一条系统消息。
 
-**后台任务秒退（退出码 127）先查 PATH，不要先怀疑 job runner**：Node 装在版本管理器（fnm / nvm-windows / Volta / Scoop）下时，`node` / `npm` 目录只由**交互式** shell 的 profile 注入（`eval "$(fnm env --use-on-cd)"`），系统 PATH 里根本没有；`bash -c "npm run build"`（后台任务、bash 工具）不读 profile → `npm: command not found` = 127，而集成终端（`bash -i` 会读 `.bashrc`）一切正常。启动时两层补齐（`server/node-path.ts` + `server/shell-env.ts`）：先按候选目录探测前插**真有 node/npm** 的目录，仍然找不到就起一次交互式登录 shell 把用户真实 PATH 合进来（`PI_WEB_PATH_CAPTURE=off` 可关）。启动日志：`[path] prepended node dirs: …` / `[path] interactive-shell capture: +N entries (Nms)`；细节与业界同款实现见 [`architecture-terminal.md#node--npm-的-path-补齐后台任务-127-的真正原因`](architecture-terminal.md#node--npm-的-path-补齐后台任务-127-的真正原因)；**这份快照是冻结的**（运行期换 fnm/nvm 版本不生效，要重启 server），见同文档 [PATH 冻结语义](architecture-terminal.md#path-冻结语义补一次就固定到下次启动)。
+**后台任务秒退（退出码 127）先查 PATH，不要先怀疑 job runner**：Node 装在版本管理器（fnm / nvm-windows / Volta / Scoop）下时，`node` / `npm` 目录只由**交互式** shell 的 profile 注入（`eval "$(fnm env --use-on-cd)"`），系统 PATH 里根本没有；`bash -c "npm run build"`（后台任务、bash 工具）不读 profile → `npm: command not found` = 127，而集成终端（`bash -i` 会读 `.bashrc`）一切正常。启动时两层补齐（`server/node-path.ts` + `server/shell-env.ts`）：先按候选目录探测前插**真有 node/npm** 的目录，仍然找不到就起一次交互式登录 shell 把用户真实 PATH 合进来（`KEEL_PATH_CAPTURE=off` 可关）。启动日志：`[path] prepended node dirs: …` / `[path] interactive-shell capture: +N entries (Nms)`；细节与业界同款实现见 [`architecture-terminal.md#node--npm-的-path-补齐后台任务-127-的真正原因`](architecture-terminal.md#node--npm-的-path-补齐后台任务-127-的真正原因)；**这份快照是冻结的**（运行期换 fnm/nvm 版本不生效，要重启 server），见同文档 [PATH 冻结语义](architecture-terminal.md#path-冻结语义补一次就固定到下次启动)。
 
 `scripts/safe-exec.mjs` 是跨平台（Windows / macOS / Linux）的命令执行器，给 AI、CI 和人工终端共用。它治的是五类挂死：子进程 **stdin 接到空设备**（交互确认、pager、REPL 一律读到 EOF）、**硬超时 + 空闲超时**（连续 N 秒无任何输出判静默卡死）、**杀整棵进程树**（`server/process-utils.ts` 的 `killPidTree` 为单源：Win `taskkill /T /F`，Posix `kill(-pgid)`）、**原始输出先落盘只回显尾部**、**跨平台轮询**（`--wait` 在 Node 里计时，不拼 `sleep` / `&&` / `$?`）。
 
@@ -212,7 +212,7 @@ Windows 用 `taskkill /T` 杀整棵树（没有进程组，`process.kill(-pid)` 
 - **工具提示词（发给模型的工具定义）三处职责严格分开**：`description` = 做什么 + 副作用/边界；`promptSnippet` = 触发条件（进系统提示词 `Available tools` 列表，渲染为 `- name: snippet`，所以不写工具名前缀，≤80c）；`promptGuidelines` = 何时用 / 顺序 / 禁止 / 跨工具路由。**同一条信息只说一遍**：snippet 不复述 description、guideline 不复述 description、参数说明不复述主描述；同一个 schema 块（如 SSH 凭据、连接/库参数）被多个工具用时抽共享常量（所有工具 schema 同时在上下文里，重复就是纯浪费）。操作语法参考类工具（`patch-tool`）的 op 表是唯一文档位，不拆。守卫 `tests/unit/tool-prompt-hygiene.test.ts`（CI 必跑）：纯英文 + 长度上限 + snippet 前缀/复述检测 + 同文件同义重复检测。
 - **两种实现共用一套提示词时必须单源**：同一个工具有多条执行路径（如 bash 的原生/终端/分流）时，模型看的定义只应来自一个模块（`server/tool-prompts.ts`），分流器只覆盖 `execute`。被覆盖的那份仍会被无意识地维护——它永远不发送，只会漂移。
 - 新增协议消息 → 只改 packages/keel/src/protocol.ts（见 `docs/architecture-core.md`「协议单源」），再在两端 dispatch/onmessage switch 各加分支。
-- **宿主提供的包只能声明在 `peerDependencies`（`"*"`）**：pi 扩展加载器（`resource-loader.js` 的 `collectExtensionPackageWarnings`）只扫 `dependencies` —— 命中 `@earendil-works/pi-coding-agent` / `typebox` 就警告「装下的嵌套副本会绕开扩展加载器、搞出重复运行时模块」。本包同时是「pi 扩展」与「独立服务端/CLI」，服务端子进程真的要这两个包（`server/` 下 typebox 20+ 处引用、SDK 遍布全仓），`PI_WEB_SDK=bundled` 也需要自带副本 → 它们落在 `optionalDependencies`（npm 默认照装，加载器不看这个字段；见 `package.json`）。守卫：`tests/unit/extension-host-packages.test.ts`（谁搬回 `dependencies` 就红）。
+- **宿主提供的包只能声明在 `peerDependencies`（`"*"`）**：pi 扩展加载器（`resource-loader.js` 的 `collectExtensionPackageWarnings`）只扫 `dependencies` —— 命中 `@earendil-works/pi-coding-agent` / `typebox` 就警告「装下的嵌套副本会绕开扩展加载器、搞出重复运行时模块」。本包同时是「pi 扩展」与「独立服务端/CLI」，服务端子进程真的要这两个包（`server/` 下 typebox 20+ 处引用、SDK 遍布全仓），`KEEL_SDK=bundled` 也需要自带副本 → 它们落在 `optionalDependencies`（npm 默认照装，加载器不看这个字段；见 `package.json`）。守卫：`tests/unit/extension-host-packages.test.ts`（谁搬回 `dependencies` 就红）。
 
 ## 文档约定：AGENTS.md 只做索引
 
@@ -234,7 +234,7 @@ Windows 用 `taskkill /T` 杀整棵树（没有进程组，`process.kill(-pid)` 
 
 1. `npm run typecheck` 零错误
 2. 涉及 UI → `npm run dev` 手动过一遍交互
-3. 涉及 ws 协议 → `tests/` 下有现成脚本可参照：先跑 `npm run test:smoke`（自包含协议测试全量），单个用 `node tests/xxx-test.mjs`（需先 `npm run build`；浏览器 E2E 需要本机 Chrome，路径由 `tests/lib/chrome.mjs` 逐平台探测，`PI_WEB_CHROME` 可覆盖）
+3. 涉及 ws 协议 → `tests/` 下有现成脚本可参照：先跑 `npm run test:smoke`（自包含协议测试全量），单个用 `node tests/xxx-test.mjs`（需先 `npm run build`；浏览器 E2E 需要本机 Chrome，路径由 `tests/lib/chrome.mjs` 逐平台探测，`KEEL_CHROME` 可覆盖）
 
 ## 测试规范
 
@@ -270,7 +270,7 @@ spawn 后记录 `server.pid`，测试收尾（含异常 catch 路径）用 `proc
 
 ### data-dir 隔离
 
-测试 server 设 `PI_WEB_DATA_DIR` 为 `mkdtempSync(tmpdir…)`，`PI_WEB_CWD` 指本地仓库——避免污染真实 user data / client-state / session。
+测试 server 设 `KEEL_DATA_DIR` 为 `mkdtempSync(tmpdir…)`，`KEEL_CWD` 指本地仓库——避免污染真实 user data / client-state / session。
 
 ### 自包含 vs 外部依赖
 
@@ -285,7 +285,7 @@ spawn 后记录 `server.pid`，测试收尾（含异常 catch 路径）用 `proc
 
 ### 验证项
 
-本地迭代先运行与变更相关的 `npx vitest run <测试文件>`；涉及协议时运行 `npm run check:protocol` 和对应 `tests/*-test.mjs`，涉及真实 UI 交互时再跑相关浏览器测试。测试 server 使用隔离端口与独立 data-dir；Chromium 由 `tests/lib/chrome.mjs` 逐平台探测，`PI_WEB_CHROME` 可覆盖。提交前按 `AGENTS.md` 完成改动文件格式化、`npm run typecheck` 和相关单测；全量 `npm test` 与分层 `test:smoke` 继续由 CI 执行，共享基础设施变更时本地也应跑相应全量套件。
+本地迭代先运行与变更相关的 `npx vitest run <测试文件>`；涉及协议时运行 `npm run check:protocol` 和对应 `tests/*-test.mjs`，涉及真实 UI 交互时再跑相关浏览器测试。测试 server 使用隔离端口与独立 data-dir；Chromium 由 `tests/lib/chrome.mjs` 逐平台探测，`KEEL_CHROME` 可覆盖。提交前按 `AGENTS.md` 完成改动文件格式化、`npm run typecheck` 和相关单测；全量 `npm test` 与分层 `test:smoke` 继续由 CI 执行，共享基础设施变更时本地也应跑相应全量套件。
 
 ### 测试耗时观测（慢在哪）
 
@@ -324,6 +324,6 @@ npx vitest run --reporter=json --outputFile=<tmp>/timing.json   # 事后逐用�
 | **scm 家族**           | `scm-features-test.mjs`=SCM v2 功能协议测试（懒加载 history / 远程分支 / git-dir watcher）；`scm-test.mjs`=SCM 面板 E2E（真 Chrome headless）                                                                                                                                                                                                                                                                               |
 | **其他**               | `lazy-window-test.mjs`=消息列表惰性窗口化 E2E；`terminal-bash-test.mjs`=终端接管 bash 回归；`quiesce-test.mjs`（端口 8911）=安全加固冒烟；`fetch-models-test.mjs`（端口 8955）=模型列表自动获取；`clone-provider-test.mjs`（端口 8965）=内置供应商复制；`model-config-ui-test.mjs`=模型管理 UI（真 Chrome）；`vision-bridge-test.mjs`（端口 8945）=视觉桥端到端；`vision-bridge-ui-test.mjs`=视觉桥设置面板 UI（真 Chrome） |
 
-**Playwright 脚本**：Chrome 路径不再写死——`tests/lib/chrome.mjs` 逐平台探测（`PI_WEB_CHROME` 可覆盖）。跨平台两条硬规则：① 脚本里取仓库根用 `fileURLToPath(new URL("..", import.meta.url))`，`URL.pathname` 在 Windows 上是 `/E:/...`，`spawn` 的 cwd/脚本参数都会 ENOENT；② 服务端进程清理在 win32 用 `tests/lib/port-utils.mjs` 的 `freePort(port)`（Windows 没有负数 PID 的进程组，`process.kill(-pid)` 静默失败会留下监听进程）。
+**Playwright 脚本**：Chrome 路径不再写死——`tests/lib/chrome.mjs` 逐平台探测（`KEEL_CHROME` 可覆盖）。跨平台两条硬规则：① 脚本里取仓库根用 `fileURLToPath(new URL("..", import.meta.url))`，`URL.pathname` 在 Windows 上是 `/E:/...`，`spawn` 的 cwd/脚本参数都会 ENOENT；② 服务端进程清理在 win32 用 `tests/lib/port-utils.mjs` 的 `freePort(port)`（Windows 没有负数 PID 的进程组，`process.kill(-pid)` 静默失败会留下监听进程）。
 
 **测试脚本里禁止在 try 块内直接 `process.exit`**：`process.exit` 会跳过 `finally`，spawn 的 server 永远不会被杀 → 每次运行泄漏一个进程，下次跑同端口测试报 "port busy — abort"（steer-queue-smoke 踩过，已修：设 ok 标志 + finally 里杀进程并等端口释放再 exit）。

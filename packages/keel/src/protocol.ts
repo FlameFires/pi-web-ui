@@ -1,4 +1,5 @@
 import type { NativeCliInheritModel } from "./engine-catalog.js";
+import type { BgServer } from "./protocol-background.js";
 import type { ModelErrorReport } from "./model-error.js";
 import type { ChatDecorationSpec } from "../../../shared/chat-decorations.js";
 import type {
@@ -916,7 +917,7 @@ export interface KernelPublicInfo {
 	protocol: number;
 	/** 内核要求的最低壳能力版本：高过客户端自己的 SHELL_CAPABILITY_VERSION 就先更新壳。 */
 	minShell: number;
-	/** `disabled` = 显式关掉了数据目录单实例锁（PI_WEB_ALLOW_MULTI_INSTANCE=1）。 */
+	/** `disabled` = 显式关掉了数据目录单实例锁（KEEL_ALLOW_MULTI_INSTANCE=1）。 */
 	lock: "held" | "disabled";
 }
 
@@ -1156,9 +1157,11 @@ export interface QueuedPromptItem {
 	createdAt?: number;
 }
 
-export type CanvasEngineId = "pi" | "dsh" | "codex" | "claude" | "agy" | "durable";
+export type CanvasEngineId = "pi" | "codex" | "claude" | "agy" | "durable";
 
 export type * from "./protocol-canvas.js";
+export type * from "./protocol-background.js";
+export { BG_TASK_NOTIFICATION_TYPE, JOB_TASK_PREFIX } from "./protocol-background.js";
 
 export interface SamplingOverrides {
 	profile?: "default" | "gemma4";
@@ -1291,6 +1294,11 @@ export type ClientMessage =
 	| { type: "abort_bash"; conversationId?: string }
 	| { type: "retry_last" }
 	| { type: "kill_background_server"; port?: number; taskId?: string }
+	/**
+	 * 清掉一条**已结束**的后台任务记录（面板上的「清除」）：不杀进程（早就没了），只是不再回看。
+	 * 运行中的行走 `kill_background_server` —— 两件事语义不同，别合并成一个消息。
+	 */
+	| { type: "forget_bg_job"; taskId: string }
 	| { type: "kill_background_servers" }
 	| { type: "list_bg_servers" }
 	| { type: "project_scripts"; cwd?: string }
@@ -1669,18 +1677,12 @@ export type ClientMessage =
 			install?: boolean;
 			replace?: boolean;
 	  }
-	| { type: "dsh_patches_list" }
 	| { type: "dsh_preset_list" }
 	| { type: "dsh_preset_select"; preset: string }
 	| { type: "dsh_preset_default"; preset: string }
 	| { type: "dsh_permission_set"; preset: string }
 	| { type: "dsh_permission_default"; preset: string }
 	| { type: "claude_permission_mode"; mode: string }
-	| { type: "dsh_patches_rescan" }
-	| { type: "dsh_patch_install"; spec: string; id?: string }
-	| { type: "dsh_patch_toggle"; name: string; enabled: boolean }
-	| { type: "dsh_patch_delete"; name: string }
-	| { type: "dsh_market_fetch"; force?: boolean }
 	| {
 			type: "question_answer";
 			global?: boolean;
@@ -2142,24 +2144,6 @@ export interface PlanState {
 	 * 只作游标：真值仍是会话转录里的 `plan/update` 事件；游标不在当前分支时缓存判废。
 	 */
 	sourceEntryId?: string;
-}
-
-export interface BgServer {
-	port?: number;
-	pid?: number;
-	taskId?: string;
-	plugin?: string;
-	since: number;
-	name?: string;
-	command?: string;
-	status?: string;
-	keep?: boolean;
-	/** 行来源：port（监听端口的进程）/ plugin（插件常驻任务）/ job（bash background 的后台任务） */
-	kind?: "port" | "plugin" | "job";
-	/** job 行：发起归属（对话 id），多对话并行时用来区分是谁起的 */
-	origin?: string;
-	/** job 行：日志文件路径（面板上可直接复制去 read） */
-	logPath?: string;
 }
 
 export interface SchedulerRunInfo {
@@ -3014,7 +2998,7 @@ export interface UiBridgedToolInfo {
 }
 
 export type ToolBridgeEngineId = Exclude<EngineId, "pi">;
-export type ToolBridgeTransport = "http-mcp" | "in-process" | "dsh-rpc" | "none";
+export type ToolBridgeTransport = "http-mcp" | "in-process" | "none";
 
 export interface UiToolBridgeConfig {
 	enabled: boolean;
@@ -3190,28 +3174,6 @@ export interface UiSettingsState {
 	mcpServers?: UiMcpServer[];
 	mcpGlobalConfigPath?: string;
 	mcpProjectConfigPath?: string;
-}
-
-export interface DshPatchFileInfo {
-	name: string;
-	path: string;
-	size: number;
-	mtimeMs: number;
-	disabled?: boolean;
-}
-
-export interface DshMarketPlugin {
-	name: string;
-	owner?: string;
-	url?: string;
-	category?: string;
-	description?: { en?: string; zh?: string };
-	npm?: string;
-	version?: string;
-	stars?: number;
-	downloads?: number;
-	capabilities?: string[];
-	install?: string;
 }
 
 export type UpdateItemKind = "webui" | "pi-core" | "package" | "git-extension" | "plugin" | "engine";
@@ -3785,14 +3747,6 @@ export type ServerMessage =
 			installed?: { id: string; ok: boolean; error?: string }[];
 	  }
 	| {
-			type: "dsh_market_data";
-			count: number;
-			updated?: string;
-			categories: Record<string, { en: string; zh: string }>;
-			plugins: DshMarketPlugin[];
-	  }
-	| { type: "dsh_patches"; patchDir: string; files: DshPatchFileInfo[] }
-	| {
 			type: "dsh_presets";
 			presets: UiAgentPreset[];
 			defaultPreset: string;
@@ -3861,7 +3815,14 @@ export type ServerMessage =
 			timeoutMs: number;
 	  }
 	| { type: "bg_servers"; servers: BgServer[] }
-	| { type: "project_scripts"; cwd: string; scripts: Record<string, string>; error?: string }
+	| {
+			type: "project_scripts";
+			cwd: string;
+			scripts: Record<string, string>;
+			packageManager?: "npm" | "pnpm" | "yarn" | "bun";
+			extraCommands?: Array<{ name: string; command: string; description?: string; source?: string }>;
+			error?: string;
+	  }
 	| { type: "scheduler_tasks"; tasks: SchedulerTaskView[] }
 	| {
 			type: "compacted_messages_result";

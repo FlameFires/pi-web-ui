@@ -3,10 +3,10 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ServerMessage } from "../../server/protocol.js";
-import type { JobRegistry } from "../../server/job-runner.js";
+import type { BackgroundJobsPort } from "../../server/bg-tasks/index.js";
 
 /**
- * 宿主后台任务适配器：`BgServerTracker`（真叶子）+ `JobRegistry`（替身：真实现会 spawn 进程）。
+ * 宿主后台任务适配器：`BgServerTracker`（真叶子）+ 后台任务注册表（替身：真实现会 spawn 进程）。
  * 端口行相关的行为由真叶子跑，job 行只钉「适配器怎么装配、参数怎么传」，两边合起来覆盖 7 个成员（第 8 个 `abortBash` 不在这张端口上：句柄表与中止都在内核）。
  */
 const h = vi.hoisted(() => ({
@@ -19,6 +19,8 @@ const h = vi.hoisted(() => ({
 	registryOptions: undefined as any,
 	starts: [] as any[],
 	listed: [] as any[],
+	listedAll: undefined as any[] | undefined,
+	forgotten: [] as string[],
 	killAndWait: [] as string[],
 	killAndWaitResult: { ok: true, exited: true, timedOut: false },
 	getIds: [] as string[],
@@ -43,9 +45,11 @@ vi.mock("../../server/bg-servers.js", async (importOriginal) => {
 	};
 });
 
-vi.mock("../../server/job-runner.js", () => ({
+vi.mock("../../server/bg-tasks/index.js", () => ({
 	JOB_TASK_PREFIX: "job:",
-	JobRegistry: class {
+	bgTasksDir: (dataDir: string) => join(dataDir, "bg-tasks"),
+	toJobSnapshot: (task: any) => task,
+	CompatJobRegistry: class {
 		constructor(opts: any) {
 			h.registryOptions = opts;
 		}
@@ -56,6 +60,13 @@ vi.mock("../../server/job-runner.js", () => ({
 		}
 		list() {
 			return h.listed;
+		}
+		listAll() {
+			return h.listedAll ?? h.listed;
+		}
+		forget(id: string) {
+			h.forgotten.push(id);
+			return true;
 		}
 		get(id: string) {
 			h.getIds.push(id);
@@ -143,6 +154,8 @@ beforeEach(() => {
 	h.registryOptions = undefined;
 	h.starts.length = 0;
 	h.listed.length = 0;
+	h.listedAll = undefined;
+	h.forgotten.length = 0;
 	h.killAndWait.length = 0;
 	h.killAndWaitResult = { ok: true, exited: true, timedOut: false };
 	h.getIds.length = 0;
@@ -159,9 +172,9 @@ afterEach(() => {
 });
 
 describe("后台任务适配器：装配", () => {
-	it("job 日志落 <dataDir>/jobs，变更即推 bg_servers（onChange 直接接到真叶子的 push）", () => {
+	it("job 输出落 <dataDir>/bg-tasks（与宿主单例同目录），变更即推 bg_servers（onChange 接到真叶子的 push）", () => {
 		const { bgFrames } = makePort();
-		expect(h.registryOptions.logDir()).toBe(join("/data/pi-web", "jobs"));
+		expect(h.registryOptions.logDir()).toBe(join("/data/pi-web", "bg-tasks"));
 		h.registryOptions.onChange();
 		expect(bgFrames()).toHaveLength(1);
 	});
@@ -193,6 +206,7 @@ describe("后台任务适配器：装配", () => {
 			{
 				kind: "job",
 				taskId: "job:abc",
+				id: "abc",
 				pid: 11,
 				since: 5,
 				name: "dev",
@@ -230,6 +244,7 @@ describe("后台任务适配器：7 个成员", () => {
 				{
 					kind: "job",
 					taskId: "job:abc",
+					id: "abc",
 					pid: 11,
 					since: 5,
 					name: "dev",
@@ -421,12 +436,12 @@ describe("后台任务适配器：7 个成员", () => {
 		expect(h.disposed).toBe(1);
 	});
 
-	it("dispose：外部共享 JobRegistry 不归本适配器所有，切引擎不能把任务一起收掉", () => {
+	it("dispose：外部共享注册表不归本适配器所有，切引擎不能把任务一起收掉", () => {
 		const shared = {
 			list: () => [],
 			killAll: () => [],
 			dispose: vi.fn(),
-		} as unknown as JobRegistry;
+		} as unknown as BackgroundJobsPort;
 		const { port } = makePort({ jobs: shared });
 		port.dispose();
 		expect(shared.dispose).not.toHaveBeenCalled();

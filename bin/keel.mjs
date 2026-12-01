@@ -6,6 +6,8 @@ import { spawn, spawnSync } from "node:child_process";
 // shell / PowerShell 引号单源在 server/shell-quote.ts（生成件 bin/lib/shell-quote.mjs）。
 import { shellQuotePowerShell as psQuote, shellQuotePosix as shQuote } from "./lib/shell-quote.mjs";
 import { legacyDataDir, resolveDefaultDataDir } from "./lib/data-dir.mjs";
+import { migrateLegacyEnv, migrateLegacyServiceScripts } from "./lib/env-compat.mjs";
+migrateLegacyEnv();
 import { createConnection } from "node:net";
 import { get as httpGet } from "node:http";
 import { createInterface } from "node:readline/promises";
@@ -87,7 +89,7 @@ const HELP_ZH = `keel v${pkg.version} — web chat for the pi coding agent
   keel [目录]                             在指定目录启动（如 keel .）；不能与 --cwd 同用
   keel start [目录] [选项]                前台启动（等价于不带子命令的 keel）
   keel                                   启动服务器（前台，Ctrl+C 停止，自动打开浏览器）
-  keel --engine dsh --port 9000 --cwd /path      启动并指定引擎 / 端口 / 工作目录 / 数据目录
+  keel --engine claude --port 9000 --cwd /path   启动并指定引擎 / 端口 / 工作目录 / 数据目录
   keel --no-browser                  启动但不自动打开浏览器
   keel stop|restart|status [选项]       停止 / 重启 / 查看已安装服务（server 的短命令）
   keel upgrade [--dry-run] [--version <版本>]  升级全局安装；官方 registry 定版，镜像下载回退
@@ -101,11 +103,11 @@ const HELP_ZH = `keel v${pkg.version} — web chat for the pi coding agent
   keel --version / --help
 
 server 选项:
-  --port <n>        端口（默认 8787，或 $PI_WEB_PORT）
-  --cwd <dir>       工作目录（默认 $PI_WEB_CWD 或用户主目录；前台启动默认当前目录）
+  --port <n>        端口（默认 8787，或 $KEEL_PORT）
+  --cwd <dir>       工作目录（默认 $KEEL_CWD 或用户主目录；前台启动默认当前目录）
   --data-dir <dir>  会话数据目录（默认 <cwd>/.pi-web）
-  --engine <pi|dsh|claude|codex|durable> 智能体引擎（默认 $PI_WEB_ENGINE 或 pi）
-  --host <addr>     监听地址（默认 $PI_WEB_HOST 或 127.0.0.1；0.0.0.0 供局域网/容器）
+  --engine <pi|claude|codex|durable>     智能体引擎（默认 $KEEL_ENGINE 或 pi）
+  --host <addr>     监听地址（默认 $KEEL_HOST 或 127.0.0.1；0.0.0.0 供局域网/容器）
   --agent-dir <dir> pi 配置目录（默认 $PI_CODING_AGENT_DIR 或 ~/.pi/agent）
   --name <name>     服务名（默认 pi-web-ui；仅限字母/数字/-/_，字母或数字开头，
                     最长 64 字符。macOS 的 launchd label 为 com.xingshuyin.keel，
@@ -146,9 +148,9 @@ FRP 内网穿透（将本地 pi-web-ui 服务端口通过 FRP 穿透转发到远
         --token <str> 鉴权密钥 · --ssh-user/--ssh-port/--ssh-key/--ssh-pass
 
 环境变量（flag 优先，环境变量后备）:
-  PI_WEB_PORT / PI_WEB_CWD / PI_WEB_DATA_DIR / PI_WEB_ENGINE / PI_WEB_HOST /
+  KEEL_PORT / KEEL_CWD / KEEL_DATA_DIR / KEEL_ENGINE / KEEL_HOST /
   PI_CODING_AGENT_DIR。
-  鉴权口令 PI_WEB_TOKEN：仅环境变量（不走命令行）；Linux install 会写入 unit，--print 会显示口令。
+  鉴权口令 KEEL_TOKEN：仅环境变量（不走命令行）；Linux install 会写入 unit，--print 会显示口令。
   其他平台需手动加入服务配置。
 `;
 
@@ -158,7 +160,7 @@ Usage (keel is primary; pwu / piwebui / pi-web-ui are compatibility aliases):
   keel [directory]                        Start in a directory (e.g. keel .); cannot combine with --cwd
   keel start [directory] [options]       Start in the foreground (same as keel without a subcommand)
   keel                               Start server (foreground, Ctrl+C to stop, auto-opens browser)
-  keel --engine dsh --port 9000 --cwd /path      Start with engine/port/cwd/data-dir overrides
+  keel --engine claude --port 9000 --cwd /path   Start with engine/port/cwd/data-dir overrides
   keel --no-browser                   Start without auto-opening browser
   keel stop|restart|status [options]   Manage the installed service (short form of server ...)
   keel upgrade [--dry-run] [--version <version>]  Upgrade the global install; official version, mirror downloads
@@ -172,11 +174,11 @@ Usage (keel is primary; pwu / piwebui / pi-web-ui are compatibility aliases):
   keel --version / --help
 
 Server options:
-  --port <n>        Port (default 8787, or $PI_WEB_PORT)
-  --cwd <dir>       Working directory (default $PI_WEB_CWD or home dir; foreground uses current dir)
+  --port <n>        Port (default 8787, or $KEEL_PORT)
+  --cwd <dir>       Working directory (default $KEEL_CWD or home dir; foreground uses current dir)
   --data-dir <dir>  Session data directory (default <cwd>/.pi-web)
-  --engine <pi|dsh|claude|codex|durable> Agent engine (default $PI_WEB_ENGINE or pi)
-  --host <addr>     Listen address (default $PI_WEB_HOST or 127.0.0.1; 0.0.0.0 for LAN/containers)
+  --engine <pi|claude|codex|durable>     Agent engine (default $KEEL_ENGINE or pi)
+  --host <addr>     Listen address (default $KEEL_HOST or 127.0.0.1; 0.0.0.0 for LAN/containers)
   --agent-dir <dir> pi config directory (default $PI_CODING_AGENT_DIR or ~/.pi/agent)
   --name <name>     Service name (default pi-web-ui; alphanumeric, "-" and "_" only,
                     starting with a letter or digit, max 64 chars. macOS launchd label is
@@ -219,9 +221,9 @@ FRP Reverse Proxy (forward local pi-web-ui port to public server via FRP):
            --token <str> Auth token · --ssh-user/--ssh-port/--ssh-key/--ssh-pass
 
 Environment variables (flag takes precedence, env var as fallback):
-  PI_WEB_PORT / PI_WEB_CWD / PI_WEB_DATA_DIR / PI_WEB_ENGINE / PI_WEB_HOST /
+  KEEL_PORT / KEEL_CWD / KEEL_DATA_DIR / KEEL_ENGINE / KEEL_HOST /
   PI_CODING_AGENT_DIR
-  Auth token PI_WEB_TOKEN: env var only (not on command line). Linux install persists it; --print reveals it.
+  Auth token KEEL_TOKEN: env var only (not on command line). Linux install persists it; --print reveals it.
   On other platforms, add it to the service config manually.
 `;
 
@@ -475,7 +477,7 @@ function loadStoredFileToken(dataDir) {
 }
 
 function resolveCliAuthToken(opts) {
-	const envToken = (process.env.PI_WEB_TOKEN || "").trim();
+	const envToken = (process.env.KEEL_TOKEN || "").trim();
 	if (envToken) return envToken;
 	const dataDir = resolveDefaultDataDir({ explicit: opts?.dataDir });
 	return loadStoredFileToken(dataDir);
@@ -483,19 +485,21 @@ function resolveCliAuthToken(opts) {
 
 async function startForeground(opts) {
 	await (await import("./desktop-bootstrap.mjs")).ensureDesktopService();
-	if (opts.port) process.env.PI_WEB_PORT = opts.port;
-	if (opts.cwd) process.env.PI_WEB_CWD = resolve(opts.cwd);
-	if (opts.dataDir) process.env.PI_WEB_DATA_DIR = resolve(opts.dataDir);
+	if (opts.port) process.env.KEEL_PORT = opts.port;
+	if (opts.cwd && !process.argv.includes("--cwd")) {
+		process.argv.push("--cwd", resolve(opts.cwd));
+	}
+	if (opts.dataDir) process.env.KEEL_DATA_DIR = resolve(opts.dataDir);
 	if (opts.engine) {
-		if (!["pi", "dsh", "claude", "codex", "agy", "durable"].includes(opts.engine))
+		if (!["pi", "claude", "codex", "agy", "durable"].includes(opts.engine))
 			fail(
 				ZH
-					? `无效引擎: ${opts.engine}（仅支持 pi / dsh / claude / codex / durable）`
-					: `Invalid engine: ${opts.engine} (pi, dsh, claude, codex, durable only)`,
+					? `无效引擎: ${opts.engine}（仅支持 pi / claude / codex / durable）`
+					: `Invalid engine: ${opts.engine} (pi, claude, codex, durable only)`,
 			);
-		process.env.PI_WEB_ENGINE = opts.engine;
+		process.env.KEEL_ENGINE = opts.engine;
 	}
-	if (opts.host) process.env.PI_WEB_HOST = opts.host;
+	if (opts.host) process.env.KEEL_HOST = opts.host;
 	if (opts.agentDir) process.env.PI_CODING_AGENT_DIR = resolve(opts.agentDir);
 	const token = resolveCliAuthToken(opts);
 	const tokenQuery = token ? `?token=${encodeURIComponent(token)}` : "";
@@ -599,10 +603,10 @@ function readLegacyLaunchdOpts(baseOpts) {
 		for (const m of envBlock.matchAll(/<key>([^<]+)<\/key>\s*<string>([^<]*)<\/string>/g)) {
 			envPairs.set(unescXml(m[1]), unescXml(m[2]));
 		}
-		if (envPairs.get("PI_WEB_PORT") && !next.port) next.port = Number(envPairs.get("PI_WEB_PORT")) || undefined;
-		if (envPairs.get("PI_WEB_DATA_DIR") && !next.dataDir) next.dataDir = envPairs.get("PI_WEB_DATA_DIR");
-		if (envPairs.get("PI_WEB_ENGINE") && !next.engine) next.engine = envPairs.get("PI_WEB_ENGINE");
-		if (envPairs.get("PI_WEB_HOST") && !next.host) next.host = envPairs.get("PI_WEB_HOST");
+		if (envPairs.get("KEEL_PORT") && !next.port) next.port = Number(envPairs.get("KEEL_PORT")) || undefined;
+		if (envPairs.get("KEEL_DATA_DIR") && !next.dataDir) next.dataDir = envPairs.get("KEEL_DATA_DIR");
+		if (envPairs.get("KEEL_ENGINE") && !next.engine) next.engine = envPairs.get("KEEL_ENGINE");
+		if (envPairs.get("KEEL_HOST") && !next.host) next.host = envPairs.get("KEEL_HOST");
 		if (envPairs.get("PI_CODING_AGENT_DIR") && !next.agentDir) next.agentDir = envPairs.get("PI_CODING_AGENT_DIR");
 	} catch {}
 	return next;
@@ -1074,7 +1078,7 @@ function buildWinStartPs1(env, cwd, logPath, pidPath) {
 		"# Runs the server with no console window (wscript+VBS launcher) and",
 		"# restarts it if it crashes (watchdog, like launchd/systemd).",
 		sets,
-		`Set-Location ${psQuote(cwd)}`,
+		`Set-Location ${psQuote(cwd ?? homedir())}`,
 		`$PID | Out-File -Encoding ascii ${psQuote(pidPath)}`,
 		"try {",
 		"  while ($true) {",
@@ -1234,7 +1238,7 @@ function killWinServicePid(pid, name) {
 	return !pidAlive(pid);
 }
 
-function stopWinInstance(name, port = Number(process.env.PI_WEB_PORT || 8787)) {
+function stopWinInstance(name, port = Number(process.env.KEEL_PORT || 8787)) {
 	stopStrayWindowsWatchdogs(name);
 	const pid = winReadPid(name);
 	if (pid) {
@@ -1276,7 +1280,7 @@ ${
   <true/>
 
   <key>WorkingDirectory</key>
-  <string>${esc(cwd)}</string>
+  <string>${esc(cwd ?? homedir())}</string>
 
   <key>EnvironmentVariables</key>
   <dict>
@@ -1304,7 +1308,7 @@ function buildUnit(cwd, env) {
 	const envLines = Object.entries(env)
 		.map(([k, v]) => `Environment=${systemdQuote(`${k}=${v}`)}`)
 		.join("\n");
-	const lowPort = Number(env.PI_WEB_PORT) > 0 && Number(env.PI_WEB_PORT) < 1024;
+	const lowPort = Number(env.KEEL_PORT) > 0 && Number(env.KEEL_PORT) < 1024;
 	const capabilities = lowPort
 		? "CapabilityBoundingSet=CAP_NET_BIND_SERVICE\nAmbientCapabilities=CAP_NET_BIND_SERVICE\n"
 		: "";
@@ -1316,7 +1320,7 @@ After=network.target
 [Service]
 Type=simple
 User=${process.env.SUDO_USER ?? userInfo().username}
-WorkingDirectory=${systemdPath(cwd)}
+WorkingDirectory=${systemdPath(cwd ?? homedir())}
 ${envLines}
 ${capabilities}ExecStart=${JSON.stringify(NODE)}${HAS_SDK_HOOK ? ` --import ${JSON.stringify(SDK_HOOK)}` : ""} ${JSON.stringify(SERVER_ENTRY)}
 Restart=always
@@ -1337,7 +1341,7 @@ function ensureRootForSystemctl() {
 }
 
 function effectivePort(opts) {
-	return String(opts.port ?? process.env.PI_WEB_PORT ?? "8787");
+	return String(opts.port ?? process.env.KEEL_PORT ?? "8787");
 }
 
 function readInstalledServiceEnv(opts) {
@@ -1346,8 +1350,8 @@ function readInstalledServiceEnv(opts) {
 		const ps1 = winPs1Path(serviceName(opts));
 		if (!existsSync(ps1)) return {};
 		const text = readFileSync(ps1, "utf8");
-		const portMatch = text.match(/^\$env:PI_WEB_PORT\s*=\s*['"](\d{1,5})['"]/m);
-		const hostMatch = text.match(/^\$env:PI_WEB_HOST\s*=\s*['"]([^'"]+)['"]/m);
+		const portMatch = text.match(/^\$env:KEEL_PORT\s*=\s*['"](\d{1,5})['"]/m);
+		const hostMatch = text.match(/^\$env:KEEL_HOST\s*=\s*['"]([^'"]+)['"]/m);
 		return {
 			...(portMatch ? { port: portMatch[1] } : {}),
 			...(hostMatch ? { host: hostMatch[1] } : {}),
@@ -1359,9 +1363,7 @@ function readInstalledServiceEnv(opts) {
 
 function resolvedServicePort(opts) {
 	const port =
-		opts.port !== undefined
-			? String(opts.port)
-			: process.env.PI_WEB_PORT || readInstalledServiceEnv(opts).port || "8787";
+		opts.port !== undefined ? String(opts.port) : process.env.KEEL_PORT || readInstalledServiceEnv(opts).port || "8787";
 	if (!/^\d{1,5}$/.test(port) || Number(port) < 1 || Number(port) > 65535) {
 		fail(ZH ? `无效端口: ${port}` : `Invalid port: ${port}`);
 	}
@@ -1385,39 +1387,36 @@ function serviceOptions(opts) {
 	if (!/^\d{1,5}$/.test(port) || Number(port) < 1 || Number(port) > 65535) {
 		fail(ZH ? `无效端口: ${port}` : `Invalid port: ${port}`);
 	}
-	const explicitCwd = opts.cwd ?? process.env.PI_WEB_CWD;
-	const cwd = resolve(explicitCwd ?? join(homedir(), "pi-web-ui"));
-	if (explicitCwd) {
-		if (!existsSync(cwd)) fail(ZH ? `工作目录不存在: ${cwd}` : `Working directory does not exist: ${cwd}`);
-	} else if (!existsSync(cwd)) {
-		mkdirSync(cwd, { recursive: true });
+	const explicitCwd = opts.cwd;
+	const cwd = explicitCwd ? resolve(explicitCwd) : undefined;
+	if (cwd && !existsSync(cwd)) {
+		fail(ZH ? `工作目录不存在: ${cwd}` : `Working directory does not exist: ${cwd}`);
 	}
 	let dataDir;
 	if (opts.dataDir) {
 		dataDir = resolve(opts.dataDir);
-	} else if (process.env.PI_WEB_DATA_DIR) {
-		dataDir = resolve(process.env.PI_WEB_DATA_DIR);
+	} else if (process.env.KEEL_DATA_DIR) {
+		dataDir = resolve(process.env.KEEL_DATA_DIR);
 	}
-	const engine = opts.engine ?? process.env.PI_WEB_ENGINE ?? "pi";
-	if (!["pi", "dsh", "claude", "codex", "agy", "durable"].includes(engine))
+	const engine = opts.engine ?? process.env.KEEL_ENGINE ?? "pi";
+	if (!["pi", "claude", "codex", "agy", "durable"].includes(engine))
 		fail(
 			ZH
-				? `无效引擎: ${engine}（仅支持 pi / dsh / claude / codex / durable）`
-				: `Invalid engine: ${engine} (pi, dsh, claude, codex, durable only)`,
+				? `无效引擎: ${engine}（仅支持 pi / claude / codex / durable）`
+				: `Invalid engine: ${engine} (pi, claude, codex, durable only)`,
 		);
-	const host = opts.host ?? process.env.PI_WEB_HOST;
+	const host = opts.host ?? process.env.KEEL_HOST;
 	const agentDir = opts.agentDir ? resolve(opts.agentDir) : process.env.PI_CODING_AGENT_DIR;
 	return { name, port, cwd, dataDir, engine, host, agentDir };
 }
 
-function serviceEnv(port, cwd, dataDir, engine, host, agentDir, service = {}) {
+function serviceEnv(port, _cwd, dataDir, engine, host, agentDir, service = {}) {
 	const env = {
-		PI_WEB_PORT: port,
-		PI_WEB_CWD: cwd,
+		KEEL_PORT: port,
 	};
 	if (service.name) {
-		env.PI_WEB_LAUNCHED_BY = "service";
-		env.PI_WEB_SERVICE_NAME = service.name;
+		env.KEEL_LAUNCHED_BY = "service";
+		env.KEEL_SERVICE_NAME = service.name;
 	}
 	if (!isWin) {
 		const defaultPath =
@@ -1433,9 +1432,9 @@ function serviceEnv(port, cwd, dataDir, engine, host, agentDir, service = {}) {
 	}
 	if (!isWin && process.env.LANG) env.LANG = process.env.LANG;
 	if (!isWin && process.env.LC_ALL) env.LC_ALL = process.env.LC_ALL;
-	if (dataDir) env.PI_WEB_DATA_DIR = dataDir;
-	if (engine !== "pi") env.PI_WEB_ENGINE = engine;
-	if (host) env.PI_WEB_HOST = host;
+	if (dataDir) env.KEEL_DATA_DIR = dataDir;
+	if (engine !== "pi") env.KEEL_ENGINE = engine;
+	if (host) env.KEEL_HOST = host;
 	if (agentDir) env.PI_CODING_AGENT_DIR = agentDir;
 	return env;
 }
@@ -1489,7 +1488,7 @@ function runSystemdRoot(command, args, input) {
 function installSystemd(opts) {
 	const { name, port, cwd, dataDir, engine, host, agentDir } = serviceOptions(opts);
 	const env = serviceEnv(port, cwd, dataDir, engine, host, agentDir, { name });
-	if (process.env.PI_WEB_TOKEN !== undefined) env.PI_WEB_TOKEN = process.env.PI_WEB_TOKEN;
+	if (process.env.KEEL_TOKEN !== undefined) env.KEEL_TOKEN = process.env.KEEL_TOKEN;
 	const content = buildUnit(cwd, env);
 	const unitPath = systemdUnitPath(name);
 	if (opts.print) {
@@ -1777,7 +1776,7 @@ async function printLiveStatus(opts) {
 	console.log(ZH ? "   --- 实时状态 (control socket) ---" : "   --- live status (control socket) ---");
 	if (st.authToken) {
 		const installedEnv = readInstalledServiceEnv(opts);
-		const host = process.env.PI_WEB_HOST || installedEnv.host || "";
+		const host = process.env.KEEL_HOST || installedEnv.host || "";
 		const port = st.port ? String(st.port) : resolvedServicePort(opts);
 		printServiceUrls(port, host, st.authToken);
 	}
@@ -2095,7 +2094,7 @@ const PLUGIN_HELP = ZH
   /path/to/catalog.json               本地目录文档（绝对路径）
   install 选项:
   --name <id>       插件目录名/id（默认取仓库名或 manifest.id，仅限字母数字-_）
-  --data-dir <dir>  数据目录（默认 ~/.pi-web 或 $PI_WEB_DATA_DIR）
+  --data-dir <dir>  数据目录（默认 ~/.pi-web 或 $KEEL_DATA_DIR）
   --force           目标目录已存在时覆盖（覆盖前自动备份旧版本）
   --remote          强制从远端拉取最新代码（跳过本地随包内置插件快速路径）
   --build           强制源码构建：在隔离临时目录里按插件声明安装构建依赖并编译
@@ -2140,7 +2139,7 @@ Source formats (choose one):
   /path/to/catalog.json               local catalog document (absolute path)
   install options:
   --name <id>       plugin directory name/id (default: repo name or manifest.id; alphanumeric -_ only)
-  --data-dir <dir>  data directory (default ~/.pi-web or $PI_WEB_DATA_DIR)
+  --data-dir <dir>  data directory (default ~/.pi-web or $KEEL_DATA_DIR)
   --force           overwrite if target directory exists (auto-backup before overwrite)
   --remote          force pulling from remote (skip local bundled builtin fast path)
   --build           force source build: install build deps and compile in an isolated temp directory
@@ -2257,7 +2256,7 @@ function cleanStalePluginTmpDirs() {
 }
 
 function resolveLocalBuiltinPluginDir(rawSpec, src, opts = {}) {
-	if (opts.remote === true || process.env.PI_WEB_PLUGIN_FORCE_REMOTE === "1") return null;
+	if (opts.remote === true || process.env.KEEL_PLUGIN_FORCE_REMOTE === "1") return null;
 	if (src?.ref && src.ref !== "main" && src.ref !== "master" && src.ref !== "HEAD") return null;
 
 	const pkgRoot = resolve(BIN_DIR, "..");
@@ -2304,7 +2303,7 @@ async function acquireRepo(src, tmpDir, opts = {}) {
 					cwd: cached.dir,
 					stdio: "inherit",
 					env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never" },
-					timeout: Number(process.env.PI_WEB_GIT_TIMEOUT_MS) || 45_000,
+					timeout: Number(process.env.KEEL_GIT_TIMEOUT_MS) || 45_000,
 				});
 				if (addRes.status === 0) {
 					cached.subpaths.add(normalizedSubpath);
@@ -2317,7 +2316,7 @@ async function acquireRepo(src, tmpDir, opts = {}) {
 	const dst = join(tmpDir, "src");
 	const hasGit = spawnSync("git", ["--version"], { windowsHide: true, stdio: "ignore", timeout: 10_000 }).status === 0;
 	if (hasGit) {
-		const gitTimeout = Number(process.env.PI_WEB_GIT_TIMEOUT_MS) || 45_000;
+		const gitTimeout = Number(process.env.KEEL_GIT_TIMEOUT_MS) || 45_000;
 		const gitEnv = { ...process.env, GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never" };
 
 		if (normalizedSubpath) {
@@ -3993,6 +3992,9 @@ async function serverCmd(argv) {
 	}
 	const action = positionals[0];
 	if (["start", "stop", "restart", "status"].includes(action)) resolvedServicePort(opts);
+	if (["start", "restart", "status"].includes(action) && !opts.print) {
+		migrateLegacyServiceScripts(serviceName(opts));
+	}
 	if (["install", "start", "restart"].includes(action) && !opts.print)
 		await (await import("./desktop-bootstrap.mjs")).ensureDesktopService();
 	if (positionals.length > 1)
@@ -4027,8 +4029,8 @@ async function serverCmd(argv) {
 				);
 			}
 			if (!opts.print) {
-				const fallbackToken = process.env.PI_WEB_TOKEN || "";
-				await printRunningServiceAccess(opts, opts.host ?? process.env.PI_WEB_HOST, fallbackToken);
+				const fallbackToken = process.env.KEEL_TOKEN || "";
+				await printRunningServiceAccess(opts, opts.host ?? process.env.KEEL_HOST, fallbackToken);
 			}
 			break;
 		}
@@ -4049,8 +4051,8 @@ async function serverCmd(argv) {
 		case "start":
 		case "restart": {
 			controlService(action, opts);
-			const fallbackToken = process.env.PI_WEB_TOKEN || "";
-			await printRunningServiceAccess(opts, opts.host ?? process.env.PI_WEB_HOST, fallbackToken);
+			const fallbackToken = process.env.KEEL_TOKEN || "";
+			await printRunningServiceAccess(opts, opts.host ?? process.env.KEEL_HOST, fallbackToken);
 			break;
 		}
 		case "stop":

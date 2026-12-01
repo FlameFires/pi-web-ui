@@ -159,10 +159,6 @@ export function useAppField<K extends keyof AppGlobals>(key: K): AppGlobals[K] {
 	);
 }
 
-export function useIsDsh(): boolean {
-	return useAppField("engine") === "dsh";
-}
-
 export function useEngineStatuses(): EngineStatus[] {
 	return useAppField("engines") ?? [];
 }

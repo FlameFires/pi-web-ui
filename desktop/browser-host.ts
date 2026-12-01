@@ -83,6 +83,7 @@ import {
 	type KernelEnvironmentView,
 } from "../browser/contracts.js";
 import {
+	agentPageWindowTitle,
 	browserLayout,
 	initialBrowserMode,
 	isBrowserAssetUrl,
@@ -1337,6 +1338,12 @@ export class DesktopBrowserHost {
 			this.agent.webContents.on("render-process-gone", (_event, details) =>
 				this.setAgentError(`Agent renderer: ${details.reason}`),
 			);
+			// 隐藏窗口截图靠页面标题里的 nonce 认窗口（见 agentPageWindowTitle）。
+			this.agent.webContents.on("page-title-updated", (_event, title) => {
+				const next = agentPageWindowTitle(title);
+				if (!next || !this.agent || !isTrustedAgentUrl(this.agent.webContents.getURL(), this.agentUrl)) return;
+				this.window.setTitle(next);
+			});
 		}
 		this.publish();
 		try {

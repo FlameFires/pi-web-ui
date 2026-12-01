@@ -308,10 +308,10 @@ function isPortFree(port: number): Promise<boolean> {
 
 async function resolvePort(preferred?: number | null): Promise<number> {
 	if (preferred && (await isPortFree(preferred))) return preferred;
-	const want = Number(process.env.PI_WEB_PORT ?? 0);
+	const want = Number(process.env.KEEL_PORT ?? 0);
 	if (want > 0) {
 		if (await isPortFree(want)) return want;
-		console.warn(`[desktop] PI_WEB_PORT=${want} 已被占用，改用随机空闲口（不影响在跑的那个 server）`);
+		console.warn(`[desktop] KEEL_PORT=${want} 已被占用，改用随机空闲口（不影响在跑的那个 server）`);
 		return pickFreePort();
 	}
 	if (await isPortFree(DEFAULT_DESKTOP_PORT)) {
@@ -569,10 +569,10 @@ function exitOnStartupFailure(code = 1): void {
 console.log("[desktop] main started, waiting for app ready…");
 
 async function startServerSidecar(): Promise<string> {
-	const override = process.env.PI_WEB_DESKTOP_URL;
+	const override = process.env.KEEL_DESKTOP_URL;
 	if (override) {
 		if (!app.isPackaged) return override;
-		console.warn(`[desktop] 打包版忽略 PI_WEB_DESKTOP_URL=${override}（仅开发模式允许）`);
+		console.warn(`[desktop] 打包版忽略 KEEL_DESKTOP_URL=${override}（仅开发模式允许）`);
 	}
 	const entry = await resolveServerEntry();
 	if (!entry) {
@@ -584,8 +584,8 @@ async function startServerSidecar(): Promise<string> {
 	console.log(`[desktop] server entry: ${entry}`);
 	const port = await resolvePort(lastServerPort);
 	lastServerPort = port;
-	const dataDir = process.env.PI_WEB_DATA_DIR ?? join(app.getPath("userData"), "data");
-	const cwd = process.env.PI_WEB_CWD ?? homedir();
+	const dataDir = process.env.KEEL_DATA_DIR ?? join(app.getPath("userData"), "data");
+	const cwd = homedir();
 	try {
 		mkdirSync(dataDir, { recursive: true });
 	} catch {}
@@ -614,10 +614,10 @@ async function startServerSidecar(): Promise<string> {
 			env: {
 				...process.env,
 				...(systemNode ? {} : { ELECTRON_RUN_AS_NODE: "1" }),
-				PI_WEB_HOST: "127.0.0.1",
-				PI_WEB_PORT: String(port),
-				PI_WEB_CWD: cwd,
-				PI_WEB_DATA_DIR: dataDir,
+				KEEL_HOST: "127.0.0.1",
+				KEEL_PORT: String(port),
+				KEEL_CWD: cwd,
+				KEEL_DATA_DIR: dataDir,
 			},
 			stdio: "inherit",
 			windowsHide: true,
@@ -989,11 +989,11 @@ function resolveKernelPkgRoot(): string {
 
 /** 内核当前用的数据目录/工作目录（与服务安装保持同一份，避免装完看不到旧会话）。 */
 function currentKernelDataDir(): string {
-	return process.env.PI_WEB_DATA_DIR ?? join(app.getPath("userData"), "data");
+	return process.env.KEEL_DATA_DIR ?? join(app.getPath("userData"), "data");
 }
 
 function currentKernelCwd(): string {
-	return process.env.PI_WEB_CWD ?? homedir();
+	return homedir();
 }
 
 /**
@@ -1096,7 +1096,7 @@ async function provisionKernelService(options: {
 		console.warn("[desktop] kernel: 已有服务配置但起不来，重装一遍服务组件");
 	}
 	const installed = await runStep(
-		buildServiceInstallArgs({ port, dataDir, cwd, engine: process.env.PI_WEB_ENGINE ?? null }),
+		buildServiceInstallArgs({ port, dataDir, cwd, engine: process.env.KEEL_ENGINE ?? null }),
 	);
 	if (installed.code !== 0) return { ok: false, message: summarize(`安装失败（退出码 ${installed.code}）`) };
 	if (!(await waitForKernelHealth(url, resolveHealthTimeoutMs(process.env))))

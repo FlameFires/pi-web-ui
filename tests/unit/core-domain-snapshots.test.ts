@@ -398,3 +398,35 @@ describe("快照状态 · 沙盒 / 工作树是全貌字段（协议 UiState 已
 		expect("compaction" in state).toBe(false);
 	});
 });
+
+describe("快照状态 · 计划看板必须进快照（不能只靠 plan_updated 帧）", () => {
+	const CONV = {
+		conversationId: "c1",
+		sessionId: "s1",
+		messages: [],
+		streamingMessage: null,
+		isStreaming: false,
+		model: null,
+		thinkingLevel: "off",
+		availableThinkingLevels: [],
+		tools: [],
+		steering: [],
+		followUp: [],
+	} as const;
+
+	it("有计划就出键（值原样）", () => {
+		const plan = {
+			steps: [{ id: "a", title: "A", status: "in_progress" as const }],
+			activeStepId: "a",
+			updatedAt: 123,
+		};
+		const state = buildSnapshotState(1, ENV, { ...CONV, plan } as never);
+		expect(state.plan).toEqual(plan);
+	});
+
+	it("没计划也出 null 键（客户端据此清掉上一条对话的看板）", () => {
+		const state = buildSnapshotState(1, ENV, CONV as never);
+		expect("plan" in state).toBe(true);
+		expect(state.plan).toBeNull();
+	});
+});

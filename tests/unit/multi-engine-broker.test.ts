@@ -156,7 +156,6 @@ describe("MultiEngineBroker", () => {
 	it("yields a macrotask, bounds background engine mount concurrency to 2, and awaits bgMountPromise on list_sessions", async () => {
 		const services: Record<EngineId, ReturnType<typeof makeMockService>> = {
 			pi: makeMockService("pi"),
-			dsh: makeMockService("dsh"),
 			claude: makeMockService("claude"),
 			codex: makeMockService("codex"),
 			agy: makeMockService("agy"),
@@ -171,7 +170,7 @@ describe("MultiEngineBroker", () => {
 		const broker = new MultiEngineBroker({
 			clientId: "c1",
 			initialEngine: "pi",
-			allEngines: ["pi", "dsh", "claude", "codex", "agy"],
+			allEngines: ["pi", "claude", "codex", "agy", "durable"],
 			ensureEngine: (engine) => services[engine].service,
 			probeEngine: (engine) => {
 				probeOrder.push(engine);
@@ -195,9 +194,9 @@ describe("MultiEngineBroker", () => {
 		expect(probeOrder).toEqual([]);
 
 		// 让出宏任务后，第一批最多 2 个后台引擎开始 probe
-		await vi.waitFor(() => expect(probeOrder).toEqual(["dsh", "claude"]));
+		await vi.waitFor(() => expect(probeOrder).toEqual(["claude", "codex"]));
 		expect(maxConcurrentProbes).toBe(2);
-		expect(services.codex.service.attach).not.toHaveBeenCalled();
+		expect(services.claude.service.attach).not.toHaveBeenCalled();
 
 		// 发起 list_sessions，它会等待 bgMountPromise 完成
 		const listPromise = broker.routeMessage({ type: "list_sessions", path: "/work" });
@@ -207,21 +206,21 @@ describe("MultiEngineBroker", () => {
 		});
 
 		// 放行第一批
-		probeResolvers.get("dsh")?.();
 		probeResolvers.get("claude")?.();
-		await vi.waitFor(() => expect(probeOrder).toEqual(["dsh", "claude", "codex", "agy"]));
+		probeResolvers.get("codex")?.();
+		await vi.waitFor(() => expect(probeOrder).toEqual(["claude", "codex", "agy", "durable"]));
 		expect(maxConcurrentProbes).toBe(2);
 		expect(listSettled).toBe(false);
 
 		// 放行第二批，list_sessions 随后完成
-		probeResolvers.get("codex")?.();
 		probeResolvers.get("agy")?.();
+		probeResolvers.get("durable")?.();
 		const res = await listPromise;
 		expect(res).toEqual({ handled: true });
-		expect(services.dsh.service.attach).toHaveBeenCalledTimes(1);
 		expect(services.claude.service.attach).toHaveBeenCalledTimes(1);
 		expect(services.codex.service.attach).toHaveBeenCalledTimes(1);
 		expect(services.agy.service.attach).toHaveBeenCalledTimes(1);
+		expect(services.durable.service.attach).toHaveBeenCalledTimes(1);
 
 		broker.dispose();
 	});
@@ -273,16 +272,16 @@ describe("MultiEngineBroker", () => {
 		broker.dispose();
 	});
 
-	it("switches instantly to already-attached dsh engine without re-probing and routes dsh conversations", async () => {
+	it("switches instantly to already-attached codex engine without re-probing and routes codex conversations", async () => {
 		const pi = makeMockService("pi");
-		const dsh = makeMockService("dsh");
+		const codex = makeMockService("codex");
 		const probeEngine = vi.fn(async () => ({ installed: true }));
 
 		const broker = new MultiEngineBroker({
 			clientId: "c1",
 			initialEngine: "pi",
-			allEngines: ["pi", "dsh"],
-			ensureEngine: (engine) => (engine === "dsh" ? dsh.service : pi.service),
+			allEngines: ["pi", "codex"],
+			ensureEngine: (engine) => (engine === "codex" ? codex.service : pi.service),
 			probeEngine,
 			send: () => {},
 			sendShared: () => {},
@@ -291,39 +290,39 @@ describe("MultiEngineBroker", () => {
 		});
 
 		await broker.attachInitial();
-		await vi.waitFor(() => expect(dsh.service.attach).toHaveBeenCalled());
+		await vi.waitFor(() => expect(codex.service.attach).toHaveBeenCalled());
 		const probeCallsAfterMount = probeEngine.mock.calls.length;
 
 		// 已挂载的引擎切过去不再调用 probeEngine
-		const cs = await broker.switchActiveEngine("dsh");
-		expect(cs).toBe(dsh.cs);
-		expect(broker.getActiveEngine()).toBe("dsh");
+		const cs = await broker.switchActiveEngine("codex");
+		expect(cs).toBe(codex.cs);
+		expect(broker.getActiveEngine()).toBe("codex");
 		expect(probeEngine.mock.calls.length).toBe(probeCallsAfterMount);
 
-		// 切回 pi，再通过带 engine:"dsh" 的 switch_conversation 切回 dsh
+		// 切回 pi，再通过带 engine:"codex" 的 switch_conversation 切回 codex
 		await broker.switchActiveEngine("pi");
 		expect(broker.getActiveEngine()).toBe("pi");
-		const routed = await broker.routeMessage({ type: "switch_conversation", id: "dsh-conv-1", engine: "dsh" });
+		const routed = await broker.routeMessage({ type: "switch_conversation", id: "codex-conv-1", engine: "codex" });
 		expect(routed.handled).toBe(false);
-		expect(routed.targetCs).toBe(dsh.cs);
-		expect(broker.getActiveEngine()).toBe("dsh");
+		expect(routed.targetCs).toBe(codex.cs);
+		expect(broker.getActiveEngine()).toBe("codex");
 
-		// 在非 pi 引擎（如 dsh）下发起 new_cli_chat，直接打开 CLI 而不切换当前引擎
+		// 在非 pi 引擎（如 codex）下发起 new_cli_chat，直接打开 CLI 而不切换当前引擎
 		const cliRouted = await broker.routeMessage({
 			type: "new_cli_chat",
-			config: { preset: "dsh" },
+			config: { preset: "codex" },
 			cwd: "/work",
 		});
 		expect(cliRouted.handled).toBe(false);
 		expect(cliRouted.targetCs).toBe(pi.cs);
-		expect(broker.getActiveEngine()).toBe("dsh");
+		expect(broker.getActiveEngine()).toBe("codex");
 		expect(broker.getActiveSession()).toBe(pi.cs);
 
-		// 切回 dsh 普通对话后，activeSession 恢复为 dsh.cs
-		const backToDsh = await broker.routeMessage({ type: "switch_conversation", id: "dsh-conv-1", engine: "dsh" });
-		expect(backToDsh.targetCs).toBe(dsh.cs);
-		expect(broker.getActiveEngine()).toBe("dsh");
-		expect(broker.getActiveSession()).toBe(dsh.cs);
+		// 切回 codex 普通对话后，activeSession 恢复为 codex.cs
+		const backToCodex = await broker.routeMessage({ type: "switch_conversation", id: "codex-conv-1", engine: "codex" });
+		expect(backToCodex.targetCs).toBe(codex.cs);
+		expect(broker.getActiveEngine()).toBe("codex");
+		expect(broker.getActiveSession()).toBe(codex.cs);
 
 		broker.dispose();
 	});

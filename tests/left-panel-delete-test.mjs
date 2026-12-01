@@ -64,10 +64,10 @@ const servers = [];
 
 async function startServer(
 	env = {
-		PI_WEB_PORT: String(PORT),
-		PI_WEB_DATA_DIR: dataDir,
+		KEEL_PORT: String(PORT),
+		KEEL_DATA_DIR: dataDir,
 		PI_CODING_AGENT_DIR: agentDir,
-		PI_WEB_CWD: workDir,
+		KEEL_CWD: workDir,
 	},
 ) {
 	const proc = spawn("node", ["dist/server/index.js"], {
@@ -76,7 +76,7 @@ async function startServer(
 		stdio: "ignore",
 	});
 	servers.push(proc);
-	const port = Number(env.PI_WEB_PORT);
+	const port = Number(env.KEEL_PORT);
 	for (let i = 0; i < 40; i++) {
 		await sleep(250);
 		try {
@@ -246,10 +246,10 @@ async function runCurrentSessionCases() {
 	const sessActive = seedSession(null, "cur-target", workDir2, "要删除的当前对话", 1722700802000, agentDir2);
 
 	await startServer({
-		PI_WEB_PORT: String(PORT + 1),
-		PI_WEB_DATA_DIR: dataDir2,
+		KEEL_PORT: String(PORT + 1),
+		KEEL_DATA_DIR: dataDir2,
 		PI_CODING_AGENT_DIR: agentDir2,
-		PI_WEB_CWD: workDir2,
+		KEEL_CWD: workDir2,
 		PI_SUBAGENTS_TEMP_ROOT: subRoot,
 	});
 	const URL2 = `ws://localhost:${PORT + 1}/ws`;
