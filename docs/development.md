@@ -49,13 +49,13 @@ npm run ci:local     # 本地按 ci.yml 逐条复刻 CI 门禁（见下文「本
 npm run hooks:install # 装 pre-push 钩子（默认跑 ci:local 的 static 档）
 npm run format       # prettier 全仓库格式化（.prettierrc.json：tabs + 宽 120；提交前必跑）
 npm run format:check # 只检查不改写（CI 跑这个）
-npm run build        # build:web (vite) + build:server (tsc) + build:dsh-runtime + build:mermaid-vendor + build:runtrace-vendor
+npm run build        # build:web (vite) + build:server (tsc) + build:mermaid-vendor + build:runtrace-vendor
 npm start            # 跑编译产物 dist/server/index.js（生产）
 npm test             # Vitest 快池（快慢分层见下文「两个池」，≈180s）
 npm run test:changed # 开发回路：只跑受 Git 改动影响的文件（改叶子模块时几秒~几十秒）
 npm run test:integration # 重型集成池：真 git / 真子进程 / 真 Hub（≈170s）
 npm run test:all     # 两池都跑（提交前/CI 的完整门禁）
-npm run test:smoke   # 零 token 协议冒烟聚合跑器（tests/run-smoke.mjs，82 个自包含测试；--core 只跑 PR 快检子集；--no-build 跳过套件前的构建）
+npm run test:smoke   # UI E2E 旅程（tests/e2e-ui：真起服务 + 无头 Chromium，7 条旅程 / 46 项断言；先 npm run build）
 npm run test:freeze  # 冻结/重连回归测试（Playwright，需要本机 chromium headless）
 ```
 
@@ -138,15 +138,15 @@ GitHub Actions ubuntu-latest（`.github/workflows/ci.yml`，push/PR → main 触
 | `checks`      | `format:check → lint → check:protocol → i18n:check → typecheck → build → 插件 bundle 未漂移 → build:extension → pack:extension` | 全部秒级步骤，合成一个 job 避免反复装依赖                                                                             |
 | `unit`        | `vitest run --shard=i/8`（i=1..8）                                                                                              | 单测 1047 文件 / 12000+ 条，单机要 6.5 分钟，是整个流程的瓶颈，分片后壁钟降到约 1/8；`fail-fast: false`，一片红不连坐 |
 | `integration` | `npm run test:integration`                                                                                                      | 重型池（真 git / 真子进程 / 真 Hub）本来就是串行跑更稳                                                                |
-| `smoke`       | `node tests/run-smoke.mjs`                                                                                                      | PR 走 `--core`、push main 走全量，逻辑未变                                                                            |
+| `smoke`       | `node tests/e2e-ui/run.mjs`                                                                                                     | UI E2E 旅程；PR 只跑登录 + 设置两条，push main 跑全量（旧 `tests/run-smoke.mjs` 已退役）                              |
 
 `unit` 与 `integration` 各自跑 `npm run build:server`（`tests/unit/atomic-file-generated.test.ts` 的逐字节比对需要 dist 在场）。`unit` 还要装 mobile 依赖（`npm --prefix mobile ci`）：`mobile-connections` / `mobile-push-controller` / `mobile-app` 三条用例 import `mobile/src/*`，缺 `@capacitor/core`、`@pi-mobile/native-local-engine` 会直接 `Cannot find package`。fork 数不再写死 8：`tests/lib/suite-partition.mjs` 的 `FAST_MAX_WORKERS` 按实际核数收口（`min(8, 核数)`）—— GitHub 的 runner 只有 4 vCPU，8 个 fork 抢 4 个核时并行系数只有 1.66×。片数取 8 而不是 4：每个 job 有 ~50s 固定开销（装依赖 + `build:server`），4 片时单测壁钟 ~110s、固定开销 ~50s；8 片把单测压到 ~55s，再往上只摊薄固定开销。浏览器型用例的预算统一走 `tests/lib/chrome.mjs` 的 `BROWSER_TEST_TIMEOUT_MS`（60s，与 `vitest.config.ts` 的 `testTimeout` 对齐）：4 vCPU runner 上 4 个 fork 同时冷启 Chrome，写死 20s 会假红。
 
 同一分支的新推送会取消上一轮在跑的检查（`concurrency` + `cancel-in-progress`，只在 PR 上生效），连续 push 时不再排队跑过期提交。
 
-冒烟清单（tests/run-smoke.mjs 的 ALL，82 个）只收**自包含、零 token、跨平台**的测试；attach 型（需外部 server）、需真模型、平台相关的脚本不进 CI，本地手动跑（分类见 run-smoke.mjs 头部注释）。
+UI E2E 分层（CI 提速）：PR 只跑 `01-auth-and-boot` + `05-settings-and-extensions`（约 40s），push main 跑全部 7 条旅程；每条旅程自起隔离端口的服务 + 独立 data-dir，结束自清理，`startUiSession()` 在 Chrome 缺失时返回 skipped 而不是红。
 
-冒烟分层（CI 提速）：PR 跑 `--core` 快检子集（CORE，协议/安全/插件接线代表，2~4 分钟），push main + 每日 nightly（北京时间午夜）跑全量；`--retry-once` 让首轮失败重跑一次（标 FLAKY，重跑还挂才算真失败）。新测试默认进 ALL，跑得快（<20s）且稳才进 CORE（有 ALL↔CORE 同步守卫）。
+旧的 `tests/*-test.mjs` + `tests/run-smoke.mjs` 套件**已退役**：与 `tests/e2e-ui` 重叠、靠写死选择器硬探 DOM，且不跟随界面改动。已从 CI / `npm test` / `ci:local` 摘除，文件暂时留在仓库里供手工排障（`tests/run-smoke.mjs` 头部有弃用说明），下次清理可整目录删除。
 
 `dist/` 由跑器在开跑前**串行构建一次**（CI 已在 Build 步骤构建过，可用 `--no-build` 跳过）。用例侧一律走 `tests/lib/ensure-build.mjs`，**不要**自己 `execSync("npm run build")`：默认 4 worker 并行下，一个用例重写 `dist/` 时另一个正在 `spawn dist/server/index.js`，会出「测试插件没被激活」之类与被测逻辑无关的假红。
 
@@ -270,7 +270,7 @@ spawn 后记录 `server.pid`，测试收尾（含异常 catch 路径）用 `proc
 
 ### data-dir 隔离
 
-测试 server 设 `KEEL_DATA_DIR` 为 `mkdtempSync(tmpdir…)`，`KEEL_CWD` 指本地仓库——避免污染真实 user data / client-state / session。
+测试 server 设 `KEEL_DATA_DIR` 为 `mkdtempSync(tmpdir…)`，`--cwd` 指本地仓库——避免污染真实 user data / client-state / session。
 
 ### 自包含 vs 外部依赖
 

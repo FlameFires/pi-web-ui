@@ -343,6 +343,7 @@ body.is-desktop-mac:not(.is-desktop-fullscreen) .topbar {
 	--bgt-line: color-mix(in srgb, var(--text) 9%, transparent);
 	--bgt-line-2: color-mix(in srgb, var(--text) 14%, transparent);
 	--bgt-soft: color-mix(in srgb, var(--text) 4%, transparent);
+	--bgt-hover: color-mix(in srgb, var(--text) 8%, transparent);
 }
 .modal.bg-task-modal {
 	position: relative;

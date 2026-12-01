@@ -22,7 +22,7 @@ function harness(argv: string[]) {
 	const main = runInNewContext(
 		`${functionSource("parseFlags")}\n${functionSource("resolveStartOptions")}\nasync ${functionSource("main")}\nmain`,
 		{
-			process: { argv: ["node", "pwu", ...argv] },
+			process: { argv: ["node", "pwu", ...argv], cwd: () => "/repo" },
 			checkNodeVersion: vi.fn(),
 			startForeground,
 			serverCmd,
@@ -97,7 +97,8 @@ describe("CLI entry", () => {
 	it("preserves launching without arguments", async () => {
 		const { main, startForeground } = harness([]);
 		await main();
-		expect(startForeground).toHaveBeenCalledWith({});
+		// 无目录参数 = 「就在当前目录跑」：服务端只认 --cwd / 上次打开的项目
+		expect(startForeground).toHaveBeenCalledWith({ cwd: "/repo" });
 	});
 
 	it("preserves --cwd", async () => {

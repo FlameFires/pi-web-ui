@@ -212,11 +212,7 @@ describe("per-process native CLI provider settings", () => {
 		expect(args).toContain('model_providers.pi_web_ui.env_key="KEEL_CLI_API_KEY"');
 		expect(args).toContain('model_providers.pi_web_ui.wire_api="responses"');
 		expect(args).toContain("model_providers.pi_web_ui.requires_openai_auth=false");
-		expect(args).toContain(
-			'model_providers.pi_web_ui.env_http_headers={"X-Provider-Token"="' +
-				["PI", "WEB", "CLI", "HEADER", 0].join("_") +
-				'"}',
-		);
+		expect(args).toContain('model_providers.pi_web_ui.env_http_headers={"X-Provider-Token"="KEEL_CLI_HEADER_0"}');
 		expect(JSON.stringify(args)).not.toContain(connection.apiKey);
 		expect(JSON.stringify(args)).not.toContain(connection.headers["X-Provider-Token"]);
 		expect(env).toMatchObject({

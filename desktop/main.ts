@@ -585,12 +585,8 @@ async function startServerSidecar(): Promise<string> {
 	const port = await resolvePort(lastServerPort);
 	lastServerPort = port;
 	const dataDir = process.env.KEEL_DATA_DIR ?? join(app.getPath("userData"), "data");
-	const cwd = homedir();
 	try {
 		mkdirSync(dataDir, { recursive: true });
-	} catch {}
-	try {
-		mkdirSync(cwd, { recursive: true });
 	} catch {}
 	console.log(`[desktop] spawning server on 127.0.0.1:${port} (data: ${dataDir})`);
 	const sdkHook = join(dirname(entry), "resolve-global-sdk.js");
@@ -616,7 +612,6 @@ async function startServerSidecar(): Promise<string> {
 				...(systemNode ? {} : { ELECTRON_RUN_AS_NODE: "1" }),
 				KEEL_HOST: "127.0.0.1",
 				KEEL_PORT: String(port),
-				KEEL_CWD: cwd,
 				KEEL_DATA_DIR: dataDir,
 			},
 			stdio: "inherit",

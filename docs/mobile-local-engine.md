@@ -31,7 +31,7 @@ rootfs（Ubuntu 24.04 arm64，APK assets 内分卷）
   └─ node-pty 原生绑定（构建期在 rootfs 内编译，ABI 与运行期完全一致）
 ```
 
-启动链：WebView 调 `start` → Service 用 proot 拉起 `node dist/server/index.js`（`KEEL_HOST=127.0.0.1`、`KEEL_PORT` 随机、`KEEL_TOKEN` 随机、`KEEL_DATA_DIR=filesDir/data/`、`KEEL_CWD=filesDir/workspace/`）→ 解析 stdout 拿 `<port>` 与 token → WebView `loadUrl("http://127.0.0.1:<port>/?token=…")`。之后一切走既有协议与快照。
+启动链：WebView 调 `start` → Service 用 proot 拉起 `node dist/server/index.js`（`KEEL_HOST=127.0.0.1`、`KEEL_PORT` 随机、`KEEL_TOKEN` 随机、`KEEL_DATA_DIR=filesDir/data/`、`--cwd filesDir/workspace/`）→ 解析 stdout 拿 `<port>` 与 token → WebView `loadUrl("http://127.0.0.1:<port>/?token=…")`。之后一切走既有协议与快照。
 
 **UI 零重写**：不用 Flutter 自研聊天界面，直接复用 `web/dist` 构建产物（dsh-go 也把「官方 Web + WebView」做了兜底路线，证明此路可用；我们把这当主线，收益是所有既有 UI 能力与主题免移植）。
 
@@ -53,15 +53,15 @@ rootfs（Ubuntu 24.04 arm64，APK assets 内分卷）
 
 ## 事实源（★=本篇唯一单源）
 
-| 功能                                          | 事实源                                                                                                     |
-| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| 本机引擎文档（本篇）★                         | `docs/mobile-local-engine.md`                                                                              |
-| Runtime 构建脚本 ★                            | `mobile/local-engine/runtime/build-runtime.sh`（已建，Linux/CI 用）                                        |
-| Android 原生层 ★                              | `mobile/native/local-engine/`（本地 Capacitor 插件：TS 桥 + Java 原生层）                                  |
-| 连接入口与三模式                              | `mobile/src/connections.ts` · `mobile/src/connection.ts` · `mobile/src/ConnectionScreen.tsx`               |
-| 服务器连接方式 / env 全表                     | [`env-vars.md`](env-vars.md)（`KEEL_PORT`/`KEEL_HOST`/`KEEL_TOKEN`/`KEEL_DATA_DIR`/`KEEL_CWD`/`KEEL_SDK`） |
-| 移动端通知与构建                              | [`mobile.md`](mobile.md)                                                                                   |
-| 生产形态（dist/server、web/dist、bin 启动器） | `package.json` scripts · `bin/keel.mjs`                                                                    |
+| 功能                                          | 事实源                                                                                                            |
+| --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| 本机引擎文档（本篇）★                         | `docs/mobile-local-engine.md`                                                                                     |
+| Runtime 构建脚本 ★                            | `mobile/local-engine/runtime/build-runtime.sh`（已建，Linux/CI 用）                                               |
+| Android 原生层 ★                              | `mobile/native/local-engine/`（本地 Capacitor 插件：TS 桥 + Java 原生层）                                         |
+| 连接入口与三模式                              | `mobile/src/connections.ts` · `mobile/src/connection.ts` · `mobile/src/ConnectionScreen.tsx`                      |
+| 服务器连接方式 / env 全表                     | [`env-vars.md`](env-vars.md)（`KEEL_PORT`/`KEEL_HOST`/`KEEL_TOKEN`/`KEEL_DATA_DIR`/`KEEL_SDK`，工作区走 `--cwd`） |
+| 移动端通知与构建                              | [`mobile.md`](mobile.md)                                                                                          |
+| 生产形态（dist/server、web/dist、bin 启动器） | `package.json` scripts · `bin/keel.mjs`                                                                           |
 
 ## Runtime 打包（`mobile/local-engine/runtime/`）
 
@@ -135,7 +135,7 @@ MethodChannel `pwu/localengine`，事件流推送状态：
 - `connections.ts`/`connection.ts` 增加 `kind: "local"`：仅 `Capacitor.isNativePlatform()`（Android）显示；。
 - `ConnectionScreen.tsx` 增加本机向导：安装运行环境（进度/失败重试）→ 启动 → 进入工作区；失败分支提供「查看引擎日志」「重置运行环境」。
 - 本机模式不设 JPush 推送：前台服务常驻，任务完成提醒直接走系统通知（服务自身具备 UI，无需极光）。
-- 工作区目录引导：本机模式默认工作区在应用私有目录；`KEEL_CWD` 一次性写死，避免用户误把 `filesDir` 外路径当根。
+- 工作区目录引导：本机模式默认工作区在应用私有目录；启动时用 `--cwd filesDir/workspace/` 一次性指定，避免用户误把 `filesDir` 外路径当根。
 
 ## 服务器侧预期改动（尽量为零）
 

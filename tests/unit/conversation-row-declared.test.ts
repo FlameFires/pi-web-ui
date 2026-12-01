@@ -13,7 +13,6 @@ import { describe, expect, it } from "vitest";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const ENGINES = [
 	"server/universal/universal-session.ts", // claude / codex 底座
-	"server/dsh/dsh-agent-service.ts", // DSH
 ];
 
 describe("左栏行归属由引擎裁定", () => {

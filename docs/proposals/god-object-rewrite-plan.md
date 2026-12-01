@@ -38,7 +38,7 @@ durable/index · index · subagent-helpers · subagent-notify · tool-host-facto
 **F3 · 安全网足够厚，而且大部分是黑盒。**
 
 - `tests/unit` 1,270 文件 / **12,383 条**用例；其中只有 **71 个文件**用白盒假体（`fakeClientSession`/`new ClientSession`），即 **~93% 是黑盒**，重写不该碰它们。
-- `tests/*.mjs` **242 条** playwright 端到端流程（`npm run test:smoke` / `smoke:core`），走真实浏览器 + 真实 WS。
+- `tests/*.mjs` **242 条** playwright 端到端流程（历史文件名，已退役；门禁改走 `tests/e2e-ui`），走真实浏览器 + 真实 WS。
 - `npm run ci:local` 复刻 CI 全门禁（format / lint / protocol / i18n / 6 个 tsconfig / build / unit / integration / smoke）。
 
 **F4 · 不变量已经被守卫固化，不用重新发明。**

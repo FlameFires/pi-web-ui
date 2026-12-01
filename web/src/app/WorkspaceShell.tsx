@@ -1087,7 +1087,7 @@ export function WorkspaceShell({
 																padding: "12px 16px",
 																borderRadius: "16px",
 																border: "1px solid var(--border)",
-																background: "var(--bg-elevated, var(--panel))",
+																background: "var(--bg-elev2)",
 																color: "var(--text-muted)",
 																fontSize: "13px",
 															}}

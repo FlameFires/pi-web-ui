@@ -188,9 +188,15 @@ describe("BgTaskRegistry", () => {
 			const started = registry.start({ command: CMD.ok, cwd: dir, origin: "conv-1" });
 			await waitFor(() => registry.get(started.id)?.status === "completed");
 			const { metadataPath } = taskPaths(dir, started.id);
-			// 终态与 metadata 落盘是两步（`finalize` 在 stream 关完后才 `persist`）：
-			// 文件真出现前不读，否则高并行下会撞到一次空窗。
-			await waitFor(() => existsSync(metadataPath));
+			// 终态与 metadata 落盘是两步（`finalize` 在 stream 关完后才 `persist`），且 running 阶段就已经写过一次：
+			// 所以不能只等文件出现，要等到文件里的状态真变成终态。
+			await waitFor(() => {
+				try {
+					return readTaskMetadata(metadataPath)?.status === "completed";
+				} catch {
+					return false;
+				}
+			});
 			const raw = JSON.parse(readFileSync(metadataPath, "utf8"));
 			expect(raw.version).toBe(1);
 			const parsed = readTaskMetadata(metadataPath);

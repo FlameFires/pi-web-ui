@@ -162,8 +162,8 @@ describe("Linux systemd installation", () => {
 			KEEL_PORT: port,
 			KEEL_HOST: "0.0.0.0",
 			KEEL_TOKEN: "test-only-token",
-			KEEL_CWD: "/home/installer/pi-web-ui",
 		});
+		expect(unit).toContain("WorkingDirectory=/home/installer");
 		expect(h.calls).toEqual([]);
 	});
 	it.each(["1024", "8787", "65535"])("does not grant capabilities for port %s", (port) => {
@@ -173,11 +173,11 @@ describe("Linux systemd installation", () => {
 		expect(h.output[0]).not.toContain("CapabilityBoundingSet=");
 		expect(environment(h.output[0])).not.toHaveProperty("KEEL_TOKEN");
 	});
-	it("默认工作区为 ~/pi-web-ui 且不存在即建（issue #295）", () => {
-		const h = harness({}, 1000, undefined, ["/home/installer/pi-web-ui"]);
+	it("没给 --cwd 时 WorkingDirectory 落到用户主目录，且不替用户建目录（issue #295）", () => {
+		const h = harness({});
 		h.cli.installSystemd({ print: true });
-		expect(environment(h.output[0])).toMatchObject({ KEEL_CWD: "/home/installer/pi-web-ui" });
-		expect(h.mkdirCalls).toEqual([["/home/installer/pi-web-ui", { recursive: true }]]);
+		expect(h.output[0]).toContain("WorkingDirectory=/home/installer");
+		expect(h.mkdirCalls).toEqual([]);
 	});
 	it("显式 --cwd 不存在则报错、不建目录（issue #295）", () => {
 		const h = harness({}, 1000, undefined, ["/srv/nowhere"]);
@@ -193,8 +193,8 @@ describe("Linux systemd installation", () => {
 		expect(environment(h.output[0])).toMatchObject({
 			KEEL_PORT: "9000",
 			KEEL_HOST: "127.0.0.1",
-			KEEL_CWD: "/srv/project",
 		});
+		expect(h.output[0]).toContain("WorkingDirectory=/srv/project");
 	});
 	it("escapes whitespace, quotes, backslashes, percent specifiers and line breaks without unit injection", () => {
 		const token = 'test "quoted" \\ %n %% $HOME\t\nRestart=no\r尾';
@@ -213,9 +213,8 @@ describe("Linux systemd installation", () => {
 			KEEL_PORT: "80",
 			KEEL_HOST: "0.0.0.0",
 			KEEL_TOKEN: "test-only-sensitive-value",
-			KEEL_CWD: "/home/installer/project",
 			KEEL_DATA_DIR: "/home/installer/data",
-			KEEL_ENGINE: "dsh",
+			KEEL_ENGINE: "codex",
 			PI_CODING_AGENT_DIR: "/home/installer/agent",
 		};
 		const preview = harness(env);

@@ -1,4 +1,11 @@
 #!/usr/bin/env node
+/**
+ * 已弃用：门禁跑的是 `tests/e2e-ui`（真服务 + 无头 Chromium 的旅程）。
+ *
+ * 这一整套 `tests/*-test.mjs` 是靠报文与 puppeteer 硬探 DOM 的老套件，与 `tests/e2e-ui` 重叠且
+ * 大量用例靠写死选择器吃饭，已从 CI / `npm test` / `ci:local` 里摘除；保留只为手工排障，
+ * 不再保证跟随界面改动。下次清理可以整目录删除。
+ */
 import "./lib/hide-windows.mjs";
 import { execSync, spawn } from "node:child_process";
 import { existsSync } from "node:fs";

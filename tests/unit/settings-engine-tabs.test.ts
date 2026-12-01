@@ -28,14 +28,13 @@ describe("设置面板多引擎动态自适应（分区条件隐藏与模型中�
 		expect(SETTINGS_TYPES_SRC).toContain('| "models"');
 	});
 
-	it("正确声明了 isClaude、isDsh 和 isPi 引擎分支判断", () => {
-		expect(SETTINGS_SRC).toContain('const isDsh = engine === "dsh";');
+	it("正确声明了 isClaude、isCodex 和 isPi 引擎分支判断", () => {
 		expect(SETTINGS_SRC).toContain('const isClaude = engine === "claude";');
 		expect(SETTINGS_SRC).toContain('const isCodex = engine === "codex";');
 		expect(SETTINGS_SRC).toContain('const isPi = engine === "pi";');
 	});
 
-	it("默认激活分区根据引擎自适应，避免切到不可见分区（Claude/DSH 默认进 models，Pi 默认进 prompt）", () => {
+	it("默认激活分区根据引擎自适应，避免切到不可见分区（非 Pi 引擎默认进 models，Pi 默认进 prompt）", () => {
 		expect(SETTINGS_SRC).toContain('const defaultTab: SettingsTab = isPi ? "prompt" : "models";');
 	});
 
@@ -44,8 +43,8 @@ describe("设置面板多引擎动态自适应（分区条件隐藏与模型中�
 		expect(SETTINGS_SRC).toContain("setTab(tabs[0].id);");
 	});
 
-	it("Claude 引擎下彻底隐藏一切无法生效的 Pi/DSH 独有分区", () => {
-		expect(SETTINGS_NAV_SRC).toMatch(/\.\.\.\((?:isPi|isPi\s*\|\|\s*isDsh)\s*\?\s*\[\s*\{\s*id:\s*"prompt"/);
+	it("Claude 引擎下彻底隐藏一切无法生效的 Pi 独有分区", () => {
+		expect(SETTINGS_NAV_SRC).toMatch(/\.\.\.\(isPi\s*\?\s*\[\s*\{\s*id:\s*"prompt"/);
 
 		expect(SETTINGS_NAV_SRC).toMatch(/\.\.\.\(isPi\s*\?\s*\[\s*\{\s*id:\s*"scheduler"/);
 
@@ -54,9 +53,7 @@ describe("设置面板多引擎动态自适应（分区条件隐藏与模型中�
 
 		expect(SETTINGS_NAV_SRC).toMatch(/\.\.\.\(isPi\s*\?\s*\[\s*\{\s*id:\s*"skills"/);
 
-		expect(SETTINGS_NAV_SRC).toMatch(/isDsh\s*\?\s*\[\s*\{\s*id:\s*"dsh-extensions"/);
-
-		expect(SETTINGS_NAV_SRC).toMatch(/\.\.\.\((?:isPi|isPi\s*\|\|\s*isDsh)\s*\?\s*\[\s*\{\s*id:\s*"mcp"/);
+		expect(SETTINGS_NAV_SRC).toMatch(/\.\.\.\(isPi\s*\?\s*\[\s*\{\s*id:\s*"mcp"/);
 
 		expect(SETTINGS_NAV_SRC).toMatch(/\.\.\.\(isClaude\s*\|\|\s*isCodex\s*\?\s*\[\]\s*:\s*\[\s*\{\s*id:\s*"review"/);
 

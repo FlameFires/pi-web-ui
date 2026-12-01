@@ -27,7 +27,8 @@ async function listen(server: Server) {
 }
 async function fixture() {
 	const root = await realpath(await mkdtemp(join(tmpdir(), "group-ecosystem-")));
-	cleanup.push(() => rm(root, { recursive: true, force: true }));
+	// 画布/群组写完就返回，删除时还会撞上未落完的异步写入（Windows 上表现为 ENOTEMPTY），重试几次再放。
+	cleanup.push(() => rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
 	const cwd = join(root, "project"),
 		dataDir = join(root, "data");
 	await Promise.all([mkdir(cwd), mkdir(dataDir)]);

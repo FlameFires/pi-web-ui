@@ -209,7 +209,8 @@ describe("desktop/portable.ts 便携模式纯逻辑", () => {
 			expect(env.PI_PORTABLE_ROOT).toBe(tempDir);
 			expect(env.KEEL_DATA_DIR).toBe(join(tempDir, "data", "web"));
 			expect(env.PI_CODING_AGENT_DIR).toBe(join(tempDir, "data", "agent"));
-			expect(env.KEEL_CWD).toBe(join(tempDir, "data", "workspace"));
+			// 服务端不再认环境变量里的工作区（只认 --cwd / 上次打开的项目），便携模式只保证目录在
+			expect(existsSync(join(tempDir, "data", "workspace"))).toBe(true);
 			expect(env.GIT_CONFIG_GLOBAL).toBe(join(tempDir, "data", "git", ".gitconfig"));
 			expect(env.HOME).toBe(join(tempDir, "data", "home"));
 			expect(env.USERPROFILE).toBe(join(tempDir, "data", "home"));

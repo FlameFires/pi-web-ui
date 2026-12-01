@@ -104,7 +104,7 @@ const HELP_ZH = `keel v${pkg.version} — web chat for the pi coding agent
 
 server 选项:
   --port <n>        端口（默认 8787，或 $KEEL_PORT）
-  --cwd <dir>       工作目录（默认 $KEEL_CWD 或用户主目录；前台启动默认当前目录）
+  --cwd <dir>       工作目录（前台启动默认当前目录；不给则沿用上次打开的项目）
   --data-dir <dir>  会话数据目录（默认 <cwd>/.pi-web）
   --engine <pi|claude|codex|durable>     智能体引擎（默认 $KEEL_ENGINE 或 pi）
   --host <addr>     监听地址（默认 $KEEL_HOST 或 127.0.0.1；0.0.0.0 供局域网/容器）
@@ -148,7 +148,7 @@ FRP 内网穿透（将本地 pi-web-ui 服务端口通过 FRP 穿透转发到远
         --token <str> 鉴权密钥 · --ssh-user/--ssh-port/--ssh-key/--ssh-pass
 
 环境变量（flag 优先，环境变量后备）:
-  KEEL_PORT / KEEL_CWD / KEEL_DATA_DIR / KEEL_ENGINE / KEEL_HOST /
+  KEEL_PORT / KEEL_DATA_DIR / KEEL_ENGINE / KEEL_HOST /
   PI_CODING_AGENT_DIR。
   鉴权口令 KEEL_TOKEN：仅环境变量（不走命令行）；Linux install 会写入 unit，--print 会显示口令。
   其他平台需手动加入服务配置。
@@ -175,7 +175,7 @@ Usage (keel is primary; pwu / piwebui / pi-web-ui are compatibility aliases):
 
 Server options:
   --port <n>        Port (default 8787, or $KEEL_PORT)
-  --cwd <dir>       Working directory (default $KEEL_CWD or home dir; foreground uses current dir)
+  --cwd <dir>       Working directory (foreground uses current dir; otherwise the last opened project)
   --data-dir <dir>  Session data directory (default <cwd>/.pi-web)
   --engine <pi|claude|codex|durable>     Agent engine (default $KEEL_ENGINE or pi)
   --host <addr>     Listen address (default $KEEL_HOST or 127.0.0.1; 0.0.0.0 for LAN/containers)
@@ -221,7 +221,7 @@ FRP Reverse Proxy (forward local pi-web-ui port to public server via FRP):
            --token <str> Auth token · --ssh-user/--ssh-port/--ssh-key/--ssh-pass
 
 Environment variables (flag takes precedence, env var as fallback):
-  KEEL_PORT / KEEL_CWD / KEEL_DATA_DIR / KEEL_ENGINE / KEEL_HOST /
+  KEEL_PORT / KEEL_DATA_DIR / KEEL_ENGINE / KEEL_HOST /
   PI_CODING_AGENT_DIR
   Auth token KEEL_TOKEN: env var only (not on command line). Linux install persists it; --print reveals it.
   On other platforms, add it to the service config manually.
@@ -417,6 +417,9 @@ function resolveStartOptions(argv) {
 		}
 		opts.cwd = cwd;
 	}
+	// 前台启动没给目录也没给 --cwd：就是「就在这里跑」（服务端只认 --cwd / 上次打开的项目，
+	// 不再读环境变量里的默认目录），所以在这里把用户意图落成 --cwd。
+	if (opts.cwd === undefined) opts.cwd = process.cwd();
 	return opts;
 }
 
@@ -4103,7 +4106,8 @@ async function main() {
 	checkNodeVersion();
 	const argv = process.argv.slice(2);
 	if (argv.length === 0) {
-		await startForeground({});
+		// 无参数 = 在当前目录前台启动（服务端只认 --cwd / 上次打开的项目）
+		await startForeground({ cwd: process.cwd() });
 		return;
 	}
 	const first = argv[0];

@@ -736,7 +736,7 @@ node tests/stream-stability-ui-test.mjs
 node tests/lazy-window-test.mjs
 ```
 
-涉及设置、侧栏、移动端或插件 UI 时执行对应真实浏览器测试与 `npm run test:smoke:core`。
+涉及设置、侧栏、移动端或插件 UI 时执行 `npm run test:smoke`（tests/e2e-ui 的 UI 旅程）。
 
 ### 10.2 reducer 等价性测试
 

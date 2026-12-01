@@ -69,8 +69,8 @@ describe("工具桥接的宿主工具清单", () => {
 		}
 	});
 
-	it("三个非标准引擎的会话都把调度存储与技能目录接进桥接（漏接 = 桥接里看不到它们）", () => {
-		for (const file of ["server/universal/universal-session.ts", "server/dsh/dsh-agent-service.ts"]) {
+	it("非标准引擎的会话把调度存储与技能目录接进桥接（漏接 = 桥接里看不到它们）", () => {
+		for (const file of ["server/universal/universal-session.ts"]) {
 			const src = readFileSync(join(__dirname, "../..", file), "utf8");
 			expect(src, file).toContain("schedule: { store:");
 			expect(src, file).toContain("skills: () => this.bridgeSkills(cwd)");
@@ -79,19 +79,13 @@ describe("工具桥接的宿主工具清单", () => {
 		}
 	});
 
-	it("工作树 / 沙盒 / 手机接进桥接；MCP 只接 DSH（Claude/Codex 由各自 CLI 管）", () => {
+	it("工作树 / 沙盒 / 手机接进桥接；MCP 不接（Claude/Codex 由各自 CLI 管）", () => {
 		const universal = readFileSync(join(__dirname, "../..", "server/universal/universal-session.ts"), "utf8");
 		expect(universal).toContain("worktree: {");
 		expect(universal).toContain("sandbox: {");
 		expect(universal).toContain("phoneCall:");
 		// universal = Claude / Codex / Agy：MCP 由各自 CLI 管，不能假装支持。
 		expect(universal).not.toContain("mcpManage:");
-
-		const dsh = readFileSync(join(__dirname, "../..", "server/dsh/dsh-agent-service.ts"), "utf8");
-		expect(dsh).toContain("worktree: {");
-		expect(dsh).toContain("sandbox: {");
-		expect(dsh).toContain("mcpManage: createMcpManageToolHost(");
-		expect(dsh).toContain("phoneCall:");
 	});
 
 	it("传了宿主能力才装工具，没传不留空壳", () => {
