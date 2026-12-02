@@ -7,7 +7,7 @@
 	role="img"
 	aria-labelledby="title desc"
 >
-	<title id="title">pi-web-ui — Make room for better work.</title>
+	<title id="title">keel — Make room for better work.</title>
 	<desc id="desc">A transparent cover with lavender, coral, and teal shapes that blend into the page background.</desc>
 	<defs>
 		<linearGradient id="gem" x1="881" y1="113" x2="1008" y2="248" gradientUnits="userSpaceOnUse">
@@ -97,13 +97,13 @@
 				stroke="#E8DEFF"
 				stroke-opacity="0.5"
 			/>
-			<path
-				d="M918 160H974M931 160V201M960 160V201"
-				stroke="#FFFFFF"
-				stroke-width="8"
-				stroke-linecap="round"
-				stroke-linejoin="round"
-			/>
+			<g transform="translate(914 148) rotate(-12 32 32)">
+				<path
+					d="M18 15h7v14.5L39.5 15h8.5L32.5 31.5 48.5 49H39.8L25 32.5V49h-7V15z"
+					fill="#FFFFFF"
+				/>
+				<path d="M39.5 15h8.5L35.5 28.2l-3.6-3.8z" fill="#38BDF8" />
+			</g>
 		</g>
 		<circle cx="1126" cy="197" r="6" fill="#B5A2E7" />
 		<circle cx="904" cy="41" r="5" fill="#F0A997" />
@@ -116,12 +116,12 @@
 			x="60"
 			y="177"
 			font-family="system-ui, -apple-system, 'Segoe UI', Arial, sans-serif"
-			font-size="72"
+			font-size="76"
 			font-weight="750"
-			letter-spacing="-3.5"
+			letter-spacing="-2.5"
 			fill="#292541"
 		>
-			pi-web-ui
+			keel
 		</text>
 		<text
 			x="64"
