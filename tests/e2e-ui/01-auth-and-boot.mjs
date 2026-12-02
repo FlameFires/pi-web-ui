@@ -1,17 +1,12 @@
-import { createRunner, startUiSession } from "./harness.mjs";
+/**
+ * Responsibility: 未登录 → 口令登录 → 主界面就绪的整条链路（含 Cookie 续期与表单形态红线）。
+ * Invariants: 登录表单必须是原生 POST /__pi/auth（禁 JS 拼 `?token=`），失败不放行。
+ */
+import { runSpec } from "./harness.mjs";
 
 const TOKEN = "e2e-ui-secret-token";
-const runner = createRunner("01-auth-and-boot");
-const session = await startUiSession({ token: TOKEN });
 
-if (session.skipped) {
-	console.log(`SKIP: ${session.reason}`);
-	process.exit(0);
-}
-
-try {
-	const { page, base, check, waitReady } = { ...session, ...runner };
-
+await runSpec("01-auth-and-boot", { token: TOKEN }, async ({ page, base, waitReady, check }) => {
 	// 1. 未登录访问返回 401 且展示原生 POST /__pi/auth 表单
 	const res = await page.goto(base);
 	check("未登录访问首页返回 401", res?.status() === 401, String(res?.status()));
@@ -33,7 +28,7 @@ try {
 	await Promise.all([page.waitForNavigation(), page.click('#auth-form button[type="submit"]')]);
 	check("错误口令不会放行进入主界面", (await page.locator("#token-input").count()) > 0);
 
-	// 3. 提交正确口令后 303 跳转主界面、URL 不带 token、且输入框就绪
+	// 3. 提交正确口令后跳转主界面、URL 不带 token、且输入框就绪
 	await page.fill("#token-input", TOKEN);
 	await Promise.all([page.waitForNavigation(), page.click('#auth-form button[type="submit"]')]);
 	await waitReady();
@@ -44,9 +39,4 @@ try {
 	await page.reload();
 	await waitReady();
 	check("刷新页面后 Cookie 保持登录态", !(await page.locator(".inputbox textarea").isDisabled()));
-	check("全程无 pageerror", session.pageErrors.length === 0, session.pageErrors.join("; "));
-} finally {
-	await session.cleanup();
-}
-
-process.exit(runner.summary() ? 0 : 1);
+});
