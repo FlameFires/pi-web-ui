@@ -56,7 +56,9 @@ import { useTemplates } from "./PromptTemplates";
 import { availableTemplateCommands, normalizeTemplateCommand } from "../template-commands";
 import { ComposerAttachmentChips } from "../features/composer/ComposerAttachmentChips";
 import { useComposerDraft } from "../features/composer/use-composer-draft";
-import { useComposerComplete } from "../features/composer/use-composer-complete";
+import { useComposerGhost } from "../features/composer/use-composer-ghost";
+import { ComposerTextArea } from "../features/composer/ComposerTextArea";
+import { ComposerModeChips } from "../features/composer/ComposerModeChips";
 import { useComposerMenus } from "../features/composer/use-composer-menus";
 import {
 	COMPOSER_H_KEY,
@@ -361,21 +363,7 @@ export const ChatInput = memo(function ChatInput({
 	clearMenuRef.current = () => setMenu(null);
 	refreshMenusRef.current = refreshMenus;
 
-	const ghostMirrorRef = useRef<HTMLDivElement>(null);
-	const [isComposing, setIsComposing] = useState(false);
-	const attachmentNames = useMemo(() => attachments.map((a) => a.name || a.path).filter(Boolean), [attachments]);
-	const fallbackCompleteModel =
-		modelState?.model?.provider && modelState?.model?.id
-			? `${modelState.model.provider}/${modelState.model.id}`
-			: undefined;
-	const {
-		ghost,
-		status: ghostStatus,
-		errorMessage: ghostError,
-		acceptAll: acceptGhostAllText,
-		acceptWord: acceptGhostWordText,
-		dismiss: dismissGhost,
-	} = useComposerComplete({
+	const ghost = useComposerGhost({
 		enabled: composerCompleteEnabled && !groupDevices,
 		minChars: composerCompleteMinChars,
 		autoContinue: composerCompleteAutoContinue,
@@ -383,25 +371,23 @@ export const ChatInput = memo(function ChatInput({
 		text,
 		taRef,
 		menuOpen: Boolean(menu),
-		composing: isComposing,
 		messages,
 		cwd,
-		attachmentNames,
-		fallbackModel: fallbackCompleteModel,
+		attachments,
+		model: modelState?.model,
+		applyText: (next) => {
+			menuTextRef.current = next;
+			setText(next);
+			noteComposerEdit(next);
+			requestAnimationFrame(() => {
+				const ta = taRef.current;
+				if (ta) {
+					ta.focus();
+					ta.setSelectionRange(next.length, next.length);
+				}
+			});
+		},
 	});
-	const applyGhostText = (next: string | null) => {
-		if (next == null) return;
-		menuTextRef.current = next;
-		setText(next);
-		noteComposerEdit(next);
-		requestAnimationFrame(() => {
-			const ta = taRef.current;
-			if (ta) {
-				ta.focus();
-				ta.setSelectionRange(next.length, next.length);
-			}
-		});
-	};
 	useEffect(() => {
 		if (!recallDrafts || recallDrafts.length === 0) return;
 		const pending = recallDrafts.filter((d) => d.text && d.seq > lastRecallSeqRef.current);
@@ -796,23 +782,7 @@ export const ChatInput = memo(function ChatInput({
 					return;
 			}
 		}
-		if (ghost) {
-			if (e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
-				e.preventDefault();
-				applyGhostText(acceptGhostAllText());
-				return;
-			}
-			if (e.key === "ArrowRight" && e.altKey && !e.ctrlKey && !e.metaKey) {
-				e.preventDefault();
-				applyGhostText(acceptGhostWordText());
-				return;
-			}
-			if (e.key === "Escape" && !e.ctrlKey && !e.metaKey && !e.altKey) {
-				e.preventDefault();
-				dismissGhost();
-				return;
-			}
-		}
+		if (ghost.handleKeyDown(e)) return;
 
 		if (groupDevices && (e.key === "Backspace" || e.key === "Delete") && !e.nativeEvent.isComposing) {
 			const ta = taRef.current;
@@ -1360,136 +1330,50 @@ export const ChatInput = memo(function ChatInput({
 						e.target.value = "";
 					}}
 				/>
-				<div className="composer-ta-wrap">
-					{ghost && (
-						<div ref={ghostMirrorRef} className="composer-ghost-mirror" aria-hidden="true">
-							<span className="composer-ghost-prefix">{text}</span>
-							<span className="composer-ghost-text">{ghost}</span>
-						</div>
-					)}
-					<textarea
-						ref={taRef}
-						value={text}
-						rows={1}
-						placeholder={
-							groupDevices
-								? groupPrimaryBotName
-									? t("chatInputGroupPlaceholderWithBot", { name: groupPrimaryBotName })
-									: t("chatInputGroupPlaceholder")
-								: connected
-									? questionTakesComposer && !goalMode
-										? t("placeholderQuestionSupplement")
-										: streaming
-											? t("placeholderStreaming")
-											: botDraftMode
-												? t("agentBotsCreatePlaceholder")
-												: goalMode
-													? t("goalBarPlaceholder")
-													: effectivePlanMode
-														? t("placeholderPlanMode")
-														: isModEnter
-															? t("placeholderIdleMod", { name: idleProjectName })
-															: t("placeholderIdle", { name: idleProjectName })
-									: t("placeholderConnecting")
-						}
-						disabled={!connected}
-						onChange={(e) => {
-							handleTextChange(e.target.value, e.target.selectionStart ?? e.target.value.length);
-						}}
-						onScroll={(e) => {
-							if (ghostMirrorRef.current) {
-								ghostMirrorRef.current.scrollTop = e.currentTarget.scrollTop;
-							}
-						}}
-						onSelect={(e) => {
-							if (menu?.kind === "at") {
-								const cur = (e.target as HTMLTextAreaElement).selectionStart;
-								if (cur < menu.start || cur > menu.end) {
-									setMenu(null);
+				<ComposerTextArea
+					taRef={taRef}
+					value={text}
+					placeholder={{
+						groupDevices,
+						groupPrimaryBotName,
+						connected,
+						questionTakesComposer,
+						goalMode,
+						streaming,
+						botDraftMode,
+						effectivePlanMode,
+						isModEnter,
+						idleProjectName,
+					}}
+					disabled={!connected}
+					ghost={ghost}
+					onChange={handleTextChange}
+					onBlur={flushComposerDraft}
+					onSelect={(el) => {
+						if (menu?.kind === "at" && (el.selectionStart < menu.start || el.selectionStart > menu.end)) setMenu(null);
+					}}
+					onKeyDown={onKeyDown}
+					onPaste={onPaste}
+					onCompositionEnd={imeGuard.onCompositionEnd}
+				/>
+				<ComposerModeChips
+					chips={[
+						effectivePlanMode
+							? {
+									label: t("planModeBadge"),
+									title: t("planModeTip"),
+									onDismiss: () => appSend({ type: "set_plan_mode", enabled: false }),
 								}
-							}
-						}}
-						onCompositionStart={() => {
-							setIsComposing(true);
-						}}
-						onCompositionEnd={() => {
-							setIsComposing(false);
-							imeGuard.onCompositionEnd();
-						}}
-						onBlur={flushComposerDraft}
-						onKeyDown={onKeyDown}
-						onPaste={onPaste}
-					/>
-					{ghost ? (
-						<button
-							type="button"
-							className="composer-ghost-accept"
-							onMouseDown={(e) => e.preventDefault()}
-							onClick={() => applyGhostText(acceptGhostAllText())}
-						>
-							{t("composerCompleteAccept")}
-						</button>
-					) : ghostStatus === "loading" ? (
-						<span className="composer-ghost-status" aria-live="polite">
-							<span className="composer-ghost-spinner" aria-hidden="true" />
-							{t("composerCompleteLoading")}
-						</span>
-					) : ghostStatus === "error" ? (
-						<span className="composer-ghost-status is-error" aria-live="polite" title={ghostError || undefined}>
-							{ghostError ? `${t("composerCompleteFailed")}: ${ghostError.slice(0, 120)}` : t("composerCompleteFailed")}
-						</span>
-					) : null}
-				</div>
-				{effectivePlanMode && (
-					<button
-						type="button"
-						style={{
-							display: "inline-flex",
-							alignItems: "center",
-							gap: 4,
-							fontSize: 11,
-							color: "var(--accent, #38bdf8)",
-							background: "var(--accent-soft, rgba(56, 189, 248, 0.1))",
-							padding: "2px 8px",
-							borderRadius: 12,
-							position: "absolute",
-							right: 12,
-							top: 8,
-							cursor: "pointer",
-							border: "1px solid var(--border, rgba(255, 255, 255, 0.1))",
-							zIndex: 2,
-						}}
-						onClick={() => appSend({ type: "set_plan_mode", enabled: false })}
-						title={t("planModeTip")}
-					>
-						📋 {t("planModeBadge")} <span style={{ marginLeft: 2, opacity: 0.7 }}>✕</span>
-					</button>
-				)}
-				{groupDevices && groupPlanOnly && (
-					<button
-						type="button"
-						style={{
-							display: "inline-flex",
-							alignItems: "center",
-							gap: 4,
-							fontSize: 11,
-							color: "var(--accent, #38bdf8)",
-							background: "var(--accent-soft, rgba(56, 189, 248, 0.1))",
-							padding: "2px 8px",
-							borderRadius: 12,
-							position: "absolute",
-							right: 12,
-							top: 8,
-							cursor: "pointer",
-							border: "1px solid var(--border, rgba(255, 255, 255, 0.1))",
-							zIndex: 2,
-						}}
-						onClick={() => setGroupPlanOnly(false)}
-						title={t("chatInputGroupPlanModeTip")}
-					>
-						📋 {t("chatInputGroupPlanMode")} <span style={{ marginLeft: 2, opacity: 0.7 }}>✕</span>
-					</button>
-				)}
+							: null,
+						groupDevices && groupPlanOnly
+							? {
+									label: t("chatInputGroupPlanMode"),
+									title: t("chatInputGroupPlanModeTip"),
+									onDismiss: () => setGroupPlanOnly(false),
+								}
+							: null,
+					]}
+				/>
 				<div className="composer-tools">
 					{groupDevices ? (
 						<>

@@ -32,7 +32,7 @@ import { useWallpaperEffect } from "./wallpaper";
 import { showBanner, dismissBanner, dismissBannersWhere } from "./banner-notice";
 import { registerAttachmentSink, registerSessionSwitchSink, composeToComposer, focusComposer } from "./composer-bridge";
 import { appendDraftAttachments } from "./composer-draft";
-import { subscribeInlineToolContinue } from "./components/InlineToolCard";
+import { useInlineToolContinue } from "./features/messages/use-inline-tool-continue";
 
 type ViewName = import("./components/BarItem").ViewName;
 export function App() {
@@ -70,16 +70,9 @@ export function App() {
 	const faviconSettings = useFaviconSettings();
 	const instanceName = resolveInstanceName(faviconSettings);
 
-	useEffect(() => {
-		void syncServerFaviconConfig();
-	}, []);
+	useEffect(() => void syncServerFaviconConfig(), []);
 
-	useEffect(() => {
-		return subscribeInlineToolContinue((text) => {
-			send({ type: "prompt", text });
-		});
-	}, [send]);
-
+	useInlineToolContinue(send);
 	useEffect(() => {
 		const name = projectTitle ? resolveProjectDisplayName(cwd, chat.projects) : "";
 		const base = name ? `${name} — keel` : t("docTitle");

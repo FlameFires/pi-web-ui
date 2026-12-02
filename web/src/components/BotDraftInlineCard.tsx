@@ -275,6 +275,10 @@ export function BotDraftInlineCard({ draft }: { draft: AgentBotDraftDetail }) {
 				}
 				if (!draft.id) setResolvedId(live.id);
 				setForm((cur) => ({
+					// 面板只是「补齐/校订」草案：先留住本地表单里的字段（`useGlobalPrompt` /
+					// `promptSections` 等面板投影里没有的），否则同步一次就把它们抹掉，
+					// 确认时静默丢成默认段。
+					...cur,
 					name: cur.name === draft.name ? live.name : cur.name,
 					description: cur.description === draft.description ? live.description : cur.description,
 					cwd: cur.cwd === draft.cwd ? live.cwd : cur.cwd,

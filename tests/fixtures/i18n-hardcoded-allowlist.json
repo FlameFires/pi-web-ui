@@ -32,6 +32,24 @@
 			"reason": "data"
 		},
 		{
+			"file": "web/src/components/BotDraftInlineCard.tsx",
+			"text": "我已确认并创建智能体「${form.name.trim()}」${botId ? ",
+			"count": 1,
+			"reason": "pending"
+		},
+		{
+			"file": "web/src/components/BotDraftInlineCard.tsx",
+			"text": "我已取消智能体「${form.name.trim()}」的草案。",
+			"count": 1,
+			"reason": "pending"
+		},
+		{
+			"file": "web/src/components/BotDraftInlineCard.tsx",
+			"text": "请根据以下修改意见重新调用 agent_bot(op=\"draft\") 生成「${form.name.trim()}」的草案：${clean}",
+			"count": 1,
+			"reason": "pending"
+		},
+		{
 			"file": "web/src/components/canvas/CanvasAiBar.tsx",
 			"text": "编码",
 			"count": 1,

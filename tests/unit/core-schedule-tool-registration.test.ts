@@ -168,13 +168,15 @@ describe("宿主工具注册（schedule / present_files / skill）", () => {
 		expect(subNames).toContain("communicate");
 	});
 
-	it("子代理 / Bot 私聊不注册（它们不是稳定的汇报/呈现地址）", () => {
+	it("子代理不注册（不是稳定的汇报/呈现地址）；Bot 私聊可挂 schedule、不挂 skill", () => {
 		const r = registry({ schedule: () => ({ name: "schedule" }), skill: () => ({ name: "skill" }) });
 		const sub = names(r, { id: "s1", meta: { kind: "subagent", cwd: "/tmp/work", clientId: "c1" } });
 		expect(sub).not.toContain("schedule");
 		expect(sub).not.toContain("skill");
+		// Bot 私聊有固定会话（`meta.botId`）、定时任务可以把报告投回这条私聊，
+		// 所以它是稳定地址，`schedule` 照挂；`skill`（技能目录）仍只属于普通主对话。
 		const bot = names(r, { id: "b1", meta: { kind: "bot", botId: "bot-1", cwd: "/tmp/work", clientId: "c1" } });
-		expect(bot).not.toContain("schedule");
+		expect(bot).toContain("schedule");
 		expect(bot).not.toContain("skill");
 	});
 

@@ -791,7 +791,7 @@
 	padding: 3px 7px;
 	border-radius: 6px;
 	border: 1px solid var(--border);
-	background: var(--surface-2, var(--surface));
+	background: var(--bg-elev2);
 	color: var(--text-muted);
 	cursor: pointer;
 	opacity: 0.85;
@@ -818,13 +818,13 @@
 	padding: 3px 7px;
 	border-radius: 6px;
 	border: 1px solid var(--border);
-	background: var(--surface-2, var(--surface));
+	background: var(--bg-elev2);
 	color: var(--text-faint);
 	pointer-events: none;
 }
 
 .composer-ghost-status.is-error {
-	color: var(--danger, #ef4444);
+	color: var(--red);
 	max-width: min(360px, 80vw);
 	overflow: hidden;
 	text-overflow: ellipsis;

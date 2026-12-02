@@ -60,12 +60,12 @@ const response = (data: unknown, status = 200) =>
 let root: Root | undefined;
 let host: HTMLDivElement;
 
-function stubApi(onApprove: (attempt: number) => Response) {
+function stubApi(onApprove: (attempt: number) => Response, panelDraft: Record<string, unknown> = draft) {
 	let attempts = 0;
 	const fetcher = vi.fn(async (url: string | URL | Request) => {
 		const rawUrl = typeof url === "string" ? url : url instanceof Request ? url.url : String(url);
 		const path = rawUrl.split("/api/device-center/")[1]?.split("?")[0] ?? "";
-		if (path === "bot-panel") return response({ bots: [], drafts: [draft] });
+		if (path === "bot-panel") return response({ bots: [], drafts: [panelDraft] });
 		if (path === "local-bot-options") {
 			return response({
 				cwd: "D:/project",
@@ -92,11 +92,11 @@ async function settle(check: () => boolean) {
 	}
 }
 
-async function render() {
+async function render(cardDraft: Record<string, unknown> = draft) {
 	host = document.createElement("div");
 	document.body.append(host);
 	root = createRoot(host);
-	await act(async () => root!.render(createElement(BotDraftInlineCard, { draft })));
+	await act(async () => root!.render(createElement(BotDraftInlineCard, { draft: cardDraft as never })));
 	await settle(() => {
 		const b = button("创建");
 		return Boolean(b && !b.disabled);
@@ -270,12 +270,12 @@ describe("InlineToolCard 阻塞续接机制", () => {
 		}
 	});
 
-	it("点击仅 Bot 提示词后创建，提交体透传 useGlobalPrompt=false 与 promptSections=[]", async () => {
-		const fetcher = stubApi(() => response({ bot: { id: "bot-pure" }, synced: true }, 200));
-		await render();
-		const pureBtn = button("仅 Bot 提示词");
-		expect(pureBtn).toBeTruthy();
-		await act(async () => pureBtn!.click());
+	it("草案自带的 useGlobalPrompt=false 与 promptSections=[] 原样透传给确认接口", async () => {
+		// 内联卡不再提供「仅 Bot 提示词」开关：纯 Bot 提示词由草案自己携带
+		// （`agent_bot(op="draft")` 的入参），确认时不得被卡片改写或补默认段。
+		const pureDraft = { ...draft, useGlobalPrompt: false, promptSections: [] as string[] };
+		const fetcher = stubApi(() => response({ bot: { id: "bot-pure" }, synced: true }, 200), pureDraft);
+		await render(pureDraft);
 		await act(async () => button("创建")!.click());
 		await settle(() => fetcher.mock.calls.some(([url]) => String(url).endsWith("/approve")));
 		const approveCall = fetcher.mock.calls.find(([url]) => String(url).endsWith("/approve"));

@@ -347,7 +347,11 @@ function renderTurnPrompt(options: CoreSettingsAdapterOptions, input: PromptRend
 				delegateMode: false,
 				planPrompt: { mode: settings.planModePromptMode, custom: settings.planModePrompt },
 			}),
-			...(formattedCwd ? [`Bot configured project path (absolute): ${formattedCwd}`] : []),
+			// Bot 自带的 cwd 可能与会话 cwd 不同，所以补一句绝对值；但它属于 `cwd` 段：
+			// 「仅 Bot 提示词」（`promptSections: []`）不该被塞进任何平台内容。
+			...(selectedSections.includes("cwd") && formattedCwd
+				? [`Bot configured project path (absolute): ${formattedCwd}`]
+				: []),
 		];
 		const result = composeBotSystemPrompt({
 			sectionTexts: snapshot.texts,
