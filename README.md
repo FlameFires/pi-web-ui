@@ -18,11 +18,11 @@
 
 ## Your project, within reach
 
-| Keep your flow                                                                                                                      | Make room for more                                                                                              |
-| ----------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| **Conversations that stay organized.** Run parallel conversations, revisit history, and bring files and images into the discussion. | **A choice of engines.** Work with pi, DSH, Claude Code, and Codex, with capabilities specific to each engine.  |
-| **Tools beside the conversation.** Browse and edit files, preview changes, open a terminal, and inspect Git status and diffs.       | **Collaboration you can follow.** Connect work on a canvas, coordinate Bot groups, and reach connected devices. |
-| **A workspace that feels like yours.** Choose themes and languages, with layouts for desktop and mobile.                            | **Room to extend.** Add Skills, MCP servers, plugins, and UI extensions as your workflow grows.                 |
+| Keep your flow                                                                                                                                                       | Make room for more                                                                                                                                      |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Conversations that stay organized.** Run parallel conversations across projects, agents, and groups, with quiet mode, a unified plan board, and Quick Ask.         | **A choice of engines.** Work with pi, Claude Code, Codex, Antigravity, OpenCode, DSH, and Pi Durable — with hot switching and per-engine capabilities. |
+| **Tools beside the conversation.** Browse and edit files in tab groups, preview changes, inspect Git status and diffs, and dock the terminal bottom, left, or right. | **Collaboration you can follow.** Connect work on a canvas, coordinate Bot groups, and reach connected devices.                                         |
+| **A workspace that feels like yours.** Choose themes and languages, with layouts for desktop and mobile.                                                             | **Room to extend.** Add Skills, MCP servers, plugins, and UI extensions as your workflow grows.                                                         |
 
 ## Start in two commands
 
@@ -41,7 +41,7 @@ keel stop                   # Stop the installed service
 keel restart                # Restart the installed service
 keel upgrade                # Upgrade the global installation
 keel upgrade --dry-run      # Show the resolved version and download sources
-keel upgrade --version 0.127.1
+keel upgrade --version 0.129.0
 ```
 
 `keel server start|stop|restart|status` remains available for existing scripts, and the old `update` command is an alias for `upgrade`. Version resolution always uses the official npm registry; package downloads fall back through your configured registry and supported mirrors. Run `upgrade` from a directory containing `package.json`.
@@ -59,25 +59,21 @@ Use chat for a focused task, parallel conversations for separate threads, and su
 Plan mode, goal mode, and review delegation provide different ways to organize execution.
 Tool approvals let you review tool actions as part of that workflow.
 
-The workspace supports **pi, DSH, Claude Code, and Codex** through their respective integrations.
+The workspace supports **pi, Claude Code, Codex, Antigravity (`agy`), OpenCode, DSH, and Pi Durable (`durable`)** through their respective integrations, aggregating running conversations and history across engines in one sidebar with zero-restart hot switching.
 Session formats, configuration, tools, and available controls vary by engine.
 
-In a pi-hosted workspace, native CLI conversations can also run local pi, Claude Code, Codex, or a configured DSH terminal profile.
+In a pi-hosted workspace, native CLI conversations can also run local `pi`, `claude`, `codex`, `agy`, `opencode`, or configured `dsh` terminal profiles.
 These are interactive terminal sessions that use each CLI's own installation, login, and permissions; they do not inherit every chat feature.
 
 [Execution modes](https://xing-shuyin.github.io/pi-web-ui-site/docs.html#modes-guide) · [Native CLI details](./docs/architecture-terminal.md#原生-cli-工作台)
 
-## Give the work a canvas
+## Multi-engine conversations in one place
 
-Connect task steps, follow runs, and inspect logs and artifacts in a visual workflow.
-Canvas collaboration brings handoffs and review into view, so the shape of a larger task stays readable.
+Switch between **Pi, Claude Code, Codex, Antigravity (`agy`), OpenCode, DSH, and Pi Durable** without restarting the server, and keep running sessions and history side by side in the unified sidebar.
 
-![The canvas workspace in action](./assets/readme/canvas.gif)
+![Multi-engine conversations and settings in keel](./assets/readme/engines.gif)
 
-Canvas supports execution tracking, approval branches, and reviewable artifacts.
-Where Git isolation is enabled and supported, changes remain available for inspection and explicit adoption.
-
-[Canvas architecture and behavior](./docs/architecture-canvas.md)
+Each engine preserves its own session format, model configuration, and native capabilities, while sharing the same workspace tools, file previews, Git diff view, and dockable terminal.
 
 ## Connect people, agents, and machines
 

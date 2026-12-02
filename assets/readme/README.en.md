@@ -2,7 +2,7 @@
 
 # README recording assets
 
-These assets were recorded from an existing build of pi-web-ui running from this repository, using a separate service, separate configuration and the Color Notes sample Git project. No existing user conversations, credentials or working directories were read, and no model was called. The official icons use assets bundled in the repository. The circular indicator visible in the recordings marks the real mouse position.
+These assets were recorded from an existing build of keel running from this repository, using a separate service, separate configuration and the Color Notes sample Git project. No existing user conversations, credentials or working directories were read, and no model was called. The official icons use assets bundled in the repository. The circular indicator visible in the recordings marks the real mouse position.
 
 | File                   | Contents                                                                                                         | Size     | Duration     |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------- | -------- | ------------ |
