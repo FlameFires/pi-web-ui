@@ -419,7 +419,7 @@ Missing memory is expected — search instead of loading everything.]
 - `unverified` 超过 30 天在 `compact` 时归档（`archived: true`，只降不删）：不看 hits，也不豁免 user/tool；`confirmed` 不受 TTL 影响；
 - `lastUsed` > 30 天未被命中：`MEMORY.md` → `facts/`，`facts/` → 归档标记 `archived`（只降不删，可恢复）；
 - `memory_compact`（每晚或每 N 回合）：合并相似 scope、拆分超长文件、重写索引、产出 `REPORT.md`（体积分布 / 条目数 / 从未命中数 / 冲突数）；
-- 定时器遵守红线：**>6h 的定时必须 `armDelay()` 分片**（`server/plugin-schedule.ts`，守卫 `plugin-cron-overflow-test`）；
+- 定时器遵守红线：**>6h 的定时必须 `armDelay()` 分片**（`server/plugin-schedule.ts`，守卫 `tests/unit/plugin-schedule.test.ts`）；
 - 记忆整理是**后台任务**，不得占用对话回合（避免"整理记忆"变成延迟来源）。
 
 ### 7.8 可撤回 / 可携带
@@ -514,7 +514,7 @@ type Priority = 0 | 1 | 2; // 0 显式置顶（历史 direct 房间）/ 1 群内
 | 服务端 URL 必包 `appUrl()`     | share/identity 新路由同样处理                       | `auth-login` 等既有                             |
 | 工作区切换走 `workspace-queue` | 一句话建 Bot 的 `cwd` 变更走队列，不直接切          | `workspace-queue`                               |
 | 禁同步子进程                   | 目录校验/迁移全部异步                               | `sync-child-process-guard`                      |
-| >6h 定时器 `armDelay` 分片     | 记忆整理/常驻任务遵守                               | `plugin-cron-overflow-test`                     |
+| >6h 定时器 `armDelay` 分片     | 记忆整理/常驻任务遵守                               | `plugin-schedule`（unit）                       |
 | 左栏行归属单源                 | 私聊行=普通会话行，只由 `conversation-rows.ts` 裁定 | `session-identity`、`conversation-row-declared` |
 | 新工具三处联动                 | `memory` 需进 catalog + customTools + 注册单测      | `tool-registration`                             |
 | 工具提示词纯英文精简           | guideline 全部英文且 ≤200 字符                      | `tool-prompt-hygiene`                           |

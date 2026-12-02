@@ -25,16 +25,14 @@ pi-web-ui/
 │   └── README.md               # 桌面版说明：跑起来 / 约定 / 发布 / 签名（SignPath）
 ├── deploy/                     # 部署示例：launchd plist / systemd unit / Windows 任务 XML
 ├── themes/                     # 内置主题（完整样式表：:root 变量 + 任意选择器/布局覆盖皆可，styles.css 只是共享基线）
-├── tests/                      # 全部测试脚本（自包含：独立端口 ≥8900 + 临时 data-dir）
-│   ├── run-smoke.mjs           # 零 token 协议冒烟聚合跑器（ALL 列表；插件后台作业/目录同步 plugin-jobs-test、多根工作区
-│   │                           #   workspace-roots-test 都在里面）
-│   ├── unit/                   # vitest 纯函数单测（插件 UI 扩展点：plugin-ui-manifest / ui-slots / context-menu /
-│   │                           #   plugin-grants / plugin-project / plugin-installer / plugin-catalog-sync；多根工作区：workspace-roots）
-│   │                           #   插件设置（声明式 schema / select 候选值）：plugin-settings / plugin-setting-options
-│   ├── *-test.mjs              # 手写 Playwright E2E / WS 协议测试
-│   │                           #   ⚠ 需 Chrome 的浏览器 E2E **不入 run-smoke**，手动 `node tests/<name>.mjs` 跑（缺 Chrome 自动 SKIP）：
-│   │                           #     context-menu-ui-test（右键菜单槽位）/ ui-layout-ui-test（布局页 ↔ 界面一致性）/ plugin-settings-page-test（插件设置页）/ plugin-settings-select-ui-test（插件设置下拉）/ plugin-topbar-ui-test（顶栏条目 + 面板内后台卸载）/ elsewhere-click-takeover-ui-test（「另一处」行左键两段确认过户）
+├── tests/                      # 现役测试（自包含：独立端口 ≥8900 + 临时 data-dir）
+│   ├── e2e-ui/                 # UI E2E 旅程（真起服务 + 无头 Chromium）：8 条 spec + harness.mjs 夹具 + run.mjs 跑器
+│   ├── unit/                   # vitest 单测（默认池；重型集成用例由 vitest.integration.config.ts 另起一池）
+│   ├── fixtures/ helpers/      # 单测夹具与临时目录助手
+│   ├── lib/                    # 现役共享件：chrome 探测 / 端口 / 进程卫生 / 分片 / 计时 reporter / hub 发布验收
+│   ├── hub-upgrade-release-test.mjs  # Hub 发布包升级验收（CI hub-upgrade.yml 在跑）
 │   └── scratch/                # 一次性调试脚本（gitignore，不入库）
+│                                # 旧的 tests/*-test.mjs + run-smoke.mjs 已整体移出仓库，留档在 D:\pi-web-ui-local\tests-legacy\
 ├── scripts/check-protocol-sync.mjs  # 守护 packages/keel 协议真源、server/web 两层 type-only shim 与协议版本纪律
 ├── scripts/bench-remote-scan.mjs # SFTP 远程扫描基准（mock SSH 宽树：层级 × 每层目录数）
 ├── scripts/make-light-theme.mjs # 主题生成器（从 styles.css 的 :root 变量清单生成纯调色板）

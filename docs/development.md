@@ -55,8 +55,7 @@ npm test             # Vitest 快池（快慢分层见下文「两个池」，�
 npm run test:changed # 开发回路：只跑受 Git 改动影响的文件（改叶子模块时几秒~几十秒）
 npm run test:integration # 重型集成池：真 git / 真子进程 / 真 Hub（≈170s）
 npm run test:all     # 两池都跑（提交前/CI 的完整门禁）
-npm run test:smoke   # UI E2E 旅程（tests/e2e-ui：真起服务 + 无头 Chromium，7 条旅程 / 46 项断言；先 npm run build）
-npm run test:freeze  # 冻结/重连回归测试（Playwright，需要本机 chromium headless）
+npm run test:smoke   # UI E2E 旅程（tests/e2e-ui：真起服务 + 无头 Chromium，8 条旅程 / 76 项断言；先 npm run build）
 ```
 
 Electron 相关依赖（`electron` / `electron-builder` 的二进制）走 npmmirror：打包命令（`desktop:dist`、`desktop:portable*`）已由 `scripts/run-electron-builder.mjs` 自动注入 `ELECTRON_MIRROR` / `ELECTRON_BUILDER_BINARIES_MIRROR`（默认值见 `scripts/lib/electron-mirror.mjs`）。这些镜像**禁止**写进 `.npmrc`——npm 11 会对自定义键告警，npm 12 起不再透传。首次 `npm install` 要下载 Electron 二进制，国内网络请先自带 `ELECTRON_MIRROR` 环境变量。
@@ -138,17 +137,28 @@ GitHub Actions ubuntu-latest（`.github/workflows/ci.yml`，push/PR → main 触
 | `checks`      | `format:check → lint → check:protocol → i18n:check → typecheck → build → 插件 bundle 未漂移 → build:extension → pack:extension` | 全部秒级步骤，合成一个 job 避免反复装依赖                                                                             |
 | `unit`        | `vitest run --shard=i/8`（i=1..8）                                                                                              | 单测 1047 文件 / 12000+ 条，单机要 6.5 分钟，是整个流程的瓶颈，分片后壁钟降到约 1/8；`fail-fast: false`，一片红不连坐 |
 | `integration` | `npm run test:integration`                                                                                                      | 重型池（真 git / 真子进程 / 真 Hub）本来就是串行跑更稳                                                                |
-| `smoke`       | `node tests/e2e-ui/run.mjs`                                                                                                     | UI E2E 旅程；PR 只跑登录 + 设置两条，push main 跑全量（旧 `tests/run-smoke.mjs` 已退役）                              |
+| `smoke`       | `node tests/e2e-ui/run.mjs`                                                                                                     | UI E2E 旅程；PR 只跑登录 + 设置两条，push main 跑全量（旧套件已移出仓库，见下）                                       |
 
 `unit` 与 `integration` 各自跑 `npm run build:server`（`tests/unit/atomic-file-generated.test.ts` 的逐字节比对需要 dist 在场）。`unit` 还要装 mobile 依赖（`npm --prefix mobile ci`）：`mobile-connections` / `mobile-push-controller` / `mobile-app` 三条用例 import `mobile/src/*`，缺 `@capacitor/core`、`@pi-mobile/native-local-engine` 会直接 `Cannot find package`。fork 数不再写死 8：`tests/lib/suite-partition.mjs` 的 `FAST_MAX_WORKERS` 按实际核数收口（`min(8, 核数)`）—— GitHub 的 runner 只有 4 vCPU，8 个 fork 抢 4 个核时并行系数只有 1.66×。片数取 8 而不是 4：每个 job 有 ~50s 固定开销（装依赖 + `build:server`），4 片时单测壁钟 ~110s、固定开销 ~50s；8 片把单测压到 ~55s，再往上只摊薄固定开销。浏览器型用例的预算统一走 `tests/lib/chrome.mjs` 的 `BROWSER_TEST_TIMEOUT_MS`（60s，与 `vitest.config.ts` 的 `testTimeout` 对齐）：4 vCPU runner 上 4 个 fork 同时冷启 Chrome，写死 20s 会假红。
 
 同一分支的新推送会取消上一轮在跑的检查（`concurrency` + `cancel-in-progress`，只在 PR 上生效），连续 push 时不再排队跑过期提交。
 
-UI E2E 分层（CI 提速）：PR 只跑 `01-auth-and-boot` + `05-settings-and-extensions`（约 40s），push main 跑全部 7 条旅程；每条旅程自起隔离端口的服务 + 独立 data-dir，结束自清理，`startUiSession()` 在 Chrome 缺失时返回 skipped 而不是红。
+UI E2E 分层（CI 提速）：PR 只跑 `01-auth-and-boot` + `05-settings-and-extensions`（约 22s），push main 跑全部 8 条旅程（约 90s）；每条旅程自起隔离端口的服务 + 独立 data-dir，结束自清理，`startUiSession()` 在 Chrome 缺失时返回 skipped 而不是红。
 
-旧的 `tests/*-test.mjs` + `tests/run-smoke.mjs` 套件**已退役**：与 `tests/e2e-ui` 重叠、靠写死选择器硬探 DOM，且不跟随界面改动。已从 CI / `npm test` / `ci:local` 摘除，文件暂时留在仓库里供手工排障（`tests/run-smoke.mjs` 头部有弃用说明），下次清理可整目录删除。
+旅程骨架统一走 `runSpec()`：起夹具 → 跑断言 → 收尾自动补「全程无 pageerror」→ 失败时把截图 / 页面与控制台错误 / 服务端日志尾巴落到 `artifacts/`（`KEEL_E2E_KEEP=1` 保留整个临时目录）。跑器逐条计时并按 `[suite] passed=N failed=M` 汇总断言数；单条旅程默认 300s 硬超时（`--timeout=<秒>` 或 `KEEL_E2E_SPEC_TIMEOUT_MS`），超时与 Ctrl-C / SIGTERM 都按进程树清理（旅程自己起的服务与浏览器一并收掉），超时记 124、中断记 130。
 
-`dist/` 由跑器在开跑前**串行构建一次**（CI 已在 Build 步骤构建过，可用 `--no-build` 跳过）。用例侧一律走 `tests/lib/ensure-build.mjs`，**不要**自己 `execSync("npm run build")`：默认 4 worker 并行下，一个用例重写 `dist/` 时另一个正在 `spawn dist/server/index.js`，会出「测试插件没被激活」之类与被测逻辑无关的假红。
+```bash
+node tests/e2e-ui/run.mjs 06            # 只跑匹配的旅程（子串匹配，可给多条）
+node tests/e2e-ui/run.mjs 06 --timeout=60      # 单条超时改 60s（调试卡住的旅程）
+node tests/e2e-ui/run.mjs --list        # 列出全部旅程
+KEEL_E2E_KEEP=1 node tests/e2e-ui/run.mjs 03   # 保留临时目录（失败现场）
+```
+
+顶栏条目一律用 `data-bar-item="host:xxx"` 定位（条目自己渲染的稳定身份）；`data-ui-id` 是拖拽层事后按下标贴的，切视图后会贴到别的节点上，别按它点。
+
+旧的 `tests/*-test.mjs` + `tests/run-smoke.mjs` 套件**已退役并移出仓库**：与 `tests/e2e-ui` 重叠、靠写死选择器硬探 DOM，且不跟随界面改动。整套（含它们依赖的 `tests/lib/{ensure-build,attach-settle,page-stability}.mjs`、`tests/fixtures/`）已原样搬到仓外 `D:\pi-web-ui-local\tests-legacy\` 留档，仅供手工排障；仓库里只保留 `tests/e2e-ui/`（UI E2E）、`tests/unit/`（vitest）、`tests/fixtures|helpers|lib` 里现役脚本仍在用的部分，外加 `tests/hub-upgrade-release-test.mjs`（Hub 发布包验收，CI 仍在跑）。老文档里出现的 `tests/xxx-test.mjs` 指的都是那份仓外留档。
+
+`tests/e2e-ui` 的跑器**不构建**，只在开跑前检查 `dist/server/index.js` 与 `web/dist/index.html` 是否在场，缺了直接告诉你先跑 `npm run build`（CI 的 smoke job 已有独立 Build 步骤）。vitest 用例侧同样**不要**自己 `execSync("npm run build")`：默认多 worker 并行下，一个用例重写 `dist/` 时另一个正在 `spawn dist/server/index.js`，会出「测试插件没被激活」之类与被测逻辑无关的假红；dist 由 CI 的 `build:server` 步骤（或你手动跑一次）准备。
 
 ### 进程卫生（残留 server 会跑出假绿/假红）
 
@@ -272,20 +282,13 @@ spawn 后记录 `server.pid`，测试收尾（含异常 catch 路径）用 `proc
 
 测试 server 设 `KEEL_DATA_DIR` 为 `mkdtempSync(tmpdir…)`，`--cwd` 指本地仓库——避免污染真实 user data / client-state / session。
 
-### 自包含 vs 外部依赖
+### 旧套件（仓外留档）
 
-能进 `tests/run-smoke.mjs` 清单的测试必须**自起 server + 自清理**；不进清单的分两类（原因写在 run-smoke.mjs 头部注释）：
-
-- ①attach 型需外部已运行 server——ws-session-test / file-upload-test / image-paste-test / commands-test(8791) / edit-reask-test / projects-test
-- ②需真模型——goal-abort-test / goal-autostart-test / goal-wizard-test / goal-wizard-cancel-test / tool-status-test（title-jsonl-test 已修复可本地跑；win32 下 terminal-smoke / restart-handoff 自动跳过）
-
-### 需要真模型/走审查调研的（goal-*, wizard）
-
-会真实调用 LLM、耗 token 且依赖本机模型（opencode-go 可能慢/卡）——写测试时区分「协议冒烟（无 token，如 goal-test/goal-prefs 的 set/clear 轮序）」和「live（真调用）」两类，避免误以为功能坏。
+老的 `tests/*-test.mjs` 各自有自包含与外部分类（attach 型要外部 server、goal-*/wizard 要真模型），这套分法随文件一起搬到了 `D:\pi-web-ui-local\tests-legacy\`，仓库内的测试规范只剩两条：**自起 server + 自清理**（`tests/e2e-ui` 的夹具已经这么做了），以及**不碰真实 data-dir**（`KEEL_DATA_DIR` 用 `mkdtemp`）。
 
 ### 验证项
 
-本地迭代先运行与变更相关的 `npx vitest run <测试文件>`；涉及协议时运行 `npm run check:protocol` 和对应 `tests/*-test.mjs`，涉及真实 UI 交互时再跑相关浏览器测试。测试 server 使用隔离端口与独立 data-dir；Chromium 由 `tests/lib/chrome.mjs` 逐平台探测，`KEEL_CHROME` 可覆盖。提交前按 `AGENTS.md` 完成改动文件格式化、`npm run typecheck` 和相关单测；全量 `npm test` 与分层 `test:smoke` 继续由 CI 执行，共享基础设施变更时本地也应跑相应全量套件。
+本地迭代先运行与变更相关的 `npx vitest run <测试文件>`；涉及协议时运行 `npm run check:protocol`，涉及真实 UI 交互时跑 `npm run test:smoke`（或 `node tests/e2e-ui/run.mjs <编号>` 只跑一条）。测试 server 使用隔离端口与独立 data-dir；Chromium 由 `tests/lib/chrome.mjs` 逐平台探测，`KEEL_CHROME` 可覆盖。提交前按 `AGENTS.md` 完成改动文件格式化、`npm run typecheck` 和相关单测；全量 `npm test` 与分层 `test:smoke` 继续由 CI 执行，共享基础设施变更时本地也应跑相应全量套件。
 
 ### 测试耗时观测（慢在哪）
 

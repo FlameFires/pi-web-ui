@@ -87,7 +87,7 @@ host.schedule("0 9 * * *", sendDailyReport, { persistent: true, id: "daily", cat
   真到点才触发；`nextCronFire` 在「一年内没有下一次」（如 `0 0 31 2 *`）时回 `null`、
   后台面板显示「不再触发」。原因：Node 的 setTimeout 延迟超过 2^31-1ms（≈24.8 天）会溢出成 1ms，
   配上「下次在 42 天/一年后」的合法表达式就是「1ms 后再触发」的死循环（触发还会回调插件 →
-  写盘 + 广播）。回归：`tests/plugin-cron-overflow-test.mjs`。
+  写盘 + 广播）。回归：`tests/unit/plugin-schedule.test.ts`。
 - `persistent: true` 必须带合法 `id`：声明 + `lastRun` 落盘 `<pluginDir>/schedules.json`，每次
   `activate` **重调** `schedule()` 即重建（幂等：保留 `lastRun`/`createdAt`，只更新声明）。
   反激活只停表不断持久化；`off()`/面板停止 = 删声明（不再复活）。
