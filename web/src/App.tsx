@@ -32,6 +32,7 @@ import { useWallpaperEffect } from "./wallpaper";
 import { showBanner, dismissBanner, dismissBannersWhere } from "./banner-notice";
 import { registerAttachmentSink, registerSessionSwitchSink, composeToComposer, focusComposer } from "./composer-bridge";
 import { appendDraftAttachments } from "./composer-draft";
+import { subscribeInlineToolContinue } from "./components/InlineToolCard";
 
 type ViewName = import("./components/BarItem").ViewName;
 export function App() {
@@ -72,6 +73,12 @@ export function App() {
 	useEffect(() => {
 		void syncServerFaviconConfig();
 	}, []);
+
+	useEffect(() => {
+		return subscribeInlineToolContinue((text) => {
+			send({ type: "prompt", text });
+		});
+	}, [send]);
 
 	useEffect(() => {
 		const name = projectTitle ? resolveProjectDisplayName(cwd, chat.projects) : "";

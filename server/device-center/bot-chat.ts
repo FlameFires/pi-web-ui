@@ -345,7 +345,40 @@ export function pickBotChatConversation<T extends BotChatConversationRef>(
 	return best;
 }
 
-const chatCapabilitiesByBotId = new Map<string, BotExecutionCapability>();
+interface CachedBotChatCapability {
+	capability: BotExecutionCapability;
+	memoryRoot?: string;
+	memoryBlock?: string;
+}
+
+const chatCapabilitiesByBotId = new Map<string, CachedBotChatCapability>();
+
+async function computeMemoryBlock(bot: LocalBot, memoryRoot?: string): Promise<string | undefined> {
+	if (!memoryRoot) return undefined;
+	try {
+		return (
+			await buildBotMemoryInjection(createBotMemory({ root: memoryRoot }), {
+				cwd: bot.cwd,
+				// 没有 memory 工具时不要叫模型“去 search”：提示必须和实际能力一致。
+				searchable: bot.tools.includes("memory"),
+			})
+		)?.text;
+	} catch {
+		return undefined;
+	}
+}
+
+/** 记忆变更后刷新私聊缓存的注入块，使下一轮对话立即感知最新记忆。 */
+export async function refreshBotChatMemory(botId: string): Promise<void> {
+	const cached = chatCapabilitiesByBotId.get(botId);
+	if (!cached) return;
+	cached.memoryBlock = await computeMemoryBlock(cached.capability.bot, cached.memoryRoot);
+}
+
+/** 获取私聊会话的 Bot 执行能力（供工具白名单门控与 memory 工具挂载）。 */
+export function getBotChatExecutionCapability(botId: string): BotExecutionCapability | undefined {
+	return chatCapabilitiesByBotId.get(botId)?.capability;
+}
 
 /** 获取私聊会话的 Bot 提示词上下文（优先读取注册表最新配置，改完 Bot 提示词下一轮即生效）。 */
 export function getBotChatCapability(botId: string):
@@ -364,11 +397,11 @@ export function getBotChatCapability(botId: string):
 			if (candidate.enabled) latest = candidate;
 		}
 	} catch {}
-	const bot = latest ?? cached?.bot;
+	const bot = latest ?? cached?.capability.bot;
 	if (!bot) return undefined;
 	return {
 		bot,
-		instructions: cached?.instructions ?? "",
+		instructions: cached?.capability.instructions ?? "",
 		memoryBlock: cached?.memoryBlock,
 	};
 }
@@ -387,20 +420,7 @@ export async function createBotChatCapability(botId: string): Promise<
 	const bot = await resolveBotChatBot(botId);
 	if (!bot) return undefined;
 	const memoryRoot = host?.dataDir ? botMemoryRoot(host.dataDir, bot.id) : undefined;
-	let memoryBlock: string | undefined;
-	if (memoryRoot) {
-		try {
-			memoryBlock = (
-				await buildBotMemoryInjection(createBotMemory({ root: memoryRoot }), {
-					cwd: bot.cwd,
-					// 没有 memory 工具时不要叫模型“去 search”：提示必须和实际能力一致。
-					searchable: bot.tools.includes("memory"),
-				})
-			)?.text;
-		} catch {
-			memoryBlock = undefined;
-		}
-	}
+	const memoryBlock = await computeMemoryBlock(bot, memoryRoot);
 	const binding = registerBotExecution(bot, undefined, {
 		// 私聊是「一对一直聊」：不是群里的主播，也不注入任何群协作指令。
 		primary: false,
@@ -410,7 +430,11 @@ export async function createBotChatCapability(botId: string): Promise<
 		memoryRoot,
 		memoryBlock,
 	});
-	chatCapabilitiesByBotId.get(bot.id)?.revoke();
-	chatCapabilitiesByBotId.set(bot.id, binding.capability);
+	chatCapabilitiesByBotId.get(bot.id)?.capability.revoke();
+	chatCapabilitiesByBotId.set(bot.id, {
+		capability: binding.capability,
+		memoryRoot,
+		memoryBlock,
+	});
 	return { bot, capability: binding.capability };
 }

@@ -17,6 +17,15 @@ export const PRESET_EXCLUDED_KEYS = [
 	"quickAskReferenceMenus",
 	"quickAskConversationScope",
 	"quickAskFolderScope",
+	// 输入自动补全属于个人输入习惯与参考依据，不随社区预设分享。
+	"composerCompleteEnabled",
+	"composerCompleteModel",
+	"composerCompleteMinChars",
+	"composerCompleteAutoContinue",
+	"composerCompletePrompt",
+	"composerCompleteReference",
+	"composerCompleteContextScope",
+	"composerCompleteWorkspaceContext",
 	// 「让 AI 起草」的一次性调用参数：跟随手问同类，是视图级偏好，不进预设分享。
 	"botDraftModel",
 	"botDraftThinking",

@@ -101,7 +101,10 @@ export interface BotChatPort {
 	 * 上的（一轮一 `release`），对话只是它开出来的会话；私聊那条按 `botId` 解析的是另一件事。
 	 * 缺省 = 不注入：内核不会因为宿主没接这个口就把工具集清空。
 	 */
-	toolFace?(input: { clientId: string }): BotToolFace | undefined;
+	toolFace?(input: { clientId: string; botId?: string }): BotToolFace | undefined;
+
+	/** 打开 Bot 私聊会话前预热能力快照，使 `customToolsFor` 阶段即可拿到 `toolFace`。 */
+	prepareChat?(botId: string): Promise<void> | void;
 
 	/**
 	 * 一句话创建 Bot 的草案工具（`agent_bot`）：依赖设备中心草案仓库，

@@ -135,6 +135,25 @@
 	width: calc(100% - 16px);
 	margin: 0 8px 8px;
 }
+.present-frame {
+	display: block;
+	width: calc(100% - 16px);
+	height: 360px;
+	margin: 0 8px 8px;
+	border: 1px solid var(--border-soft);
+	border-radius: 6px;
+	background: #fff;
+}
+.present-frame-pdf {
+	height: 420px;
+}
+.present-markdown {
+	padding: 10px 12px;
+	border-top: 1px solid var(--border-soft);
+	max-height: 320px;
+	overflow: auto;
+	font-size: 13px;
+}
 
 .present-excerpt {
 	margin: 0;

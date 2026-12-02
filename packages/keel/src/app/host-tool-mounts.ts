@@ -45,6 +45,7 @@ export function hostOwnedToolsOf(mounts: HostToolMounts): unknown[] {
 		clientId: conv.meta.clientId,
 		cwd: conv.meta.cwd,
 		conversationId: conv.id,
+		...(conv.meta.botId ? { botId: conv.meta.botId } : {}),
 		// 转录地址延迟读：开会话那一刻 `meta.sessionFile` 可能还没分配。
 		sessionFile: () => conv.meta.sessionFile,
 		lang: mounts.lang,
@@ -60,6 +61,13 @@ export function hostOwnedToolsOf(mounts: HostToolMounts): unknown[] {
 		if (claim) tools.push(claim);
 		const canvas = mounts.hostTools?.canvas?.(ctx);
 		if (canvas) tools.push(canvas);
+	}
+
+	// Bot 私聊（有固定私聊会话，非群/设备任务）若在能力范围中勾选了 `schedule`，允许挂载并投回该私聊。
+	if (conv.meta.kind === "bot" && conv.meta.botId && !conv.meta.clientId.startsWith("device-task-")) {
+		const schedule = mounts.hostTools?.schedule?.(ctx);
+		if (schedule) tools.push(schedule);
+		return tools;
 	}
 
 	// 下面这些都只对普通主对话注册：Bot 执行 / Bot 私聊 / 子代理都不是

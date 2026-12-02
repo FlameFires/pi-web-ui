@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { resolve } from "node:path";
 import { tmpdir } from "node:os";
-import { BOT_MEMORY_TOOL_NAME, DEVICE_COLLAB_TOOL_NAME } from "../../server/tool-manager.js";
+import { BOT_MEMORY_TOOL_NAME, COMPACT_CONTEXT_TOOL_NAME, DEVICE_COLLAB_TOOL_NAME } from "../../server/tool-manager.js";
+import { createBotChatCapability, setBotChatHost } from "../../server/device-center/bot-chat.js";
 import { deviceTaskToolFace } from "../../server/device-center/bot-tool-face.js";
 import { registerBotExecution } from "../../server/device-center/bot-execution.js";
 import type { LocalBot } from "../../server/device-center/bots.js";
@@ -105,5 +106,26 @@ describe("device-center · bot-tool-face", () => {
 		expect(revoked).toBeUndefined();
 		expect(() => face.allows("read")).not.toThrow();
 		expect(face.allows("read")).toBe(false);
+	});
+
+	it("Bot 私聊按 botId 交出白名单与 memory 工具（不含 device_collab，且屏蔽未选中的 compact_context）", async () => {
+		const chatBot = bot({ id: "chat-bot", tools: ["read", BOT_MEMORY_TOOL_NAME] });
+		setBotChatHost({
+			resolve: () => chatBot,
+			dataDir: resolve(tmpdir(), "bot-chat-toolface-test"),
+		});
+		try {
+			await createBotChatCapability(chatBot.id);
+			const face = deviceTaskToolFace({ clientId: "ui-3f2a", botId: chatBot.id });
+			expect(face).toBeDefined();
+			expect(face!.allows("read")).toBe(true);
+			expect(face!.allows(BOT_MEMORY_TOOL_NAME)).toBe(true);
+			expect(face!.allows(COMPACT_CONTEXT_TOOL_NAME)).toBe(false);
+			expect(face!.allows("bash")).toBe(false);
+			const names = face!.tools().map((tool) => (tool as { name?: string }).name);
+			expect(names).toEqual([BOT_MEMORY_TOOL_NAME]);
+		} finally {
+			setBotChatHost(undefined);
+		}
 	});
 });

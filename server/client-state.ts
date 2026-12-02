@@ -9,6 +9,7 @@ import { isPromptOnlyPreset } from "./preset-fields.js";
 import { BUILTIN_SOUL_TEXTS, DEFAULT_PROMPT_DISABLED, isPromptToken } from "./prompt-composer.js";
 import type { EngineId } from "./protocol.js";
 import { mergeQuickAskSettings, normalizeQuickAskSettings } from "./quick-ask-settings.js";
+import { mergeComposerCompleteSettings, normalizeComposerCompleteSettings } from "./composer-complete-settings.js";
 import { normalizeAutoCompactionInstructions, normalizeSoftCapByModel, normalizeSoftCapTokens } from "./soft-cap.js";
 import {
 	deriveLegacy,
@@ -822,6 +823,7 @@ export class ClientStateStore {
 			scmCommitMsgPromptMode: stored?.scmCommitMsgPromptMode === "replace" ? "replace" : "append",
 			scmCommitMsgPrompt: stored?.scmCommitMsgPrompt ?? "",
 			...normalizeQuickAskSettings(stored ?? {}),
+			...normalizeComposerCompleteSettings(stored ?? {}),
 			...normalizeBotDraftSettings(stored ?? {}),
 			planModePromptMode: stored?.planModePromptMode === "replace" ? "replace" : "append",
 			planModePrompt: stored?.planModePrompt ?? "",
@@ -980,6 +982,7 @@ export class ClientStateStore {
 			scmCommitMsgPromptMode: settings.scmCommitMsgPromptMode ?? cur.scmCommitMsgPromptMode ?? "append",
 			scmCommitMsgPrompt: settings.scmCommitMsgPrompt ?? cur.scmCommitMsgPrompt ?? "",
 			...mergeQuickAskSettings(cur, settings),
+			...mergeComposerCompleteSettings(cur, settings),
 			...mergeBotDraftSettings(cur, settings),
 			planModePromptMode: settings.planModePromptMode ?? cur.planModePromptMode ?? "append",
 			planModePrompt: settings.planModePrompt ?? cur.planModePrompt ?? "",

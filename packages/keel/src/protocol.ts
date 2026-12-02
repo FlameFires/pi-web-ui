@@ -1578,6 +1578,14 @@ export type ClientMessage =
 			quickAskTranslateStyle?: QuickAskTranslateStyle;
 			quickAskTranslatePrompt?: string;
 			quickAskReferenceMenus?: boolean;
+			composerCompleteEnabled?: boolean;
+			composerCompleteModel?: string | null;
+			composerCompleteMinChars?: number;
+			composerCompleteAutoContinue?: boolean;
+			composerCompletePrompt?: string;
+			composerCompleteReference?: string;
+			composerCompleteContextScope?: "off" | "recent" | "last_assistant";
+			composerCompleteWorkspaceContext?: boolean;
 			quickAskConversationScope?: "recent" | "full";
 			quickAskFolderScope?: "listing" | "content";
 			planModePromptMode?: "append" | "replace";
@@ -2181,6 +2189,7 @@ export interface SchedulerTaskInput {
 	catchUp?: "skip" | "once";
 	conversationId?: string;
 	sessionFile?: string;
+	botId?: string;
 	oneShot?: boolean;
 }
 
@@ -2201,6 +2210,7 @@ export interface SchedulerTaskView {
 	catchUp: "skip" | "once";
 	conversationId: string;
 	sessionFile: string;
+	botId?: string;
 	oneShot: boolean;
 	createdAt: number;
 	updatedAt: number;
@@ -3136,6 +3146,14 @@ export interface UiSettingsState {
 	quickAskTranslateStyle: QuickAskTranslateStyle;
 	quickAskTranslatePrompt: string;
 	quickAskReferenceMenus: boolean;
+	composerCompleteEnabled: boolean;
+	composerCompleteModel: string | null;
+	composerCompleteMinChars: number;
+	composerCompleteAutoContinue: boolean;
+	composerCompletePrompt: string;
+	composerCompleteReference: string;
+	composerCompleteContextScope: "off" | "recent" | "last_assistant";
+	composerCompleteWorkspaceContext: boolean;
 	quickAskConversationScope: "recent" | "full";
 	quickAskFolderScope: "listing" | "content";
 	planModePromptMode: "append" | "replace";

@@ -45,6 +45,8 @@ export interface HostToolMountContext {
 	clientId: string;
 	cwd: string;
 	conversationId: string;
+	/** Bot 私聊身份（有值时表示这是某 Bot 的私聊会话，供 schedule 等工具记录归属）。 */
+	botId?: string;
 	/** 执行时再读：转录文件可能在开会话之后才分配（`undefined` = 还没落盘）。 */
 	sessionFile?(): string | undefined;
 	lang(): string;

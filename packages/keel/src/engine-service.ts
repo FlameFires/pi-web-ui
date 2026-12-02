@@ -323,6 +323,14 @@ export interface DispatchSession {
 		quickAskTranslatePrompt?: import("./quick-ask-settings.js").QuickAskSettings["quickAskTranslatePrompt"];
 		quickAskReferenceMenus?: import("./quick-ask-settings.js").QuickAskSettings["quickAskReferenceMenus"];
 		quickAskConversationScope?: import("./quick-ask-settings.js").QuickAskSettings["quickAskConversationScope"];
+		composerCompleteEnabled?: boolean;
+		composerCompleteModel?: string | null;
+		composerCompleteMinChars?: number;
+		composerCompleteAutoContinue?: boolean;
+		composerCompletePrompt?: string;
+		composerCompleteReference?: string;
+		composerCompleteContextScope?: import("./composer-complete-settings.js").ComposerCompleteContextScope;
+		composerCompleteWorkspaceContext?: boolean;
 		quickAskFolderScope?: import("./quick-ask-settings.js").QuickAskSettings["quickAskFolderScope"];
 		reviewPrompt?: string;
 		reviewDisabledSkills?: string[];

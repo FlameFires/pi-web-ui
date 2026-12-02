@@ -25,6 +25,7 @@ import type {
 import { searchCanvasMentions } from "../canvas-mentions";
 import { useT } from "../i18n";
 import { appSend } from "../app-globals";
+import { requestJson } from "../api-client";
 import { THINKING_VALUES } from "../thinking-levels";
 import { useEscapeKey } from "../shortcut-stack";
 import { useOverlayZIndex } from "../overlay-stack";
@@ -119,6 +120,7 @@ export interface Draft {
 	prompt: string;
 	model: string;
 	thinkingLevel: string;
+	botId: string;
 	catchUp: boolean;
 }
 
@@ -137,6 +139,7 @@ export function blankDraft(cwd: string): Draft {
 		prompt: "",
 		model: "",
 		thinkingLevel: "",
+		botId: "",
 		catchUp: false,
 	};
 }
@@ -157,6 +160,7 @@ export function draftFromTask(t: SchedulerTaskView): Draft {
 		prompt: t.prompt,
 		model: t.model,
 		thinkingLevel: t.thinkingLevel,
+		botId: t.botId ?? "",
 		catchUp: t.catchUp === "once",
 	};
 }
@@ -187,6 +191,7 @@ export function taskInputFromDraft(draft: Draft): SchedulerTaskInput {
 		...(draft.target === "conversation" && draft.thinkingLevel.trim()
 			? { thinkingLevel: draft.thinkingLevel.trim() }
 			: {}),
+		...(draft.target === "conversation" && draft.botId.trim() ? { botId: draft.botId.trim() } : {}),
 		catchUp: draft.catchUp ? "once" : "skip",
 	};
 }
@@ -236,6 +241,22 @@ export function SchedulerPanel({ tasks, cwd, models }: SchedulerPanelProps) {
 	const [isNew, setIsNew] = useState(false);
 	const [graphs, setGraphs] = useState<CanvasGraphSummary[]>([]);
 	const [graphsLoading, setGraphsLoading] = useState(false);
+	const [bots, setBots] = useState<{ id: string; name: string; cwd?: string; enabled: boolean }[]>([]);
+
+	useEffect(() => {
+		const controller = new AbortController();
+		void requestJson<{ bots?: { id: string; name: string; cwd?: string; enabled: boolean }[] }>(
+			"/api/device-center/bot-panel",
+			{ signal: controller.signal },
+		)
+			.then((data) => {
+				if (!controller.signal.aborted && Array.isArray(data.bots)) {
+					setBots(data.bots.filter((b) => b.enabled));
+				}
+			})
+			.catch(() => {});
+		return () => controller.abort();
+	}, []);
 	const draftTarget = draft?.target;
 	useEffect(() => {
 		if (draftTarget !== "canvas") return;
@@ -323,6 +344,7 @@ export function SchedulerPanel({ tasks, cwd, models }: SchedulerPanelProps) {
 										{t("schedulerTargetCanvas")} · {task.graphId}
 									</span>
 								)}
+								{task.botId && <span>Bot: {bots.find((b) => b.id === task.botId)?.name ?? task.botId} ·</span>}
 								<span title={task.cwd}>{task.cwd}</span>
 								<span>·</span>
 								<span title={task.kind === "cron" ? task.spec : `${task.spec} ms`}>{specSummary(task, t)}</span>
@@ -525,6 +547,36 @@ export function SchedulerPanel({ tasks, cwd, models }: SchedulerPanelProps) {
 											</div>
 										</div>
 									</div>
+
+									{draft.target === "conversation" && (
+										<div className="scheduler-field" style={{ marginTop: 2 }}>
+											<label className="scheduler-field-label">{t("schedulerBotLabel")}</label>
+											<select
+												className="set-select"
+												aria-label={t("schedulerBotLabel")}
+												value={draft.botId}
+												onChange={(e) => {
+													const nextBotId = e.target.value;
+													const picked = bots.find((b) => b.id === nextBotId);
+													setDraft({
+														...draft,
+														botId: nextBotId,
+														...(picked?.cwd ? { cwd: picked.cwd } : {}),
+													});
+												}}
+											>
+												<option value="">{t("schedulerBotNone")}</option>
+												{draft.botId && !bots.some((b) => b.id === draft.botId) && (
+													<option value={draft.botId}>{draft.botId}</option>
+												)}
+												{bots.map((b) => (
+													<option key={b.id} value={b.id}>
+														{b.name}
+													</option>
+												))}
+											</select>
+										</div>
+									)}
 
 									{draft.target === "canvas" && (
 										<div className="scheduler-field" style={{ marginTop: 2 }}>

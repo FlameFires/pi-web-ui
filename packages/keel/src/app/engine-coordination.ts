@@ -90,6 +90,7 @@ export async function chatFromScheduler(
 		prompt: string;
 		model?: string;
 		thinkingLevel?: string;
+		botId?: string;
 	},
 ): Promise<{ ok: boolean; conversationId?: string; sessionFile?: string; error?: string }> {
 	const safe = String(task.id ?? "task").replace(/[^A-Za-z0-9_-]/g, "") || "task";
@@ -106,6 +107,10 @@ export async function chatFromScheduler(
 	try {
 		const cs = await deps.attach(clientId, () => {});
 		if (cs.cwd !== cwd) await cs.setCwd(cwd);
+		const botId = String(task.botId ?? "").trim();
+		if (botId) {
+			await cs.newChat(undefined, false, undefined, true, botId);
+		}
 		const model = String(task.model ?? "").trim();
 		if (model) {
 			try {

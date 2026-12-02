@@ -1,5 +1,6 @@
 import type { UiMessage } from "../../../types";
 import { asText } from "../../../components/Message";
+import { isInlineToolContinueMessage } from "../../../components/InlineToolCard";
 import { reviewFoldKind } from "../../../goal-review-fold";
 
 export interface StreamKeyTracker {
@@ -77,7 +78,7 @@ export function clusterMessages(list: readonly UiMessage[], opts?: ClusterOption
 
 	for (let i = 0; i < list.length; i++) {
 		const m = list[i];
-		if (m.role === "system" || m.role === "toolResult") continue;
+		if (m.role === "system" || m.role === "toolResult" || isInlineToolContinueMessage(m)) continue;
 		const fold = reviewFoldKind(m);
 
 		const isAssistantCandidate = isAssistantFlowMessage(m);

@@ -1139,6 +1139,9 @@ export function WorkspaceShell({
 														onManageModels={openManageModels}
 														onSent={handleSent}
 														quickPhrases={chat.settings?.quickPhrases ?? []}
+														composerCompleteEnabled={chat.settings?.composerCompleteEnabled ?? true}
+														composerCompleteMinChars={chat.settings?.composerCompleteMinChars ?? 2}
+														composerCompleteAutoContinue={chat.settings?.composerCompleteAutoContinue ?? false}
 														quickPhrasesEnabled={
 															zenMode
 																? false

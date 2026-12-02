@@ -16,39 +16,6 @@ export interface AgentBotHost {
 	cancel(id: string): Promise<void>;
 }
 
-export type DraftReviewOutcome =
-	| { action: "approved"; botId: string; name: string }
-	| { action: "revise"; feedback: string }
-	| { action: "discarded" };
-
-const pendingDraftReviews = new Map<string, (outcome: DraftReviewOutcome) => void>();
-
-/** 唤醒正在阻塞等待用户确认/修改的 agent_bot(op="draft") 工具调用。 */
-export function resolveDraftReview(id: string, outcome: DraftReviewOutcome): boolean {
-	const resolve = pendingDraftReviews.get(id);
-	if (!resolve) return false;
-	pendingDraftReviews.delete(id);
-	resolve(outcome);
-	return true;
-}
-
-function waitForDraftReview(id: string, signal?: AbortSignal): Promise<DraftReviewOutcome> {
-	if (signal?.aborted) {
-		return Promise.resolve({ action: "discarded" });
-	}
-	return new Promise<DraftReviewOutcome>((resolve) => {
-		const onAbort = () => {
-			pendingDraftReviews.delete(id);
-			resolve({ action: "discarded" });
-		};
-		pendingDraftReviews.set(id, (outcome) => {
-			signal?.removeEventListener("abort", onAbort);
-			resolve(outcome);
-		});
-		signal?.addEventListener("abort", onAbort, { once: true });
-	});
-}
-
 let host: AgentBotHost | undefined;
 
 export function setAgentBotHost(next: AgentBotHost | undefined): void {
@@ -60,7 +27,7 @@ export function agentBotToolAvailable(): boolean {
 }
 
 export const AGENT_BOT_DESCRIPTION =
-	"Draft a standalone Bot from one sentence: name, role, prompt, workspace, model and tools. The draft stays pending until the user confirms it; this tool never creates or authorizes anything by itself.";
+	"Draft a standalone Bot from one sentence: name, role, prompt, workspace, model and tools. The draft stays pending until the user confirms it in the inline card; this tool never creates or authorizes anything by itself.";
 
 export const AGENT_BOT_PROMPT_SNIPPET = "draft a new Bot for the user to confirm";
 
@@ -69,7 +36,7 @@ export const AGENT_BOT_PROMPT_GUIDELINES = [
 	"Never promise permissions: pick the narrowest tools that fit, and leave high-privilege tools (bash, terminal, browser, mcp, delegate) out unless the user explicitly asked for them.",
 	'Include the "memory" tool when the Bot should remember facts across sessions (most assistants should); it only reads and writes the Bot\'s own memory directory.',
 	"cwd must be an absolute path to a concrete project directory that already exists (NEVER a user home directory like /Users/name or /home/name, and NEVER a drive/volume root); if the user did not specify one, ask or pick a concrete project subdirectory.",
-	'After drafting, this tool blocks until the user approves, edits & approves, requests revisions with feedback, or cancels. ONLY call op=draft again if status is "revised" (user sent revision feedback). If status is "created" or "discarded", NEVER call agent_bot again — just reply briefly to the user.',
+	"After op=draft returns, an editable draft card is shown to the user. Unless blocking mode returned status=revised, do NOT call agent_bot(op=draft) again — briefly let the user know they can edit and confirm in the card.",
 	"Do not choose a trigger: always-on / scheduled execution belongs to the host's alwaysOn plugins and schedule tool, not to a Bot draft.",
 	"Use op=list to show pending drafts and op=cancel when the user rejects one.",
 ];
@@ -90,7 +57,17 @@ const parameters = Type.Object({
 	id: Type.Optional(Type.String()),
 });
 
-export function makeAgentBotTool() {
+export interface AgentBotToolOptions {
+	/**
+	 * 卡片交互模式：
+	 * - `true`（默认，阻塞型）：工具立刻返回以结束当前回合（停止对话），卡片等待用户确认/取消/修改后再续接对话；
+	 * - `false`（非阻塞型）：仅在正文展示结果卡片，不需要交互等待或续接对话。
+	 */
+	blocking?: boolean;
+}
+
+export function makeAgentBotTool(options?: AgentBotToolOptions) {
+	const blocking = options?.blocking ?? true;
 	return defineTool({
 		name: AGENT_BOT_TOOL_NAME,
 		label: "Agent Bot",
@@ -98,7 +75,7 @@ export function makeAgentBotTool() {
 		promptSnippet: AGENT_BOT_PROMPT_SNIPPET,
 		promptGuidelines: AGENT_BOT_PROMPT_GUIDELINES,
 		parameters,
-		execute: async (_toolCallId, rawInput, signal, onUpdate) => {
+		execute: async (_toolCallId, rawInput) => {
 			const bound = host;
 			if (!bound) throw new Error("Bot drafting is unavailable on this device");
 			const input = rawInput as Record<string, unknown>;
@@ -117,8 +94,9 @@ export function makeAgentBotTool() {
 					...(input.mcpServers ? { mcpServers: input.mcpServers } : {}),
 					...(input.rationale ? { rationale: input.rationale } : {}),
 				});
-				const draftPayload = {
+				payload = {
 					op,
+					blocking,
 					draft: {
 						id: draft.id,
 						name: draft.name,
@@ -133,38 +111,8 @@ export function makeAgentBotTool() {
 						...(draft.rationale ? { rationale: draft.rationale } : {}),
 						needsApproval: draft.highPrivilegeTools,
 					},
-					next: "Waiting for the user to confirm, edit, or request revisions in the draft card.",
+					next: "Draft created and shown in the inline card. Stop here and wait for the user to confirm, cancel, or send revisions; do NOT call agent_bot again.",
 				};
-				// 实时推送草案到对话流卡片，并像问卷一样阻塞等待用户选择
-				onUpdate?.({
-					content: [{ type: "text" as const, text: JSON.stringify(draftPayload) }],
-					details: draftPayload,
-				});
-				const outcome = await waitForDraftReview(draft.id, signal);
-				if (outcome.action === "approved") {
-					payload = {
-						...draftPayload,
-						status: "created",
-						botId: outcome.botId,
-						next: `User confirmed and created Bot "${outcome.name}" (id: ${outcome.botId}). Creation is complete — do NOT call agent_bot again. Briefly let the user know it is ready.`,
-					};
-					modelText = `Bot "${outcome.name}" (id: ${outcome.botId}) has been created and confirmed by the user. Creation is complete. Do NOT call agent_bot(op="draft") again unless the user explicitly asks to create a different Bot. Briefly let the user know the Bot is ready.`;
-				} else if (outcome.action === "revise") {
-					payload = {
-						...draftPayload,
-						status: "revised",
-						feedback: outcome.feedback,
-						next: `User requested revisions to the draft. Feedback: "${outcome.feedback}". Call agent_bot(op="draft") again with updated parameters addressing this feedback.`,
-					};
-				} else {
-					payload = {
-						...draftPayload,
-						status: "discarded",
-						next: "User cancelled/discarded the draft. Do not create another draft unless asked.",
-					};
-					modelText =
-						'User cancelled/discarded the Bot draft. Do NOT call agent_bot(op="draft") again unless asked. Briefly acknowledge.';
-				}
 			} else if (op === "list") {
 				payload = {
 					op,

@@ -4,6 +4,7 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
 import { mergeQuickAskSettings, normalizeQuickAskSettings, type QuickAskSettings } from "./quick-ask-settings.js";
+import { normalizeComposerCompleteSettings } from "./composer-complete-settings.js";
 import {
 	BOT_DRAFT_DEFAULT_PROMPT,
 	mergeBotDraftSettings,
@@ -583,6 +584,7 @@ export class SettingsService {
 				scmCommitMsgPromptMode: this.settings.scmCommitMsgPromptMode,
 				scmCommitMsgPrompt: this.settings.scmCommitMsgPrompt,
 				...normalizeQuickAskSettings(this.settings),
+				...normalizeComposerCompleteSettings(this.settings),
 				...normalizeBotDraftSettings(this.settings),
 				planModePromptMode: this.settings.planModePromptMode,
 				planModePrompt: this.settings.planModePrompt,

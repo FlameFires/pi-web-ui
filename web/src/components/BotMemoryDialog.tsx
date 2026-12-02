@@ -21,17 +21,30 @@ type MemoryEntry = {
 	kind: string;
 	confidence: string;
 	resident?: boolean;
+	key?: string;
 	source: string;
 	sourceId: string;
 	hits: number;
 	createdAt: number;
+	updatedAt?: number;
 	lastUsedAt?: number;
+};
+
+type MemoryAuditEntry = {
+	ts?: number;
+	op?: string;
+	id?: string;
+	[key: string]: unknown;
 };
 
 type MemorySnapshot = {
 	scopes: { scope: string; entries: number; resident: number }[];
 	entries: MemoryEntry[];
+	archivedCount?: number;
+	audit?: MemoryAuditEntry[];
 };
+
+const MEMORY_KIND_OPTIONS = ["fact", "preference", "lesson", "todo"] as const;
 
 async function call<T>(path: string, body?: object): Promise<T> {
 	return requestJson<T>(`/api/device-center/local-bots/${path}`, {
@@ -66,6 +79,15 @@ export function BotMemoryDialog({ botId, botName, onClose }: { botId: string; bo
 	const [notice, setNotice] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [query, setQuery] = useState("");
+	const [scopeFilter, setScopeFilter] = useState<string>("");
+	const [residentOnly, setResidentOnly] = useState(false);
+	const [tab, setTab] = useState<"entries" | "audit">("entries");
+	const [adding, setAdding] = useState(false);
+	const [editingId, setEditingId] = useState<string | null>(null);
+	const [formScope, setFormScope] = useState("user-pref");
+	const [formKind, setFormKind] = useState<string>("fact");
+	const [formKey, setFormKey] = useState("");
+	const [formText, setFormText] = useState("");
 	const zIndex = useOverlayZIndex();
 	useEscapeKey(onClose);
 
@@ -84,8 +106,12 @@ export function BotMemoryDialog({ botId, botName, onClose }: { botId: string; bo
 
 	const visible = useMemo(() => {
 		const needle = query.trim().toLowerCase();
-		return (snapshot?.entries ?? []).filter((entry) => matchesQuery(entry, needle));
-	}, [snapshot, query]);
+		return (snapshot?.entries ?? []).filter((entry) => {
+			if (scopeFilter && entry.scope !== scopeFilter) return false;
+			if (residentOnly && !entry.resident) return false;
+			return matchesQuery(entry, needle);
+		});
+	}, [snapshot, query, scopeFilter, residentOnly]);
 
 	const act = useCallback(
 		async (label: string, run: () => Promise<unknown>) => {
@@ -162,6 +188,53 @@ export function BotMemoryDialog({ botId, botName, onClose }: { botId: string; bo
 		}
 	}, [botId, botName, t]);
 
+	const openAddForm = useCallback(() => {
+		setEditingId(null);
+		setFormScope(scopeFilter || "user-pref");
+		setFormKind("fact");
+		setFormKey("");
+		setFormText("");
+		setAdding(true);
+	}, [scopeFilter]);
+
+	const openEditForm = useCallback((entry: MemoryEntry) => {
+		setAdding(false);
+		setEditingId(entry.id);
+		setFormScope(entry.scope);
+		setFormKind(entry.kind || "fact");
+		setFormKey(entry.key ?? "");
+		setFormText(entry.text);
+	}, []);
+
+	const submitForm = useCallback(async () => {
+		const cleanText = formText.trim();
+		const cleanScope = formScope.trim();
+		if (!cleanText || !cleanScope) return;
+		if (editingId) {
+			await act(t("botMemory.updated"), () =>
+				call(`${encodeURIComponent(botId)}/memory/update`, {
+					id: editingId,
+					scope: cleanScope,
+					kind: formKind,
+					key: formKey.trim() || null,
+					text: cleanText,
+				}),
+			);
+			setEditingId(null);
+		} else {
+			await act(t("botMemory.added"), () =>
+				call(`${encodeURIComponent(botId)}/memory/write`, {
+					scope: cleanScope,
+					kind: formKind,
+					...(formKey.trim() ? { key: formKey.trim(), replace: true } : {}),
+					text: cleanText,
+					confidence: formKind === "todo" ? "unverified" : "confirmed",
+				}),
+			);
+			setAdding(false);
+		}
+	}, [act, botId, editingId, formKey, formKind, formScope, formText, t]);
+
 	return (
 		<div
 			className="lp-memory-backdrop"
@@ -174,9 +247,15 @@ export function BotMemoryDialog({ botId, botName, onClose }: { botId: string; bo
 				<header className="lp-memory-head">
 					<div>
 						<strong>{t("botMemory.titleNamed", { name: botName })}</strong>
-						<p className="lp-memory-sub">{t("botMemory.subtitle")}</p>
+						<p className="lp-memory-sub">
+							{t("botMemory.subtitle")}
+							{snapshot?.archivedCount ? ` · ${t("botMemory.archivedHint", { count: snapshot.archivedCount })}` : ""}
+						</p>
 					</div>
 					<div className="lp-memory-head-actions">
+						<button type="button" disabled={busy} onClick={openAddForm}>
+							{t("botMemory.add")}
+						</button>
 						<button
 							type="button"
 							disabled={busy}
@@ -203,72 +282,204 @@ export function BotMemoryDialog({ botId, botName, onClose }: { botId: string; bo
 						{error}
 					</p>
 				)}
-				{snapshot && snapshot.scopes.length > 0 && (
+				{(adding || editingId) && (
+					<form
+						className="lp-memory-form"
+						onSubmit={(event) => {
+							event.preventDefault();
+							void submitForm();
+						}}
+					>
+						<div className="lp-memory-form-row">
+							<input
+								type="text"
+								value={formScope}
+								disabled={busy}
+								placeholder={t("botMemory.scopePlaceholder")}
+								onChange={(event) => setFormScope(event.target.value)}
+							/>
+							<select value={formKind} disabled={busy} onChange={(event) => setFormKind(event.target.value)}>
+								{MEMORY_KIND_OPTIONS.map((k) => (
+									<option key={k} value={k}>
+										{k}
+									</option>
+								))}
+							</select>
+							<input
+								type="text"
+								value={formKey}
+								disabled={busy}
+								placeholder={t("botMemory.keyPlaceholder")}
+								onChange={(event) => setFormKey(event.target.value)}
+							/>
+						</div>
+						<textarea
+							value={formText}
+							disabled={busy}
+							maxLength={500}
+							placeholder={t("botMemory.textPlaceholder")}
+							onChange={(event) => setFormText(event.target.value)}
+						/>
+						<div className="lp-memory-entry-actions">
+							<button type="submit" disabled={busy || !formScope.trim() || !formText.trim()}>
+								{t("botMemory.save")}
+							</button>
+							<button
+								type="button"
+								disabled={busy}
+								onClick={() => {
+									setAdding(false);
+									setEditingId(null);
+								}}
+							>
+								{t("botMemory.cancel")}
+							</button>
+						</div>
+					</form>
+				)}
+				{snapshot && (snapshot.audit?.length ?? 0) > 0 && (
+					<div className="lp-memory-tabs">
+						<button
+							type="button"
+							className={`lp-memory-filter-chip${tab === "entries" ? " is-active" : ""}`}
+							onClick={() => setTab("entries")}
+						>
+							{t("botMemory.entriesTab", { count: snapshot.entries.length })}
+						</button>
+						<button
+							type="button"
+							className={`lp-memory-filter-chip${tab === "audit" ? " is-active" : ""}`}
+							onClick={() => setTab("audit")}
+						>
+							{t("botMemory.auditTab", { count: snapshot.audit?.length ?? 0 })}
+						</button>
+					</div>
+				)}
+				{tab === "entries" && snapshot && snapshot.scopes.length > 0 && (
 					<p className="lp-memory-scopes">
+						<button
+							type="button"
+							className={`lp-memory-scope${scopeFilter === "" ? " is-active" : ""}`}
+							onClick={() => setScopeFilter("")}
+						>
+							{t("botMemory.allScopes", { count: snapshot.entries.length })}
+						</button>
 						{snapshot.scopes.map((row) => (
-							<span key={row.scope} className="lp-memory-scope">
+							<button
+								type="button"
+								key={row.scope}
+								className={`lp-memory-scope${scopeFilter === row.scope ? " is-active" : ""}`}
+								onClick={() => setScopeFilter((prev) => (prev === row.scope ? "" : row.scope))}
+							>
 								{row.scope} · {row.entries}
 								{row.resident ? ` (${t("botMemory.residentCount", { count: row.resident })})` : ""}
-							</span>
+							</button>
 						))}
 					</p>
 				)}
-				<input
-					type="search"
-					className="lp-memory-search"
-					value={query}
-					placeholder={t("botMemory.search")}
-					aria-label={t("botMemory.search")}
-					onChange={(event) => setQuery(event.target.value)}
-				/>
+				{tab === "entries" && (
+					<div className="lp-memory-filters">
+						<input
+							type="search"
+							className="lp-memory-search"
+							value={query}
+							placeholder={t("botMemory.search")}
+							aria-label={t("botMemory.search")}
+							onChange={(event) => setQuery(event.target.value)}
+						/>
+						<button
+							type="button"
+							className={`lp-memory-filter-chip${residentOnly ? " is-active" : ""}`}
+							onClick={() => setResidentOnly((v) => !v)}
+						>
+							{t("botMemory.filterResident")}
+						</button>
+					</div>
+				)}
 				<div className="lp-memory-list">
-					{snapshot && snapshot.entries.length === 0 && <p className="lp-memory-empty">{t("botMemory.empty")}</p>}
-					{snapshot && snapshot.entries.length > 0 && visible.length === 0 && (
-						<p className="lp-memory-empty">{t("botMemory.searchEmpty", { query: query.trim() })}</p>
+					{tab === "audit" ? (
+						(snapshot?.audit ?? []).map((row, idx) => (
+							<div key={`${row.ts ?? idx}-${idx}`} className="lp-memory-audit-row">
+								<strong>{String(row.op ?? "event")}</strong>
+								{typeof row.ts === "number" && <span>{new Date(row.ts).toLocaleString()}</span>}
+								{typeof row.id === "string" && <span>{row.id.slice(0, 8)}</span>}
+								{typeof row.entries === "number" && <span>entries: {row.entries}</span>}
+								{typeof row.expired === "number" && row.expired > 0 && <span>expired: {row.expired}</span>}
+								{typeof row.demoted === "number" && row.demoted > 0 && <span>demoted: {row.demoted}</span>}
+								{typeof row.archived === "number" && row.archived > 0 && <span>archived: {row.archived}</span>}
+							</div>
+						))
+					) : (
+						<>
+							{snapshot && snapshot.entries.length === 0 && <p className="lp-memory-empty">{t("botMemory.empty")}</p>}
+							{snapshot && snapshot.entries.length > 0 && visible.length === 0 && (
+								<p className="lp-memory-empty">{t("botMemory.searchEmpty", { query: query.trim() })}</p>
+							)}
+							{visible.map((entry) => {
+								const created = shortDate(entry.createdAt);
+								const blocked = promoteBlocked(entry);
+								return (
+									<article key={entry.id} className="lp-memory-entry">
+										<div className="lp-memory-entry-head">
+											<span className="lp-memory-scope">{entry.scope}</span>
+											<span
+												className="lp-memory-badge"
+												title={t("botMemory.confidenceTip", { value: entry.confidence })}
+											>
+												{entry.confidence}
+											</span>
+											<span className="lp-memory-meta">{entry.kind}</span>
+											{entry.key && <span className="lp-memory-meta">#{entry.key}</span>}
+											{entry.resident && <span className="lp-memory-badge is-resident">{t("botMemory.resident")}</span>}
+											{created && <span className="lp-memory-meta">{t("botMemory.created", { date: created })}</span>}
+											<span className="lp-memory-meta" title={`${entry.source}:${entry.sourceId}`}>
+												{entry.source}:{entry.sourceId} · {t("botMemory.hits", { count: entry.hits })}
+											</span>
+										</div>
+										<p className="lp-memory-text">{entry.text}</p>
+										<div className="lp-memory-entry-actions">
+											{!entry.resident ? (
+												<button
+													type="button"
+													disabled={busy || blocked}
+													title={blocked ? t("botMemory.promoteBlocked") : undefined}
+													onClick={() => void promote(entry)}
+												>
+													{entry.confidence === "confirmed" ? t("botMemory.promote") : t("botMemory.promoteConfirm")}
+												</button>
+											) : (
+												<button
+													type="button"
+													disabled={busy}
+													onClick={() =>
+														void act(t("botMemory.demoted"), () =>
+															call(`${encodeURIComponent(botId)}/memory/update`, { id: entry.id, resident: false }),
+														)
+													}
+												>
+													{t("botMemory.demote")}
+												</button>
+											)}
+											<button type="button" disabled={busy} onClick={() => openEditForm(entry)}>
+												{t("botMemory.edit")}
+											</button>
+											<button
+												type="button"
+												disabled={busy}
+												onClick={() =>
+													void act(t("botMemory.forgotten"), () =>
+														call(`${encodeURIComponent(botId)}/memory/forget`, { id: entry.id }),
+													)
+												}
+											>
+												{t("botMemory.forget")}
+											</button>
+										</div>
+									</article>
+								);
+							})}
+						</>
 					)}
-					{visible.map((entry) => {
-						const created = shortDate(entry.createdAt);
-						const blocked = promoteBlocked(entry);
-						return (
-							<article key={entry.id} className="lp-memory-entry">
-								<div className="lp-memory-entry-head">
-									<span className="lp-memory-scope">{entry.scope}</span>
-									<span className="lp-memory-badge" title={t("botMemory.confidenceTip", { value: entry.confidence })}>
-										{entry.confidence}
-									</span>
-									{entry.resident && <span className="lp-memory-badge is-resident">{t("botMemory.resident")}</span>}
-									{created && <span className="lp-memory-meta">{t("botMemory.created", { date: created })}</span>}
-									<span className="lp-memory-meta" title={`${entry.source}:${entry.sourceId}`}>
-										{entry.source}:{entry.sourceId} · {t("botMemory.hits", { count: entry.hits })}
-									</span>
-								</div>
-								<p className="lp-memory-text">{entry.text}</p>
-								<div className="lp-memory-entry-actions">
-									{!entry.resident && (
-										<button
-											type="button"
-											disabled={busy || blocked}
-											title={blocked ? t("botMemory.promoteBlocked") : undefined}
-											onClick={() => void promote(entry)}
-										>
-											{entry.confidence === "confirmed" ? t("botMemory.promote") : t("botMemory.promoteConfirm")}
-										</button>
-									)}
-									<button
-										type="button"
-										disabled={busy}
-										onClick={() =>
-											void act(t("botMemory.forgotten"), () =>
-												call(`${encodeURIComponent(botId)}/memory/forget`, { id: entry.id }),
-											)
-										}
-									>
-										{t("botMemory.forget")}
-									</button>
-								</div>
-							</article>
-						);
-					})}
 				</div>
 			</div>
 		</div>

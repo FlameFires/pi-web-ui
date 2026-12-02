@@ -172,7 +172,10 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 	const botFaceOf = (conv: Conversation) => {
 		const current = conv.meta.clientId;
 		const targetClientId = typeof current === "string" && current.length > 0 ? current : deps.clientId;
-		return deps.bots?.()?.toolFace?.({ clientId: targetClientId });
+		return deps.bots?.()?.toolFace?.({
+			clientId: targetClientId,
+			...(conv.meta.kind === "bot" && conv.meta.botId ? { botId: conv.meta.botId } : {}),
+		});
 	};
 
 	/**
@@ -463,6 +466,9 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 				const release = deps.mcpProjects?.()?.retain(conv.meta.cwd);
 				if (release) mcpReleases.set(conv.id, release);
 				await deps.mcpProjects?.()?.prepare(conv.meta.cwd);
+				if (conv.meta.kind === "bot" && conv.meta.botId) {
+					await deps.bots?.()?.prepareChat?.(conv.meta.botId);
+				}
 			},
 			onOpened: (conv, opened) => {
 				const runtime = deps.getRuntime();

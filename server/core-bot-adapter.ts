@@ -32,8 +32,12 @@ export function createCoreBotChat(input: { agentDir: string }): BotChatPort {
 		},
 		latestTranscript: (botId: string, cwd: string) => latestBotChatTranscript(input.agentDir, botId, cwd),
 		sessionDir: (botId: string) => botChatSessionDir(input.agentDir, botId),
-		// 设备任务执行的工具面（白名单 + `device_collab`）：按执行客户端解析，不是私聊那条。
+		// 设备任务与 Bot 私聊共用的工具面（白名单 + memory；仅设备任务带 device_collab）。
 		toolFace: (toolInput) => deviceTaskToolFace(toolInput),
+		// 打开私聊会话前预热能力，保证 customToolsFor 阶段即可拿到 toolFace。
+		prepareChat: async (botId) => {
+			await createBotChatCapability(botId);
+		},
 		// 一句话创建 Bot 草案工具（`agent_bot`）：仅宿主接入草案仓库时返回定义。
 		creationTool: () => (agentBotToolAvailable() ? makeAgentBotTool() : undefined),
 		async bindTranscriptSession(bindInput) {

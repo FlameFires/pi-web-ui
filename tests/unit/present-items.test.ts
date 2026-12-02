@@ -11,6 +11,7 @@ import {
 	presentTitle,
 	previewablePresentKind,
 	primaryPreviewItem,
+	resolvePresentArgs,
 	shouldAutoOpenPresent,
 	type PresentArgs,
 } from "../../web/src/present-items.js";
@@ -192,5 +193,24 @@ describe("shouldAutoOpenPresent", () => {
 		expect(shouldAutoOpenPresent({ enabled: true, seen: false, timestamp: now + 5000, now, maxAgeMs: 30_000 })).toBe(
 			false,
 		);
+	});
+});
+
+describe("resolvePresentArgs", () => {
+	const rawArgs = JSON.stringify({ title: "成果", items: [{ path: "a.png" }] });
+
+	it("工具调用失败时返回 null，不渲染卡片", () => {
+		expect(resolvePresentArgs({ argumentsText: rawArgs, result: { isError: true } })).toBeNull();
+		expect(resolvePresentArgs({ argumentsText: rawArgs, statusIsError: true })).toBeNull();
+	});
+
+	it("成功或执行中正常解析，args 缺失时可从 details 兜底", () => {
+		expect(resolvePresentArgs({ argumentsText: rawArgs, result: { isError: false } })?.items[0]?.path).toBe("a.png");
+		expect(
+			resolvePresentArgs({
+				argumentsText: "",
+				result: { isError: false, details: { title: "来自详情", items: [{ target: "b.md" }] } },
+			}),
+		).toEqual({ title: "来自详情", items: [{ path: "b.md" }] });
 	});
 });

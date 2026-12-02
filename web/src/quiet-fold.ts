@@ -1,7 +1,8 @@
 import type { UiMessage } from "./types";
 import { asBash, asText, asThinking, asToolCall, parseCollabMessage } from "./components/Message";
-import { parseAgentBotDraftArgs, parseAgentBotDraftDetail } from "./components/BotDraftInlineCard";
-import { parsePresentArgs } from "./present-items";
+import { resolveAgentBotDraftDetail } from "./components/BotDraftInlineCard";
+import { isInlineToolContinueMessage } from "./components/InlineToolCard";
+import { resolvePresentArgs } from "./present-items";
 import { PRESENT_FILES_TOOL_NAME } from "../../server/tool-manager.js";
 import type { MessageClusterItem } from "./components/MessageList";
 
@@ -79,6 +80,7 @@ function isAssistantLike(m: UiMessage): boolean {
 function isTurnBoundary(m: UiMessage): boolean {
 	if (m.customType) return false;
 	if (m.role !== "user") return false;
+	if (isInlineToolContinueMessage(m)) return false;
 	return !collabOf(m);
 }
 
@@ -87,14 +89,24 @@ function hasInlineToolCard(m: UiMessage, toolResults?: ReadonlyMap<string, UiMes
 	for (const b of m.content) {
 		const tc = asToolCall(b);
 		if (!tc) continue;
-		if (tc.name === PRESENT_FILES_TOOL_NAME && parsePresentArgs(tc.argumentsText)) {
-			return true;
+		if (tc.name === PRESENT_FILES_TOOL_NAME) {
+			if (
+				resolvePresentArgs({
+					argumentsText: tc.argumentsText,
+					result: toolResults?.get(tc.id),
+				})
+			) {
+				return true;
+			}
 		}
 		if (tc.name === "agent_bot") {
-			if (parseAgentBotDraftArgs(tc.argumentsText)) return true;
-			if (toolResults) {
-				const res = toolResults.get(tc.id);
-				if (res && parseAgentBotDraftDetail(res.details)) return true;
+			if (
+				resolveAgentBotDraftDetail({
+					argumentsText: tc.argumentsText,
+					result: toolResults?.get(tc.id),
+				})
+			) {
+				return true;
 			}
 		}
 	}

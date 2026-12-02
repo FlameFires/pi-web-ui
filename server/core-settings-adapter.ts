@@ -332,18 +332,23 @@ function renderTurnPrompt(options: CoreSettingsAdapterOptions, input: PromptRend
 	if (!session) return undefined;
 	if (botExecution) {
 		const selectedSections = resolveBotPromptSections(botExecution.bot);
+		const effectiveCwd = botExecution.bot.cwd || input.cwd;
 		const snapshot = computePromptSnapshot(options, session, {
-			cwd: input.cwd,
+			cwd: effectiveCwd,
 			tools: input.tools,
 			allowedSkills: botExecution.bot.skills,
 		});
-		const realCwd = restoreWorkspaceUriFromSessionDir(input.cwd);
-		const constraints = buildPlatformConstraints({
-			remoteCwd: isRemoteWorkspaceUri(realCwd) ? realCwd : undefined,
-			planMode: false,
-			delegateMode: false,
-			planPrompt: { mode: settings.planModePromptMode, custom: settings.planModePrompt },
-		});
+		const realCwd = restoreWorkspaceUriFromSessionDir(effectiveCwd);
+		const formattedCwd = formatCwdForPrompt(realCwd);
+		const constraints = [
+			...buildPlatformConstraints({
+				remoteCwd: isRemoteWorkspaceUri(realCwd) ? realCwd : undefined,
+				planMode: false,
+				delegateMode: false,
+				planPrompt: { mode: settings.planModePromptMode, custom: settings.planModePrompt },
+			}),
+			...(formattedCwd ? [`Bot configured project path (absolute): ${formattedCwd}`] : []),
+		];
 		const result = composeBotSystemPrompt({
 			sectionTexts: snapshot.texts,
 			promptOverrides: settings.promptOverrides,

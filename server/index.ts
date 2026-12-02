@@ -39,6 +39,7 @@ import { createDirectoryStrict, DirectoryCreateError } from "./files-service.js"
 import { registerPromptTemplateRoutes } from "./prompt-templates.js";
 import { registerGlobalPromptRoutes } from "./global-prompt-files.js";
 import { createQuickAskRuntime, registerQuickAskRoutes } from "./quick-ask.js";
+import { registerComposerCompleteRoutes } from "./composer-complete.js";
 import { QuickAskError, readQuickAskHistoryConversation } from "./quick-ask-context.js";
 import { SandboxManager } from "./sandbox-service.js";
 import { registerSystemScreenshotRoutes } from "./system-screenshot.js";
@@ -900,6 +901,10 @@ registerQuickAskRoutes(app, {
 			return session.readQuickAskConversation(source, signal);
 		},
 	},
+});
+registerComposerCompleteRoutes(app, {
+	getSettings: () => sharedStateStore.getSettingsSnapshot(""),
+	getRuntime: (signal) => createQuickAskRuntime(getAgentDir(), signal),
 });
 
 const EXPLICIT_ENGINE_ARG = cliFlag("--engine") ?? resolveConfigEnv("engine", "KEEL_ENGINE");
@@ -2248,12 +2253,13 @@ function ensureEngine(engine: EngineId): EngineService {
 				// 定时任务：调度存储 / cron 解析 / 投递策略全在宿主叶子。
 				// `scheduler` 在模块末尾才构造（统一由 backgroundExecutors boot），所以这里只能延迟读：
 				// 工具执行期它一定已经在了（建会话 / 跑工具都晚于模块初始化）。
-				schedule: ({ cwd, conversationId, sessionFile, lang }) =>
+				schedule: ({ cwd, conversationId, sessionFile, botId, lang }) =>
 					makeScheduleTool(
 						{
 							store: () => scheduler,
 							cwd: () => cwd,
 							activeConversationId: () => conversationId,
+							...(botId ? { botId: () => botId } : {}),
 							// 转录里登记过的 schedule 调用要被历史截断/丢弃时能取消（老 #966 口径）。
 							executionSource: () => ({ cwd, conversationId, sessionFile: sessionFile?.() ?? "" }),
 						},
@@ -2754,6 +2760,7 @@ interface SchedulerWakeEngine {
 		prompt: string;
 		model?: string;
 		thinkingLevel?: string;
+		botId?: string;
 	}) => Promise<{ ok: boolean; conversationId?: string; sessionFile?: string; error?: string }>;
 }
 
@@ -2793,6 +2800,7 @@ const scheduler = new SchedulerStore(DATA_DIR, {
 							prompt: t.prompt,
 							model: t.model,
 							thinkingLevel: t.thinkingLevel,
+							...(t.botId ? { botId: t.botId } : {}),
 						})
 					: Promise.resolve({ ok: false, error: "当前引擎不支持后台执行定时任务" }),
 			notice: (level, text, textEn) => pushNoticeToAll(level, text, textEn),

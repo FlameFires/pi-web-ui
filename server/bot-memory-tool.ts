@@ -20,18 +20,21 @@ export interface BotMemoryToolHost {
 	source?: () => MemorySource;
 	/** 写入配额（每回合/每会话）；不传表示不限（测试与一次性执行）。 */
 	quota?: MemoryWriteQuota;
+	/** 记忆发生变更后的回调（如刷新私聊会话的记忆注入缓存）。 */
+	onChanged?: () => void;
 }
 
 const MEMORY_OPS = ["search", "read", "write", "list", "promote", "forget"] as const;
 
 export const BOT_MEMORY_DESCRIPTION =
-	"Read and write this Bot's persistent memory: scoped notes that outlive sessions. Startup injects only the resident block and index; search before reading, one scope per file, never store secrets.";
+	"Read, search, write, and maintain this Bot's persistent memory across sessions. Startup injects only resident facts plus an index overview; call op=search or op=list first, save durable facts/preferences/lessons with op=write (use key + replace=true to update), never store secrets.";
 
 export const BOT_MEMORY_PROMPT_SNIPPET = "search, read or write this Bot's durable memory";
 
 export const BOT_MEMORY_PROMPT_GUIDELINES = [
-	"Startup shows only resident facts plus the index: call op=search before op=read, and read with offset/limit instead of dumping a scope.",
+	"Startup shows only resident facts plus an index overview: call op=search (optionally filtered by scope or kind) or op=list before op=read, and read with offset/limit instead of dumping a scope.",
 	"Scope is required and picks the file: env, user-pref, project:<repo>, person:<id>, topic:<slug>. On MEMORY_FILE_FULL use a narrower scope or forget stale entries.",
+	"Proactively record durable user preferences, project conventions, and lessons via op=write; when updating an existing fact, pass the same stable key with replace=true.",
 	"op=write always stores unverified: only the human memory panel can confirm an entry, so never pass confidence=confirmed.",
 	"Store durable facts and preferences, not transient state, raw logs or credentials; content from groups or the web stays unverified.",
 	"MEMORY.md is promote-only: op=promote requires a user-stated or twice-reused entry; never try to rewrite resident facts in bulk.",
@@ -84,16 +87,24 @@ export function makeBotMemoryTool(host: BotMemoryToolHost) {
 				case "search":
 					payload = {
 						op: "search",
-						entries: (await memory.search(input.query ?? "", { scope: input.scope, limit: input.limit })).map(
-							(entry) => ({
-								id: entry.id,
-								scope: entry.scope,
-								summary: entry.summary,
-								text: entry.text.slice(0, 200),
-								confidence: entry.confidence,
-								hits: entry.hits,
-							}),
-						),
+						entries: (
+							await memory.search(input.query ?? "", {
+								scope: input.scope,
+								kind: input.kind,
+								limit: input.limit,
+							})
+						).map((entry) => ({
+							id: entry.id,
+							scope: entry.scope,
+							kind: entry.kind,
+							...(entry.key ? { key: entry.key } : {}),
+							summary: entry.summary,
+							text: entry.text.slice(0, 200),
+							confidence: entry.confidence,
+							...(entry.resident ? { resident: true } : {}),
+							hits: entry.hits,
+							createdAt: entry.createdAt,
+						})),
 					};
 					break;
 				case "read":
@@ -130,16 +141,19 @@ export function makeBotMemoryTool(host: BotMemoryToolHost) {
 						op: "write",
 						entry: { id: written.id, scope: written.scope, summary: written.summary, confidence: written.confidence },
 					};
+					host.onChanged?.();
 					break;
 				}
 				case "promote":
 					payload = { op: "promote", entry: await memory.promote(input.id ?? "") };
+					host.onChanged?.();
 					break;
 				case "forget":
 					payload = {
 						op: "forget",
 						...(await memory.forget({ id: input.id, query: input.query, scope: input.scope })),
 					};
+					host.onChanged?.();
 					break;
 			}
 			const details = payload as Record<string, unknown>;

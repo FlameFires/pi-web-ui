@@ -20,6 +20,7 @@ export interface ScheduleToolHost {
 	executionSource?: () => { cwd: string; conversationId: string; sessionFile: string };
 	cwd: () => string;
 	activeConversationId: () => string;
+	botId?: () => string | undefined;
 	conversationInfo?: (id?: string) => { cwd: string; sessionFile: string } | undefined;
 	/**
 	 * 谁能收到报告。非标准引擎（工具桥接）不能唤醒自己的对话，只能无头执行：
@@ -257,6 +258,7 @@ export function makeScheduleTool(
 						}
 					} catch {}
 					const recurring = p.recurring === true;
+					const botId = host.botId?.()?.trim();
 					let task;
 					try {
 						signal?.throwIfAborted();
@@ -272,6 +274,7 @@ export function makeScheduleTool(
 								...(Array.isArray(p.materials) && p.materials.length ? { materials: p.materials } : {}),
 								conversationId: convId,
 								sessionFile: bindSessionFile,
+								...(!isCanvas && botId ? { botId } : {}),
 								oneShot: !recurring,
 							},
 							source?.sessionFile ? { sessionFile: source.sessionFile, toolCallId: _id } : undefined,

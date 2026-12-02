@@ -1,10 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { FiCpu, FiCheck } from "react-icons/fi";
 import { openBotChat } from "../bot-chat";
 import { botDraftActionErrorText } from "../bot-draft-action";
 import { useT } from "../i18n";
 import { BotEditorForm, useBotOptions, type BotFormData } from "./BotEditorForm";
 import { deviceGroupRequest } from "./DeviceGroupSection";
+import {
+	InlineToolCard,
+	requestInlineToolContinue,
+	resolveInlineToolResult,
+	type InlineToolResultLike,
+} from "./InlineToolCard";
 import "./agent-bots.css";
 
 export interface AgentBotDraftDetail {
@@ -12,6 +19,8 @@ export interface AgentBotDraftDetail {
 	name: string;
 	description: string;
 	systemPrompt?: string;
+	useGlobalPrompt?: boolean;
+	promptSections?: string[];
 	trigger?: string;
 	cwd: string;
 	model?: { provider: string; modelId: string };
@@ -20,6 +29,7 @@ export interface AgentBotDraftDetail {
 	mcpServers?: string[];
 	needsApproval?: string[];
 	rationale?: string;
+	blocking?: boolean;
 	settledStatus?: "created" | "revised" | "discarded";
 	settledBotId?: string;
 	settledFeedback?: string;
@@ -27,7 +37,14 @@ export interface AgentBotDraftDetail {
 
 export function parseAgentBotDraftDetail(details: unknown): AgentBotDraftDetail | null {
 	if (!details || typeof details !== "object" || Array.isArray(details)) return null;
-	const raw = details as { op?: unknown; draft?: unknown; status?: unknown; botId?: unknown; feedback?: unknown };
+	const raw = details as {
+		op?: unknown;
+		blocking?: unknown;
+		draft?: unknown;
+		status?: unknown;
+		botId?: unknown;
+		feedback?: unknown;
+	};
 	if (raw.op !== "draft" || !raw.draft || typeof raw.draft !== "object" || Array.isArray(raw.draft)) return null;
 	const d = raw.draft as Record<string, unknown>;
 	if (typeof d.id !== "string" || !d.id || typeof d.name !== "string") return null;
@@ -43,6 +60,10 @@ export function parseAgentBotDraftDetail(details: unknown): AgentBotDraftDetail 
 		name: d.name,
 		description: typeof d.description === "string" ? d.description : "",
 		systemPrompt: typeof d.systemPrompt === "string" ? d.systemPrompt : "",
+		useGlobalPrompt: typeof d.useGlobalPrompt === "boolean" ? d.useGlobalPrompt : undefined,
+		promptSections: Array.isArray(d.promptSections)
+			? d.promptSections.filter((x): x is string => typeof x === "string")
+			: undefined,
 		trigger: typeof d.trigger === "string" ? d.trigger : "on_demand",
 		cwd: typeof d.cwd === "string" ? d.cwd : "",
 		model,
@@ -53,6 +74,7 @@ export function parseAgentBotDraftDetail(details: unknown): AgentBotDraftDetail 
 			? d.needsApproval.filter((x): x is string => typeof x === "string")
 			: [],
 		rationale: typeof d.rationale === "string" ? d.rationale : undefined,
+		blocking: typeof raw.blocking === "boolean" ? raw.blocking : true,
 		settledStatus,
 		settledBotId: typeof raw.botId === "string" ? raw.botId : undefined,
 		settledFeedback: typeof raw.feedback === "string" ? raw.feedback : undefined,
@@ -99,6 +121,31 @@ export function parseAgentBotDraftArgs(argumentsText: string | undefined): Agent
 	};
 }
 
+/**
+ * 解析 agent_bot 工具调用对应的草案卡片数据。
+ * 工具失败或已结束但无草案详情时返回 null，避免回落参数渲染无效表单。
+ */
+export function resolveAgentBotDraftDetail({
+	result,
+	liveText,
+	statusIsError,
+}: {
+	argumentsText?: string;
+	result?: InlineToolResultLike;
+	liveText?: string;
+	statusIsError?: boolean;
+}): AgentBotDraftDetail | null {
+	return resolveInlineToolResult({
+		result,
+		liveText,
+		statusIsError,
+		parseDetail: parseAgentBotDraftDetail,
+		parseDetailText: parseAgentBotDraftDetailText,
+		// 不再从流式 argumentsText 提前渲染半成品表单，等工具完整生成落库后再展示卡片。
+		parseArgs: () => null,
+	});
+}
+
 function draftActionWords(t: ReturnType<typeof useT>) {
 	return {
 		"needs-approval": t("agentBotsDraftNeedsApproval"),
@@ -115,6 +162,8 @@ export function BotDraftInlineCard({ draft }: { draft: AgentBotDraftDetail }) {
 		name: draft.name,
 		description: draft.description,
 		systemPrompt: draft.systemPrompt ?? "",
+		useGlobalPrompt: draft.useGlobalPrompt,
+		promptSections: draft.promptSections,
 		cwd: draft.cwd,
 		model: draft.model,
 		tools: draft.tools,
@@ -131,7 +180,24 @@ export function BotDraftInlineCard({ draft }: { draft: AgentBotDraftDetail }) {
 		draft.settledStatus ?? "pending",
 	);
 	const [createdBotId, setCreatedBotId] = useState<string | null>(draft.settledBotId ?? null);
+	const [drawerOpen, setDrawerOpen] = useState(false);
+	const [modelOpen, setModelOpen] = useState(false);
+	const drawerRef = useRef<HTMLDialogElement | null>(null);
 	const dirtyRef = useRef(false);
+
+	useEffect(() => {
+		if (!drawerOpen) return;
+		const panel = drawerRef.current;
+		const previousFocus = document.activeElement as HTMLElement | null;
+		const previousOverflow = document.body.style.overflow;
+		document.body.style.overflow = "hidden";
+		panel?.showModal?.();
+		return () => {
+			panel?.close?.();
+			document.body.style.overflow = previousOverflow;
+			previousFocus?.focus();
+		};
+	}, [drawerOpen]);
 
 	useEffect(() => {
 		if (!dirtyRef.current && status === "pending") {
@@ -139,6 +205,8 @@ export function BotDraftInlineCard({ draft }: { draft: AgentBotDraftDetail }) {
 				name: draft.name,
 				description: draft.description,
 				systemPrompt: draft.systemPrompt ?? "",
+				useGlobalPrompt: draft.useGlobalPrompt,
+				promptSections: draft.promptSections,
 				cwd: draft.cwd,
 				model: draft.model,
 				tools: draft.tools,
@@ -151,6 +219,8 @@ export function BotDraftInlineCard({ draft }: { draft: AgentBotDraftDetail }) {
 		draft.name,
 		draft.description,
 		draft.systemPrompt,
+		draft.useGlobalPrompt,
+		draft.promptSections,
 		draft.cwd,
 		draft.model,
 		draft.tools,
@@ -267,6 +337,8 @@ export function BotDraftInlineCard({ draft }: { draft: AgentBotDraftDetail }) {
 		setGranted((cur) => (checked ? [...new Set([...cur, tool])] : cur.filter((x) => x !== tool)));
 	}, []);
 
+	const isBlocking = draft.blocking !== false;
+
 	const handleApprove = useCallback(async () => {
 		if (!ready || busy || !effectiveId) return;
 		setBusy(true);
@@ -281,6 +353,8 @@ export function BotDraftInlineCard({ draft }: { draft: AgentBotDraftDetail }) {
 					name: form.name.trim(),
 					description: form.description.trim(),
 					systemPrompt: form.systemPrompt.trim(),
+					...(form.useGlobalPrompt !== undefined ? { useGlobalPrompt: form.useGlobalPrompt } : {}),
+					...(form.promptSections !== undefined ? { promptSections: form.promptSections } : {}),
 					cwd: form.cwd.trim(),
 					model: form.model ?? null,
 					tools: form.tools,
@@ -290,14 +364,20 @@ export function BotDraftInlineCard({ draft }: { draft: AgentBotDraftDetail }) {
 				},
 			);
 			window.dispatchEvent(new CustomEvent("pi-web-ui:device-bots-changed"));
-			setCreatedBotId(result.bot?.id ?? null);
+			const botId = result.bot?.id ?? null;
+			setCreatedBotId(botId);
+			setDrawerOpen(false);
+			setModelOpen(false);
 			setStatus("created");
+			if (isBlocking) {
+				requestInlineToolContinue(`我已确认并创建智能体「${form.name.trim()}」${botId ? `（id: ${botId}）` : ""}。`);
+			}
 		} catch (cause) {
 			setError(botDraftActionErrorText(cause, draftActionWords(t)));
 		} finally {
 			setBusy(false);
 		}
-	}, [busy, effectiveId, form, granted, highPrivSet, ready, t]);
+	}, [busy, effectiveId, form, granted, highPrivSet, isBlocking, ready, t]);
 
 	const handleDiscard = useCallback(async () => {
 		if (busy || status !== "pending" || !effectiveId) return;
@@ -308,12 +388,15 @@ export function BotDraftInlineCard({ draft }: { draft: AgentBotDraftDetail }) {
 			await deviceGroupRequest(`bot-drafts/${encodeURIComponent(effectiveId)}/discard`, controller.signal, {});
 			window.dispatchEvent(new CustomEvent("pi-web-ui:device-bots-changed"));
 			setStatus("discarded");
+			if (isBlocking) {
+				requestInlineToolContinue(`我已取消智能体「${form.name.trim()}」的草案。`);
+			}
 		} catch (cause) {
 			setError(botDraftActionErrorText(cause, draftActionWords(t)));
 		} finally {
 			setBusy(false);
 		}
-	}, [busy, effectiveId, status, t]);
+	}, [busy, effectiveId, form.name, isBlocking, status, t]);
 
 	const handleRevise = useCallback(async () => {
 		const clean = feedback.trim();
@@ -326,147 +409,240 @@ export function BotDraftInlineCard({ draft }: { draft: AgentBotDraftDetail }) {
 				feedback: clean,
 			});
 			setStatus("revised");
+			if (isBlocking) {
+				requestInlineToolContinue(
+					`请根据以下修改意见重新调用 agent_bot(op="draft") 生成「${form.name.trim()}」的草案：${clean}`,
+				);
+			}
 		} catch (cause) {
 			setError(botDraftActionErrorText(cause, draftActionWords(t)));
 		} finally {
 			setBusy(false);
 		}
-	}, [busy, effectiveId, feedback, status, t]);
+	}, [busy, effectiveId, feedback, form.name, isBlocking, status, t]);
 
 	if (status === "created") {
 		return (
-			<div className="bot-draft-inline is-settled">
-				<div className="bot-draft-inline-head">
-					<div className="bot-draft-inline-title">
-						<span className="bot-draft-inline-icon is-ok" aria-hidden="true">
-							<FiCheck size={13} />
-						</span>
-						<strong>{form.name}</strong>
-					</div>
-					<span className="bot-draft-inline-status is-ok">{t("agentBotsInlineCreated")}</span>
-				</div>
-				{form.description && <p className="bot-draft-inline-sub">{form.description}</p>}
-				{createdBotId && (
-					<div className="bot-draft-inline-actions">
+			<InlineToolCard
+				settled
+				icon={<FiCheck size={13} />}
+				iconClassName="is-ok"
+				title={form.name}
+				badge={t("agentBotsInlineCreated")}
+				badgeClassName="bot-draft-inline-status is-ok"
+				subtitle={form.description || undefined}
+				actions={
+					createdBotId ? (
 						<button type="button" className="lp-bot-draft-primary" onClick={() => openBotChat(createdBotId)}>
 							{t("agentBotsMenuChat")}
 						</button>
-					</div>
-				)}
-			</div>
+					) : undefined
+				}
+			/>
 		);
 	}
 
 	if (status === "revised" || status === "discarded" || status === "missing") {
+		const revisedText = feedback.trim() || draft.settledFeedback;
 		return (
-			<div className="bot-draft-inline is-settled">
-				<div className="bot-draft-inline-head">
-					<div className="bot-draft-inline-title">
-						<span className="bot-draft-inline-icon" aria-hidden="true">
-							<FiCpu size={13} />
-						</span>
-						<strong>{form.name}</strong>
-					</div>
-					<span className="bot-draft-inline-status">
-						{status === "revised"
-							? t("agentBotsInlineRevised")
-							: status === "discarded"
-								? t("agentBotsInlineDiscarded")
-								: t("agentBotsInlineHandled")}
-					</span>
-				</div>
-				{status === "revised" && (feedback.trim() || draft.settledFeedback) && (
-					<p className="bot-draft-inline-sub">{feedback.trim() || draft.settledFeedback}</p>
-				)}
-			</div>
+			<InlineToolCard
+				settled
+				icon={<FiCpu size={13} />}
+				title={form.name}
+				badge={
+					status === "revised"
+						? t("agentBotsInlineRevised")
+						: status === "discarded"
+							? t("agentBotsInlineDiscarded")
+							: t("agentBotsInlineHandled")
+				}
+				badgeClassName="bot-draft-inline-status"
+				subtitle={status === "revised" && revisedText ? revisedText : undefined}
+			/>
 		);
 	}
 
 	return (
-		<div className="bot-draft-inline">
-			<div className="bot-draft-inline-head">
-				<div className="bot-draft-inline-title">
-					<span className="bot-draft-inline-icon" aria-hidden="true">
-						<FiCpu size={13} />
+		<>
+			<InlineToolCard
+				blocking={isBlocking}
+				icon={<FiCpu size={13} />}
+				title={form.name || t("agentBotsInlineTitle")}
+				badge={t("agentBotsTriggerOnDemand")}
+				subtitle={form.description || draft.rationale || undefined}
+				error={error || undefined}
+				actions={
+					<>
+						<button type="button" disabled={busy} onClick={() => setDrawerOpen(true)}>
+							{t("agentBotsMenuEdit")}
+						</button>
+						<button
+							type="button"
+							className="lp-bot-draft-primary"
+							disabled={!ready || busy}
+							onClick={() => void handleApprove()}
+						>
+							{busy ? t("agentBotsApproving") : t("agentBotsApprove")}
+						</button>
+						<button type="button" disabled={busy} onClick={() => void handleDiscard()}>
+							{t("agentBotsDiscard")}
+						</button>
+					</>
+				}
+			>
+				<div className="bot-draft-inline-summary">
+					{form.cwd && <span className="lp-memory-meta">{form.cwd}</span>}
+					{form.model && (
+						<span className="lp-memory-meta">
+							{form.model.provider}/{form.model.modelId}
+						</span>
+					)}
+					<span className="lp-memory-meta">
+						{form.tools.length} tools · {form.skills.length} skills · {form.mcpServers.length} MCP
 					</span>
-					<strong>{t("agentBotsInlineTitle")}</strong>
 				</div>
-				<span className="lp-bot-draft-badge">{t("agentBotsTriggerOnDemand")}</span>
-			</div>
-			{draft.rationale && <p className="bot-draft-inline-sub">{draft.rationale}</p>}
 
-			<BotEditorForm
-				variant="inline"
-				value={form}
-				onChange={(next) => {
-					dirtyRef.current = true;
-					setForm(next);
-				}}
-				options={options}
-				optionsLoading={optionsLoading}
-				optionsError={optionsError}
-				onReloadOptions={reloadOptions}
-				busy={busy}
-				baseCwd={options?.defaultCwd || form.cwd}
-			/>
-
-			{activeHighPriv.length > 0 && (
-				<div className="bot-draft-inline-grants">
-					<span className="bot-draft-inline-hint">{t("agentBotsDraftHint")}</span>
-					<div className="bot-draft-inline-grant-list">
-						{activeHighPriv.map((tool) => (
-							<label key={tool} className="bot-draft-inline-chip is-high">
-								<input
-									type="checkbox"
-									checked={granted.includes(tool)}
-									disabled={busy}
-									onChange={(e) => toggleGrant(tool, e.target.checked)}
-								/>
-								<span>{tool}</span>
-							</label>
-						))}
+				{activeHighPriv.length > 0 && (
+					<div className="bot-draft-inline-grants">
+						<span className="bot-draft-inline-hint">{t("agentBotsDraftHint")}</span>
+						<div className="bot-draft-inline-grant-list">
+							{activeHighPriv.map((tool) => (
+								<label key={tool} className="bot-draft-inline-chip is-high">
+									<input
+										type="checkbox"
+										checked={granted.includes(tool)}
+										disabled={busy}
+										onChange={(e) => toggleGrant(tool, e.target.checked)}
+									/>
+									<span>{tool}</span>
+								</label>
+							))}
+						</div>
 					</div>
+				)}
+
+				<div className="bot-draft-inline-revise">
+					<input
+						type="text"
+						value={feedback}
+						disabled={busy}
+						placeholder={t("agentBotsRevisePlaceholder")}
+						onChange={(e) => setFeedback(e.target.value)}
+						onKeyDown={(e) => {
+							if (e.key === "Enter" && !e.nativeEvent.isComposing && feedback.trim()) {
+								e.preventDefault();
+								void handleRevise();
+							}
+						}}
+					/>
+					<button type="button" disabled={busy || !feedback.trim()} onClick={() => void handleRevise()}>
+						{t("agentBotsReviseBtn")}
+					</button>
 				</div>
-			)}
+			</InlineToolCard>
 
-			{error && (
-				<div className="lp-bot-drafts-error" role="alert">
-					<span>{error}</span>
-				</div>
-			)}
-
-			<div className="bot-draft-inline-revise">
-				<input
-					type="text"
-					value={feedback}
-					disabled={busy}
-					placeholder={t("agentBotsRevisePlaceholder")}
-					onChange={(e) => setFeedback(e.target.value)}
-					onKeyDown={(e) => {
-						if (e.key === "Enter" && !e.nativeEvent.isComposing && feedback.trim()) {
-							e.preventDefault();
-							void handleRevise();
-						}
-					}}
-				/>
-				<button type="button" disabled={busy || !feedback.trim()} onClick={() => void handleRevise()}>
-					{t("agentBotsReviseBtn")}
-				</button>
-			</div>
-
-			<div className="bot-draft-inline-actions">
-				<button
-					type="button"
-					className="lp-bot-draft-primary"
-					disabled={!ready || busy}
-					onClick={() => void handleApprove()}
-				>
-					{busy ? t("agentBotsApproving") : t("agentBotsApprove")}
-				</button>
-				<button type="button" disabled={busy} onClick={() => void handleDiscard()}>
-					{t("agentBotsDiscard")}
-				</button>
-			</div>
-		</div>
+			{drawerOpen &&
+				createPortal(
+					<dialog
+						ref={drawerRef}
+						className="dc-bot-drawer"
+						aria-label={t("agentBotsInlineTitle")}
+						onCancel={(event) => {
+							event.preventDefault();
+							if (!busy && !modelOpen) setDrawerOpen(false);
+						}}
+						onClick={(event) => {
+							if (event.target !== event.currentTarget || busy) return;
+							const bounds = event.currentTarget.getBoundingClientRect();
+							if (
+								event.clientX < bounds.left ||
+								event.clientX > bounds.right ||
+								event.clientY < bounds.top ||
+								event.clientY > bounds.bottom
+							) {
+								setDrawerOpen(false);
+							}
+						}}
+					>
+						<form
+							className="dc-bot-editor"
+							onSubmit={(event) => {
+								event.preventDefault();
+								void handleApprove();
+							}}
+						>
+							<BotEditorForm
+								variant="dialog"
+								value={form}
+								onChange={(next) => {
+									dirtyRef.current = true;
+									setForm(next);
+								}}
+								options={options}
+								optionsLoading={optionsLoading}
+								optionsError={optionsError}
+								onReloadOptions={reloadOptions}
+								busy={busy}
+								baseCwd={options?.defaultCwd || form.cwd}
+								modelPortalTarget={drawerRef.current ?? document.body}
+								modelOpen={modelOpen}
+								onModelOpenChange={setModelOpen}
+								dialogChrome={{
+									railHeader: (
+										<div className="dc-bot-b-badge">
+											<span className="dc-bot-avatar" aria-hidden="true">
+												{form.name.slice(0, 2).toUpperCase() || "B"}
+											</span>
+											<div>
+												<h3>{form.name || t("localBotCreate")}</h3>
+												<small>{t("agentBotsTriggerOnDemand")}</small>
+											</div>
+										</div>
+									),
+									railFooter: null,
+									closeButton: (
+										<button
+											className="dc-button dc-bot-drawer-close"
+											type="button"
+											aria-label={t("localBotCancel")}
+											disabled={busy}
+											onClick={() => {
+												setDrawerOpen(false);
+												setModelOpen(false);
+											}}
+										>
+											×
+										</button>
+									),
+									errorBanner: error ? (
+										<p className="dc-bot-error" role="alert">
+											{error}
+										</p>
+									) : undefined,
+									footer: (
+										<>
+											<button
+												className="dc-button"
+												type="button"
+												disabled={busy}
+												onClick={() => {
+													setDrawerOpen(false);
+													setModelOpen(false);
+												}}
+											>
+												{t("localBotCancel")}
+											</button>
+											<button type="submit" className="dc-button dc-bot-save" disabled={!ready || busy}>
+												{busy ? t("agentBotsApproving") : t("agentBotsApprove")}
+											</button>
+										</>
+									),
+								}}
+							/>
+						</form>
+					</dialog>,
+					document.body,
+				)}
+		</>
 	);
 }

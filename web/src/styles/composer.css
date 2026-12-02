@@ -743,6 +743,109 @@
 		0 6px 22px rgba(0, 0, 0, 0.32);
 }
 
+.composer-ta-wrap {
+	position: relative;
+	width: 100%;
+	flex: none;
+}
+
+.composer-ta-wrap textarea {
+	width: 100%;
+	position: relative;
+	z-index: 1;
+	display: block;
+}
+
+.composer-ghost-mirror {
+	position: absolute;
+	inset: 0;
+	z-index: 0;
+	pointer-events: none;
+	overflow: hidden;
+	font-family: var(--sans);
+	font-size: 14.5px;
+	line-height: 1.6;
+	padding: 6px 2px;
+	white-space: pre-wrap;
+	word-wrap: break-word;
+	overflow-wrap: break-word;
+	box-sizing: border-box;
+	color: transparent;
+}
+
+.composer-ghost-prefix {
+	color: transparent;
+}
+
+.composer-ghost-text {
+	color: var(--text-faint);
+}
+
+.composer-ghost-accept {
+	position: absolute;
+	right: 4px;
+	bottom: 4px;
+	z-index: 2;
+	font-size: 11px;
+	line-height: 1;
+	padding: 3px 7px;
+	border-radius: 6px;
+	border: 1px solid var(--border);
+	background: var(--surface-2, var(--surface));
+	color: var(--text-muted);
+	cursor: pointer;
+	opacity: 0.85;
+	transition:
+		opacity 0.15s ease,
+		color 0.15s ease;
+}
+
+.composer-ghost-accept:hover {
+	opacity: 1;
+	color: var(--text);
+}
+
+.composer-ghost-status {
+	position: absolute;
+	right: 4px;
+	bottom: 4px;
+	z-index: 2;
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	font-size: 11px;
+	line-height: 1;
+	padding: 3px 7px;
+	border-radius: 6px;
+	border: 1px solid var(--border);
+	background: var(--surface-2, var(--surface));
+	color: var(--text-faint);
+	pointer-events: none;
+}
+
+.composer-ghost-status.is-error {
+	color: var(--danger, #ef4444);
+	max-width: min(360px, 80vw);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.composer-ghost-spinner {
+	width: 9px;
+	height: 9px;
+	border-radius: 50%;
+	border: 1.5px solid currentColor;
+	border-top-color: transparent;
+	animation: composer-ghost-spin 0.7s linear infinite;
+}
+
+@keyframes composer-ghost-spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
+
 .inputbox textarea {
 	flex: none;
 

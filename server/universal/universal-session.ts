@@ -1,5 +1,6 @@
 import { startTurnTiming, finishTurnTiming } from "../turn-timing.js";
 import { normalizeQuickAskSettings } from "../quick-ask-settings.js";
+import { normalizeComposerCompleteSettings } from "../composer-complete-settings.js";
 import { normalizeBotDraftSettings } from "../bot-draft-settings.js";
 import { captureQuickAskConversation } from "../quick-ask-context.js";
 import { randomUUID } from "node:crypto";
@@ -3724,6 +3725,7 @@ export class UniversalSession implements DispatchSession {
 			this.engine === "durable" ? "in-process" : this.driver.capabilities.mcpTransport === "http" ? "http-mcp" : "none";
 		const settings: UiSettingsState = {
 			...normalizeQuickAskSettings(s ?? {}),
+			...normalizeComposerCompleteSettings(s ?? {}),
 			...normalizeBotDraftSettings(s ?? {}),
 			steeringMode: s?.steeringMode ?? "all",
 			followUpMode: s?.followUpMode ?? "all",

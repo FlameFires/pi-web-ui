@@ -18,6 +18,7 @@ import {
 import { normalizeNativeCliInheritModel } from "./engine-catalog.js";
 import type { ToolBridgeEngineId, ToolBridgeSettingsPatch, UiToolPromptOverride } from "./protocol.js";
 import { mergeQuickAskSettings, type QuickAskSettings } from "./quick-ask-settings.js";
+import { mergeComposerCompleteSettings } from "./composer-complete-settings.js";
 import { mergeSettingsPatch } from "./settings-patch.js";
 import { normalizeAutoCompactionInstructions, normalizeSoftCapByModel, normalizeSoftCapTokens } from "./soft-cap.js";
 import { isToolBridgeEngineId, mergeToolBridgeConfig, resolveToolBridgeConfig } from "./tool-bridge-settings.js";
@@ -219,6 +220,7 @@ export function commitSettingsPatch(
 	}
 
 	Object.assign(next, mergeQuickAskSettings(before, partial));
+	Object.assign(next, mergeComposerCompleteSettings(before, partial));
 	Object.assign(next, mergeBotDraftSettings(before, partial));
 
 	if (partial.questionPresentation !== undefined) {

@@ -3,6 +3,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { writeAtomic } from "../atomic-file.js";
 import { isBotToolHighPrivilege } from "./bot-execution.js";
+import { isBotPromptSection } from "./bot-prompt.js";
 
 /**
  * 「一句话创建」的草案层：AI 只写草案，人按一次确认才落成 Bot。
@@ -26,6 +27,8 @@ export interface BotDraftInput {
 	name: string;
 	description: string;
 	systemPrompt: string;
+	useGlobalPrompt?: boolean;
+	promptSections?: string[];
 	cwd: string;
 	model?: { provider: string; modelId: string };
 	tools?: string[];
@@ -47,6 +50,8 @@ export interface BotDraft {
 	name: string;
 	description: string;
 	systemPrompt: string;
+	useGlobalPrompt?: boolean;
+	promptSections?: string[];
 	cwd: string;
 	model?: { provider: string; modelId: string };
 	tools: string[];
@@ -95,6 +100,14 @@ function stringList(value: unknown, field: string, allowed?: ReadonlySet<string>
 	return [...(value as string[])];
 }
 
+function parsePromptSections(value: unknown): string[] {
+	const items = stringList(value, "promptSections");
+	if (items.some((item) => !isBotPromptSection(item))) {
+		throw new BotDraftError(400, "DRAFT_INVALID", "Invalid promptSections");
+	}
+	return items;
+}
+
 export function normalizeBotDraft(
 	input: unknown,
 	allowedTools: ReadonlySet<string>,
@@ -131,10 +144,15 @@ export function normalizeBotDraft(
 		throw new BotDraftError(400, "DRAFT_INVALID", "Invalid trigger");
 	if (createdBy === "model" && trigger === "always_on")
 		throw new BotDraftError(400, "DRAFT_TRIGGER_DENIED", "Only a human can make a Bot always on");
+	if (raw.useGlobalPrompt !== undefined && typeof raw.useGlobalPrompt !== "boolean")
+		throw new BotDraftError(400, "DRAFT_INVALID", "Invalid useGlobalPrompt");
+	const promptSections = raw.promptSections !== undefined ? parsePromptSections(raw.promptSections) : undefined;
 	return {
 		name,
 		description,
 		systemPrompt,
+		...(raw.useGlobalPrompt !== undefined ? { useGlobalPrompt: raw.useGlobalPrompt } : {}),
+		...(promptSections !== undefined ? { promptSections } : {}),
 		cwd,
 		...(model ? { model } : {}),
 		tools: stringList(raw.tools, "tools", allowedTools),
@@ -196,6 +214,8 @@ export function createBotDraftStore(dataDir: string, now: () => number = () => D
 					name: input.name,
 					description: input.description,
 					systemPrompt: input.systemPrompt,
+					...(input.useGlobalPrompt !== undefined ? { useGlobalPrompt: input.useGlobalPrompt } : {}),
+					...(input.promptSections !== undefined ? { promptSections: [...input.promptSections] } : {}),
 					cwd: input.cwd,
 					...(input.model ? { model: input.model } : {}),
 					tools: input.tools ?? [],
@@ -236,6 +256,8 @@ export function createBotDraftStore(dataDir: string, now: () => number = () => D
 				name?: unknown;
 				description?: unknown;
 				systemPrompt?: unknown;
+				useGlobalPrompt?: unknown;
+				promptSections?: unknown;
 				cwd?: unknown;
 				model?: unknown;
 				tools?: unknown;
@@ -284,6 +306,15 @@ export function createBotDraftStore(dataDir: string, now: () => number = () => D
 				}
 				if (patch.mcpServers !== undefined) {
 					draft.mcpServers = stringList(patch.mcpServers, "mcpServers");
+				}
+				if (patch.useGlobalPrompt !== undefined) {
+					if (typeof patch.useGlobalPrompt !== "boolean") {
+						throw new BotDraftError(400, "DRAFT_INVALID", "Invalid useGlobalPrompt");
+					}
+					draft.useGlobalPrompt = patch.useGlobalPrompt;
+				}
+				if (patch.promptSections !== undefined) {
+					draft.promptSections = parsePromptSections(patch.promptSections);
 				}
 				draft.updatedAt = now();
 				await save(drafts);

@@ -103,6 +103,14 @@ function makeCtx(opts: {
 		emit: (m: { level?: string; text?: string; [k: string]: unknown }) =>
 			notices.push({ level: m.level ?? "", text: m.text ?? "" }),
 		settings: {
+			composerCompleteEnabled: true,
+			composerCompleteModel: null,
+			composerCompleteMinChars: 2,
+			composerCompleteAutoContinue: false,
+			composerCompletePrompt: "",
+			composerCompleteReference: "",
+			composerCompleteContextScope: "recent" as const,
+			composerCompleteWorkspaceContext: true,
 			steeringMode: "all",
 			followUpMode: "all",
 			promptMode: "append" as const,

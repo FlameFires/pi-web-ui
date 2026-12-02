@@ -140,7 +140,7 @@ export function useSettingsNav({
 			: []),
 		{ id: "display", icon: <FiMessageSquare />, label: t("settingsMessageDisplay") },
 		{ id: "sound", icon: <FiVolume2 />, label: t("settingsSoundVoice") },
-		{ id: "quick", icon: <FiSend />, label: t("quickPhrases"), count: settings.quickPhrases.length },
+		{ id: "quick", icon: <FiSend />, label: t("quickPhrasesAndComplete"), count: settings.quickPhrases.length },
 		...(isPi
 			? [{ id: "skills" as const, icon: <FiCpu />, label: t("settingsSkills"), count: settings.skills.length }]
 			: []),

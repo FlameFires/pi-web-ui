@@ -9,8 +9,15 @@ import { applyLocalBotPreset } from "./bot-presets.js";
 import { listBotChatTranscripts } from "./bot-chat.js";
 import { getAgentDir, loadSkills } from "@earendil-works/pi-coding-agent";
 import type { BotDraft, BotDraftStore } from "./bot-drafts.js";
-import { resolveDraftReview } from "./bot-creation-tool.js";
-import { botMemoryRoot, buildBotMemoryInjection, createBotMemory, type BotMemory } from "./bot-memory.js";
+import {
+	botMemoryRoot,
+	buildBotMemoryInjection,
+	createBotMemory,
+	type BotMemory,
+	type MemoryConfidence,
+	type MemoryKind,
+} from "./bot-memory.js";
+import { refreshBotChatMemory } from "./bot-chat.js";
 import { composeBotSystemPrompt, resolveBotPromptSections } from "./bot-prompt.js";
 import { getBotExecutionInstructions } from "./execution-instructions.js";
 import { BUILTIN_SOUL, resolveSectionTexts } from "../prompt-composer.js";
@@ -1532,7 +1539,6 @@ export async function installLocalDeviceCenter(options: Options) {
 			const id = String(req.params.id);
 			void botDrafts.discard(id).then(
 				() => {
-					resolveDraftReview(id, { action: "discarded" });
 					res.json({ discarded: true });
 				},
 				(error) => {
@@ -1559,7 +1565,6 @@ export async function installLocalDeviceCenter(options: Options) {
 				.discard(id)
 				.catch(() => {})
 				.then(() => {
-					resolveDraftReview(id, { action: "revise", feedback });
 					res.json({ revised: true });
 				});
 		});
@@ -1573,6 +1578,8 @@ export async function installLocalDeviceCenter(options: Options) {
 					name?: unknown;
 					description?: unknown;
 					systemPrompt?: unknown;
+					useGlobalPrompt?: unknown;
+					promptSections?: unknown;
 					cwd?: unknown;
 					model?: unknown;
 					tools?: unknown;
@@ -1583,6 +1590,8 @@ export async function installLocalDeviceCenter(options: Options) {
 					body.name !== undefined ||
 					body.description !== undefined ||
 					body.systemPrompt !== undefined ||
+					body.useGlobalPrompt !== undefined ||
+					body.promptSections !== undefined ||
 					body.cwd !== undefined ||
 					body.model !== undefined ||
 					body.tools !== undefined ||
@@ -1596,6 +1605,8 @@ export async function installLocalDeviceCenter(options: Options) {
 							name: body.name,
 							description: body.description,
 							systemPrompt: body.systemPrompt,
+							useGlobalPrompt: body.useGlobalPrompt,
+							promptSections: body.promptSections,
 							cwd: body.cwd,
 							model: body.model,
 							tools: body.tools,
@@ -1625,6 +1636,8 @@ export async function installLocalDeviceCenter(options: Options) {
 					skills: confirmed.skills,
 					mcpServers: confirmed.mcpServers,
 					enabled: true,
+					...(confirmed.useGlobalPrompt !== undefined ? { useGlobalPrompt: confirmed.useGlobalPrompt } : {}),
+					...(confirmed.promptSections !== undefined ? { promptSections: confirmed.promptSections } : {}),
 					trigger: confirmed.trigger,
 					identity: { authoredBy: confirmed.createdBy, authoredAt: confirmed.createdAt, modelRevision: 1 },
 					// 模型起草 + 人工确认的工具清单：注册表据此再校验一次高权限项（不落库）。
@@ -1632,7 +1645,6 @@ export async function installLocalDeviceCenter(options: Options) {
 				} as LocalBotInput);
 				await botDrafts.markCreated(draft.id, bot.id, approved);
 				await scaffoldBotHome(bot, confirmed);
-				resolveDraftReview(draft.id, { action: "approved", botId: bot.id, name: bot.name });
 				// 本机 Hub 可能还没被任何设备中心请求唤醒：先把协作通道拉起来，
 				// 否则 Bot 同步与直聊房间会被静默跳过（只有 synced:true 的假象）。
 				await ensureLocalHub();
@@ -1686,9 +1698,11 @@ export async function installLocalDeviceCenter(options: Options) {
 		});
 	}
 	memoryRoute("get", "", async (memory) => {
-		const { entries } = await memory.snapshot();
+		const { entries, audit, archivedCount } = await memory.snapshot();
 		return {
 			scopes: await memory.list(),
+			archivedCount,
+			audit: audit.slice(-50).reverse(),
 			entries: entries.slice(-200).map((entry) => ({
 				id: entry.id,
 				scope: entry.scope,
@@ -1697,10 +1711,12 @@ export async function installLocalDeviceCenter(options: Options) {
 				kind: entry.kind,
 				confidence: entry.confidence,
 				resident: entry.resident === true,
+				...(entry.key ? { key: entry.key } : {}),
 				source: entry.source.type,
 				sourceId: entry.source.id.slice(0, 64),
 				hits: entry.hits,
 				createdAt: entry.createdAt,
+				updatedAt: entry.updatedAt,
 				lastUsedAt: entry.lastUsedAt,
 			})),
 		};
@@ -1709,19 +1725,61 @@ export async function installLocalDeviceCenter(options: Options) {
 		const bot = bots.get(String(req.params.id));
 		return { markdown: await memory.exportMarkdown(bot?.name) };
 	});
+	memoryRoute("post", "/write", async (memory, req) => {
+		const botId = String(req.params.id);
+		const body = (req.body ?? {}) as Record<string, unknown>;
+		const entry = await memory.write({
+			scope: typeof body.scope === "string" ? body.scope : "",
+			text: typeof body.text === "string" ? body.text : "",
+			...(typeof body.kind === "string" ? { kind: body.kind as MemoryKind } : {}),
+			confidence: body.confidence === "unverified" ? "unverified" : "confirmed",
+			...(typeof body.key === "string" && body.key.trim() ? { key: body.key.trim() } : {}),
+			...(body.replace === true ? { replace: true } : {}),
+			source: { type: "user", id: "local-ui", at: Date.now() },
+		});
+		void refreshBotChatMemory(botId);
+		return { entry };
+	});
+	memoryRoute("post", "/update", async (memory, req) => {
+		const botId = String(req.params.id);
+		const body = (req.body ?? {}) as Record<string, unknown>;
+		const id = typeof body.id === "string" ? body.id : "";
+		if (!id) throw new DeviceWorkspaceError(400, "MEMORY_UPDATE", "Pass an entry id");
+		const entry = await memory.update(id, {
+			...(typeof body.scope === "string" ? { scope: body.scope } : {}),
+			...(typeof body.text === "string" ? { text: body.text } : {}),
+			...(typeof body.kind === "string" ? { kind: body.kind as MemoryKind } : {}),
+			...(typeof body.confidence === "string" ? { confidence: body.confidence as MemoryConfidence } : {}),
+			...(body.key === null || typeof body.key === "string" ? { key: body.key } : {}),
+			...(typeof body.resident === "boolean" ? { resident: body.resident } : {}),
+		});
+		void refreshBotChatMemory(botId);
+		return { entry };
+	});
 	memoryRoute("post", "/forget", async (memory, req) => {
+		const botId = String(req.params.id);
 		const id = typeof req.body?.id === "string" ? req.body.id : undefined;
 		const query = typeof req.body?.query === "string" ? req.body.query : undefined;
 		if (!id && !query) throw new DeviceWorkspaceError(400, "MEMORY_FORGET", "Pass an entry id or a query");
-		return memory.forget({ ...(id ? { id } : {}), ...(query ? { query } : {}) });
+		const result = await memory.forget({ ...(id ? { id } : {}), ...(query ? { query } : {}) });
+		void refreshBotChatMemory(botId);
+		return result;
 	});
 	memoryRoute("post", "/promote", async (memory, req) => {
+		const botId = String(req.params.id);
 		const id = typeof req.body?.id === "string" ? req.body.id : "";
 		if (!id) throw new DeviceWorkspaceError(400, "MEMORY_PROMOTE", "Pass an entry id");
 		// 人在这里点'晋升'就是显式确认：未确认条目先转 confirmed 再进常驻区。
-		return { entry: await memory.promote(id, { confirm: req.body?.confirm === true }) };
+		const entry = await memory.promote(id, { confirm: req.body?.confirm === true });
+		void refreshBotChatMemory(botId);
+		return { entry };
 	});
-	memoryRoute("post", "/compact", async (memory) => memory.compact());
+	memoryRoute("post", "/compact", async (memory, req) => {
+		const botId = String(req.params.id);
+		const result = await memory.compact();
+		void refreshBotChatMemory(botId);
+		return result;
+	});
 
 	// 迁移：导出/导入 Bot 的"家"（身份 + 记忆）。工作目录内容不在包里（那是项目，走 git/文件同步）。
 	options.app.get("/api/device-center/local-bots/:id/home", (req: Request, res: Response) => {

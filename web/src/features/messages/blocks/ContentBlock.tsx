@@ -3,12 +3,7 @@ import { FiCheckCircle, FiCopy } from "react-icons/fi";
 import { PRESENT_FILES_TOOL_NAME } from "../../../../../server/tool-manager.js";
 import { renderHighlightedCommand } from "../../../bash-danger.js";
 import { appResourceCrossOrigin, appResourceUrl } from "../../../base-url";
-import {
-	BotDraftInlineCard,
-	parseAgentBotDraftArgs,
-	parseAgentBotDraftDetail,
-	parseAgentBotDraftDetailText,
-} from "../../../components/BotDraftInlineCard";
+import { BotDraftInlineCard, resolveAgentBotDraftDetail } from "../../../components/BotDraftInlineCard";
 import { Markdown } from "../../../components/Markdown";
 import { PresentedFiles } from "../../../components/PresentedFiles";
 import { StreamMarkdown } from "../../../components/StreamMarkdown";
@@ -16,7 +11,7 @@ import { ThinkingBlock } from "../../../components/ThinkingBlock";
 import { ToolCallBlock, type ToolView } from "../../../components/ToolCallBlock";
 import { useT } from "../../../i18n";
 import { openImageLightbox } from "../../../image-lightbox-bridge";
-import { parsePresentArgs } from "../../../present-items";
+import { resolvePresentArgs } from "../../../present-items";
 import type { ToolStatus, UiContentBlock, UiMessage } from "../../../types";
 import type { UiSlotEntry } from "../../../ui-slots";
 import { useCopyFeedback } from "../../../use-copy-feedback";
@@ -208,13 +203,24 @@ export function Block({
 	if (toolCall) {
 		const result = toolResults.get(toolCall.id);
 		const live = liveOutputs.get(toolCall.id);
+		const status = toolStatuses.get(toolCall.id);
 		const botDraftDetail =
 			toolCall.name === "agent_bot"
-				? (parseAgentBotDraftDetail(result?.details) ??
-					parseAgentBotDraftDetailText(live?.text) ??
-					parseAgentBotDraftArgs(toolCall.argumentsText))
+				? resolveAgentBotDraftDetail({
+						argumentsText: toolCall.argumentsText,
+						result,
+						liveText: live?.text,
+						statusIsError: status?.isError,
+					})
 				: null;
-		const presentArgs = toolCall.name === PRESENT_FILES_TOOL_NAME ? parsePresentArgs(toolCall.argumentsText) : null;
+		const presentArgs =
+			toolCall.name === PRESENT_FILES_TOOL_NAME
+				? resolvePresentArgs({
+						argumentsText: toolCall.argumentsText,
+						result,
+						statusIsError: status?.isError,
+					})
+				: null;
 		const presentNode = presentArgs ? (
 			<PresentedFiles
 				args={presentArgs}

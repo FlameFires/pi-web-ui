@@ -45,6 +45,7 @@ export interface SchedulerTaskInput {
 	catchUp?: SchedulerCatchUp;
 	conversationId?: string;
 	sessionFile?: string;
+	botId?: string;
 	oneShot?: boolean;
 }
 
@@ -73,6 +74,7 @@ export interface SchedulerTask {
 	catchUp: SchedulerCatchUp;
 	conversationId: string;
 	sessionFile: string;
+	botId?: string;
 	oneShot: boolean;
 	createdAt: number;
 	updatedAt: number;
@@ -274,6 +276,9 @@ export function normalizeSchedulerInput(input: SchedulerTaskInput, now = Date.no
 	const sessionFile = String(input.sessionFile ?? "")
 		.trim()
 		.slice(0, 1024);
+	const botId = String(input.botId ?? "")
+		.trim()
+		.slice(0, 64);
 	const materials = sanitizeMaterials(input.materials);
 	return {
 		id,
@@ -292,6 +297,7 @@ export function normalizeSchedulerInput(input: SchedulerTaskInput, now = Date.no
 		catchUp,
 		conversationId: target === "canvas" ? "" : conversationId,
 		sessionFile: target === "canvas" ? "" : sessionFile,
+		...(target !== "canvas" && botId ? { botId } : {}),
 		oneShot: input.oneShot === true,
 		createdAt: now,
 		updatedAt: now,
@@ -489,6 +495,7 @@ export class SchedulerStore {
 						catchUp: r.catchUp as SchedulerCatchUp,
 						conversationId: r.conversationId as string,
 						sessionFile: (r as { sessionFile?: unknown }).sessionFile as string,
+						botId: (r as { botId?: unknown }).botId as string,
 						materials: (r as { materials?: unknown }).materials as string[],
 						oneShot: r.oneShot as boolean,
 					});

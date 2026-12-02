@@ -295,7 +295,31 @@ function PresentRow({
 				/>
 			)}
 
-			{item.excerpt && (
+			{!missing && item.kind === "html" && (
+				<iframe
+					className="present-frame"
+					src={webFileUrl}
+					title={item.name}
+					sandbox="allow-scripts"
+					referrerPolicy="no-referrer"
+					loading="lazy"
+				/>
+			)}
+			{!missing && item.kind === "pdf" && (
+				<iframe
+					className="present-frame present-frame-pdf"
+					src={downloadUrl(item.target, false)}
+					title={item.name}
+					loading="lazy"
+				/>
+			)}
+			{!missing && item.kind === "markdown" && item.excerpt && (
+				<div className="present-markdown msg-text">
+					<Markdown text={`${item.excerpt}${item.excerptTruncated ? "\n\n…" : ""}`} />
+				</div>
+			)}
+
+			{item.excerpt && item.kind !== "markdown" && item.kind !== "html" && (
 				<pre className="present-excerpt">
 					{item.excerpt}
 					{item.excerptTruncated ? "…" : ""}

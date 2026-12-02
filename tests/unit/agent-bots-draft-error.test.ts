@@ -8,7 +8,13 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { BotDraftInlineCard } from "../../web/src/components/BotDraftInlineCard";
+import { BotDraftInlineCard, resolveAgentBotDraftDetail } from "../../web/src/components/BotDraftInlineCard";
+import {
+	INLINE_TOOL_CONTINUE_PREFIX,
+	isInlineToolContinueMessage,
+	subscribeInlineToolContinue,
+} from "../../web/src/components/InlineToolCard";
+import { clusterMessages } from "../../web/src/features/messages/list/message-clustering";
 import { closeContextMenu } from "../../web/src/context-menu-state";
 
 vi.mock("../../web/src/i18n", async (importOriginal) => {
@@ -23,6 +29,7 @@ vi.mock("../../web/src/i18n", async (importOriginal) => {
 				agentBotsApprove: "创建",
 				agentBotsApproving: "创建中...",
 				agentBotsDraftBusy: "Bot 正在执行任务，等它跑完再试。",
+				localBotPromptPureOnly: "仅 Bot 提示词",
 			})[key] ?? key,
 	};
 });
@@ -138,5 +145,144 @@ describe("待确认草案的失败提示", () => {
 		await act(async () => button("创建")!.click());
 		await settle(() => fetcher.mock.calls.filter(([url]) => String(url).endsWith("/approve")).length > 1);
 		expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith("/approve"))).toHaveLength(2);
+	});
+});
+
+describe("resolveAgentBotDraftDetail", () => {
+	const argsText = JSON.stringify({ op: "draft", name: "AI视频制作助手", description: "视频全流程", cwd: "/tmp/proj" });
+	const liveDraftText = JSON.stringify({
+		op: "draft",
+		draft: { id: "draft-live", name: "AI视频制作助手", description: "视频全流程", cwd: "/tmp/proj", tools: [] },
+	});
+
+	it("工具调用失败时即使入参或流式文本有草案也返回 null", () => {
+		expect(
+			resolveAgentBotDraftDetail({
+				argumentsText: argsText,
+				liveText: liveDraftText,
+				result: { isError: true, details: undefined },
+			}),
+		).toBeNull();
+		expect(
+			resolveAgentBotDraftDetail({
+				argumentsText: argsText,
+				liveText: liveDraftText,
+				statusIsError: true,
+			}),
+		).toBeNull();
+	});
+
+	it("工具已结束但结果无草案详情时不回落参数", () => {
+		expect(
+			resolveAgentBotDraftDetail({
+				argumentsText: argsText,
+				liveText: liveDraftText,
+				result: { isError: false, details: { op: "list", drafts: [] } },
+			}),
+		).toBeNull();
+	});
+
+	it("工具执行中尚无完整草案详情时不提前渲染半成品表单，有流式完整草案才展示", () => {
+		expect(resolveAgentBotDraftDetail({ argumentsText: argsText })).toBeNull();
+		expect(resolveAgentBotDraftDetail({ argumentsText: argsText, liveText: liveDraftText })?.id).toBe("draft-live");
+	});
+
+	it("工具成功返回草案详情时正常解析", () => {
+		const resolved = resolveAgentBotDraftDetail({
+			argumentsText: argsText,
+			result: {
+				isError: false,
+				details: {
+					op: "draft",
+					draft: { id: "draft-ok", name: "AI视频制作助手", description: "视频全流程", cwd: "/tmp/proj", tools: [] },
+					status: "created",
+					botId: "bot-1",
+				},
+			},
+		});
+		expect(resolved?.id).toBe("draft-ok");
+		expect(resolved?.settledStatus).toBe("created");
+	});
+
+	it("MCP 等引擎仅返回 content 文本而不带 details 时也能稳定解析", () => {
+		const resolved = resolveAgentBotDraftDetail({
+			argumentsText: argsText,
+			result: {
+				isError: false,
+				content: [{ type: "text", text: liveDraftText }],
+			},
+		});
+		expect(resolved?.id).toBe("draft-live");
+		expect(resolved?.name).toBe("AI视频制作助手");
+		expect(resolved?.blocking).toBe(true);
+	});
+
+	it("blocking 为 false 时解析为非阻塞纯展示模式", () => {
+		const nonBlockingText = JSON.stringify({
+			op: "draft",
+			blocking: false,
+			draft: { id: "draft-nb", name: "只读卡片", description: "纯展示", cwd: "/tmp/proj", tools: [] },
+		});
+		const resolved = resolveAgentBotDraftDetail({
+			argumentsText: argsText,
+			result: { isError: false, content: [{ type: "text", text: nonBlockingText }] },
+		});
+		expect(resolved?.blocking).toBe(false);
+	});
+});
+
+describe("InlineToolCard 阻塞续接机制", () => {
+	it("订阅者能收到静默续接消息，且聊天流会隐藏该用户气泡", async () => {
+		const received: string[] = [];
+		const off = subscribeInlineToolContinue((text) => received.push(text));
+		const fetcher = stubApi(() => response({ bot: { id: "bot-created" }, synced: true }, 200));
+		await render();
+		await act(async () => button("创建")!.click());
+		await settle(() => fetcher.mock.calls.some(([url]) => String(url).endsWith("/approve")));
+		off();
+		expect(received).toHaveLength(1);
+		expect(received[0].startsWith(INLINE_TOOL_CONTINUE_PREFIX)).toBe(true);
+		expect(received[0]).toContain("审 PR 助手");
+		expect(received[0]).toContain("bot-created");
+
+		const continueMsg = {
+			id: "u-cont",
+			role: "user" as const,
+			content: [{ type: "text" as const, text: received[0] }],
+		};
+		expect(isInlineToolContinueMessage(continueMsg)).toBe(true);
+		const clustered = clusterMessages(
+			[
+				{
+					id: "a1",
+					role: "assistant",
+					content: [{ type: "toolCall", id: "t1", name: "agent_bot", argumentsText: "{}" }],
+				},
+				continueMsg,
+				{ id: "a2", role: "assistant", content: [{ type: "text", text: "已就绪" }] },
+			],
+			{ mergeTurns: true },
+		);
+		expect(clustered).toHaveLength(1);
+		expect(clustered[0]?.type).toBe("tool_cluster");
+		if (clustered[0]?.type === "tool_cluster") {
+			expect(clustered[0].messages.map((m) => m.id)).toEqual(["a1", "a2"]);
+		}
+	});
+
+	it("点击仅 Bot 提示词后创建，提交体透传 useGlobalPrompt=false 与 promptSections=[]", async () => {
+		const fetcher = stubApi(() => response({ bot: { id: "bot-pure" }, synced: true }, 200));
+		await render();
+		const pureBtn = button("仅 Bot 提示词");
+		expect(pureBtn).toBeTruthy();
+		await act(async () => pureBtn!.click());
+		await act(async () => button("创建")!.click());
+		await settle(() => fetcher.mock.calls.some(([url]) => String(url).endsWith("/approve")));
+		const approveCall = fetcher.mock.calls.find(([url]) => String(url).endsWith("/approve"));
+		const body = JSON.parse(
+			String(((approveCall as unknown[] | undefined)?.[1] as RequestInit | undefined)?.body ?? "{}"),
+		) as Record<string, unknown>;
+		expect(body.useGlobalPrompt).toBe(false);
+		expect(body.promptSections).toEqual([]);
 	});
 });

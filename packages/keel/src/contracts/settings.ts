@@ -45,6 +45,14 @@ export interface SettingsPatchInput {
 	botDraftPrompt?: string;
 	quickAskSystemPrompt?: string;
 	quickAskExplainPrompt?: string;
+	composerCompleteEnabled?: boolean;
+	composerCompleteModel?: string | null;
+	composerCompleteMinChars?: number;
+	composerCompleteAutoContinue?: boolean;
+	composerCompletePrompt?: string;
+	composerCompleteReference?: string;
+	composerCompleteContextScope?: "off" | "recent" | "last_assistant";
+	composerCompleteWorkspaceContext?: boolean;
 	reviewPrompt?: string;
 	reviewDisabledSkills?: string[];
 	[key: string]: unknown;

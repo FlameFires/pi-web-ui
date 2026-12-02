@@ -1,4 +1,9 @@
 import type { NativeCliInheritModel } from "./engine-catalog.js";
+import {
+	DEFAULT_COMPOSER_COMPLETE_MIN_CHARS,
+	DEFAULT_COMPOSER_COMPLETE_PROMPT,
+	type ComposerCompleteSettings,
+} from "./composer-complete-settings.js";
 import type { QuickAskSettings } from "./quick-ask-settings.js";
 import type {
 	QueueMode,
@@ -75,6 +80,14 @@ export interface ClientSettings {
 	quickAskReferenceMenus: QuickAskSettings["quickAskReferenceMenus"];
 	quickAskConversationScope: QuickAskSettings["quickAskConversationScope"];
 	quickAskFolderScope: QuickAskSettings["quickAskFolderScope"];
+	composerCompleteEnabled: ComposerCompleteSettings["composerCompleteEnabled"];
+	composerCompleteModel: ComposerCompleteSettings["composerCompleteModel"];
+	composerCompleteMinChars: ComposerCompleteSettings["composerCompleteMinChars"];
+	composerCompleteAutoContinue: ComposerCompleteSettings["composerCompleteAutoContinue"];
+	composerCompletePrompt: ComposerCompleteSettings["composerCompletePrompt"];
+	composerCompleteReference: ComposerCompleteSettings["composerCompleteReference"];
+	composerCompleteContextScope: ComposerCompleteSettings["composerCompleteContextScope"];
+	composerCompleteWorkspaceContext: ComposerCompleteSettings["composerCompleteWorkspaceContext"];
 	planModePromptMode: PromptMode;
 	planModePrompt: string;
 	reviewPrompt: string;
@@ -341,6 +354,14 @@ export const DEFAULT_DARK_MINIMAL_SETTINGS: ClientSettings = Object.freeze({
 	quickAskReferenceMenus: true,
 	quickAskConversationScope: "recent",
 	quickAskFolderScope: "listing",
+	composerCompleteEnabled: true,
+	composerCompleteModel: null,
+	composerCompleteMinChars: DEFAULT_COMPOSER_COMPLETE_MIN_CHARS,
+	composerCompleteAutoContinue: false,
+	composerCompletePrompt: DEFAULT_COMPOSER_COMPLETE_PROMPT,
+	composerCompleteReference: "",
+	composerCompleteContextScope: "recent",
+	composerCompleteWorkspaceContext: true,
 	planModePromptMode: "append",
 	planModePrompt: "",
 	subagentDefaultModel: null,

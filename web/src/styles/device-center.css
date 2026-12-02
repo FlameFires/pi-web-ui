@@ -671,9 +671,8 @@
 	font-size: 12px;
 }
 .dc-bot-catalog-list {
-	max-height: min(480px, 50dvh);
-	overflow-y: auto;
-	overscroll-behavior: contain;
+	display: flex;
+	flex-direction: column;
 }
 .dc-bot-option {
 	display: flex;
