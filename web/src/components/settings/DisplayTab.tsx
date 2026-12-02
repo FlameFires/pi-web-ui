@@ -28,6 +28,7 @@ import type { UiSettingsState } from "../../types";
 import { fileToWallpaperUrl, sanitizeWallpaperUrl, saveWallpaperSettings, useWallpaperSettings } from "../../wallpaper";
 import { AuthSessionSection } from "../AuthSessionSection";
 import { CommunityThemesSection } from "../CommunityThemesSection";
+import { FileManagerSection } from "./FileManagerSection";
 import { HintTip } from "../HintTip";
 import { FieldRow } from "./FieldRow";
 import { ToggleRow } from "./ToggleRow";
@@ -183,6 +184,8 @@ export function DisplayTab({
 			</div>
 
 			<AuthSessionSection />
+
+			<FileManagerSection />
 
 			<div className="set-section">
 				<div className="set-section-title">

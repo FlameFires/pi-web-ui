@@ -3,7 +3,7 @@ import { saveFilePreservingMetadata } from "./file-save.js";
 import { isUploadDataTooLong, uploadLimitBytes } from "./payload-limits.js";
 import { writeUploadExclusiveSync, writeRemoteUploadExclusive } from "./uploads.js";
 import { homedir } from "node:os";
-import { resolve, relative, sep, isAbsolute, posix } from "node:path";
+import { basename, resolve, relative, sep, isAbsolute, posix } from "node:path";
 import type { ServerMessage, FileEntry, FileSearchResult } from "./protocol.js";
 import { pick, type ServerLang } from "./i18n.js";
 import { previewKind, looksLikeText, decodeText, hexDump, countLines } from "./text-sniff.js";
@@ -15,7 +15,7 @@ import {
 	parseRemoteWorkspaceUri,
 	resolveRemoteWorkspacePath,
 } from "./remote-ssh-service.js";
-import { launchShell, openArgv, revealArgv, type ShellName } from "./shell-activate.js";
+import { launchShell, openArgv, revealLaunch, type ShellLaunch, type ShellName } from "./shell-activate.js";
 
 export const IS_WIN32 = process.platform === "win32";
 
@@ -250,13 +250,16 @@ export interface FilesHost {
 	getActiveCwd: () => string;
 	getLang?: () => ServerLang;
 	getUploadMaxBytes?: () => number;
+	/** 测试注入点：默认走 `shell-activate` 的 revealLaunch（Windows 会读注册表认替代文件管理器）。 */
+	revealLaunch?: (absPath: string, isDir: boolean) => Promise<ShellLaunch>;
 }
 
-/** 委派给哪个外壳就怎么说（`xdg-open` 只能打开目录，没有「选中文件」的语义）。 */
+/** 委派给哪个外壳就怎么说（`xdg-open` / 替代管理器没有「选中文件」的语义，只能打开目录）。 */
 const REVEAL_NOTICE: Record<ShellName, [string, string]> = {
 	explorer: ["已在资源管理器中显示：", "Revealed in File Explorer: "],
 	finder: ["已在访达中显示：", "Revealed in Finder: "],
 	"xdg-open": ["已打开所在目录：", "Opened containing folder: "],
+	"file-manager": ["已在默认文件管理器中显示：", "Revealed in your default file manager: "],
 };
 
 export class FilesService {
@@ -1356,9 +1359,12 @@ export class FilesService {
 			const isDir = st.isDirectory();
 			const segs = trimmed.split("/");
 			const base = !trimmed ? t.abs.split(/[\\/]/).pop() || t.abs : (segs[segs.length - 1] ?? trimmed);
-			const launch = revealArgv(abs, isDir);
+			// 「谁来开」由系统裁定：装了 Directory Opus 这类替代管理器的用户不该被塞回资源管理器。
+			const launch = await (this.host.revealLaunch ?? revealLaunch)(abs, isDir);
 			const notice = REVEAL_NOTICE[launch.shell];
-			await this.spawnDetached(launch.cmd, launch.args, notice[0] + base, notice[1] + base);
+			// 替代管理器没有「选中文件」的命令行，实际打开的是父目录 —— 提示按真正交出去的路径说话。
+			const shown = launch.target && launch.target !== abs ? basename(launch.target) : base;
+			await this.spawnDetached(launch.cmd, launch.args, notice[0] + shown, notice[1] + shown);
 		} catch (e) {
 			err("定位失败：" + (e as Error).message, "Reveal failed: " + (e as Error).message);
 		}
@@ -1379,7 +1385,7 @@ export class FilesService {
 				return;
 			}
 			if (!st.isFile()) {
-				err("请选择文件（目录请用“在资源管理器中显示”）", 'Please select a file (use "Reveal" for folders)');
+				err("请选择文件（目录请用“在文件管理器中显示”）", 'Please select a file (use "Reveal" for folders)');
 				return;
 			}
 			const segs = path.split("/");

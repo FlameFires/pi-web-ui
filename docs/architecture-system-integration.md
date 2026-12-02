@@ -102,3 +102,58 @@ npm run typecheck
 - 远程文档只读；插件缓存随实例销毁（`cacheDir` 在停用时删除），不落盘留存。
 - `file://` 标签与其他标签一样会被持久化，但文件被删除后恢复只会得到空白页（Chromium 的加载失败）。
 - 双击图片/音视频仍走渲染层预览（`FilePreview`），没有专门的文件关联候选；要加只需在 `fileRegistrationActions` 的候选集里补扩展名并调整 `flushOpenTargets` 的分流表。
+
+## 7. 「在文件管理器中显示」：注册表裁定 + 配置覆盖
+
+> 事实源：`server/shell-activate.ts`（`revealLaunch` / `detectFileManagerOpener` / `readRegistryDefault`）· `server/files-service.ts`（`revealEntry`）· `<dataDir>/file-manager.json`（用户覆盖）。
+
+### 7.1 根因
+
+`revealArgv()` 在 Windows 上一律拼 `explorer.exe /select,<path>`——这是**直接点名叫资源管理器**，绕过用户装好的替代管理器。而 Directory Opus 这类管理器在注册表里是这样的（本机实测）：
+
+```
+HKCR\Folder\shell                     (默认) = openindopus
+HKCR\Folder\shell\Openindopus\Command (默认) = "D:\...\dopusrt.exe" /nodde /idlist,%I,%L
+HKCR\Directory\shell                  (默认) = none        ← ShellExecute 走 Directory 类，所以一律空转
+```
+
+「换成 ShellExecute 默认动词就行了」这条路**实测不通**：`Invoke-Item`、`cmd /c start`、`Start-Process`（含 `-Verb openindopus`）、`rundll32 url.dll,FileProtocolHandler` 全部无动作 —— DO 把 `Directory\shell` 写成 `none`，且它登记的 `dopusrt.exe /idlist,%I,%L` 里的 `%I` 是二进制 idlist，外部拼不出来。真正能开窗的只有同目录的 `dopus.exe <路径>`（`/cmd:Go`、`/idlist,` 各种写法都 exit 0 但无动作）。
+
+### 7.2 判定链（`revealLaunch` 是唯一入口）
+
+```
+revealLaunch(abs, isDir)
+  ├ 非 win32                         → revealArgv（平台 argv 表，一字未改）
+  ├ <dataDir>/file-manager.json 有值  → 用用户的命令（{path} 拿到原始路径）
+  ├ 装了已知替代管理器                 → 换成它的主程序开目录（定位文件退化成打开父目录）
+  └ 都没有                            → explorer.exe /select,（与旧版完全一致）
+```
+
+已知管理器表在 `KNOWN_FILE_MANAGERS`（键 = 注册表 `Folder\shell\<默认动词>\command` 里的 exe 名）：
+
+| 注册的 exe    | 真正能收路径的主程序 |
+| ------------- | -------------------- |
+| `dopusrt.exe` | 同目录 `dopus.exe`   |
+
+加一家 = 加一行（Total Commander `totalcmd64.exe`、XYplorer `xyplorer.exe`）。**不要**把没实机验证过的命令行写进表里。
+
+### 7.3 用户覆盖
+
+`<dataDir>/file-manager.json`（`dataDir` 见 `KEEL_DATA_DIR`）：
+
+```json
+{ "command": "C:\\Tools\\XYplorer\\XYplorer.exe", "args": ["/select={path}"] }
+```
+
+`{path}` 按位置替换成**原始路径**（文件就是文件，不是父目录）；`args` 省略时默认 `["{path}"]`。这个文件优先于自动探测，换管理器不用等发版。
+
+### 7.4 验证
+
+```sh
+npx vitest run tests/unit/shell-activate.test.ts tests/unit/file-reveal.test.ts
+
+# 看一眼本机的默认文件夹处理器（应输出 openindopus 之类）
+reg query "HKCR\Folder\shell" /ve
+```
+
+实机：右键目录 →「在文件管理器中显示」应打开你的管理器；未装替代管理器的机器行为与本改动前完全一致（`explorer.exe /select,`）。

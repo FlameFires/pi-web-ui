@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, basename } from "node:path";
 import { FilesService, MACHINE_ROOT } from "../../server/files-service.js";
+import { revealArgv } from "../../server/shell-activate.js";
 import type { ServerMessage } from "../../server/protocol.js";
 
 const dirs: string[] = [];
@@ -18,6 +19,8 @@ function makeService(cwd: string) {
 		isDisposed: () => false,
 		getCwd: () => cwd,
 		getActiveCwd: () => cwd,
+		// 判定口（注册表探测）在单测里固定成平台 argv 表，免得跟着开发机的默认文件管理器走。
+		revealLaunch: async (absPath, isDir) => revealArgv(absPath, isDir),
 	});
 	(svc as unknown as { spawnDetached: unknown }).spawnDetached = async (
 		cmd: string,
