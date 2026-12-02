@@ -439,6 +439,24 @@ export abstract class AcpAgentDriver extends BaseAgentDriver {
 		let cost: { amount?: number; currency?: string } | undefined;
 		const startedTools = new Set<string>();
 		const endedTools = new Set<string>();
+		// Last forwarded argument snapshot per call — ACP keeps resending the growing
+		// `rawInput` on every `tool_call_update`; only forward genuine changes.
+		const toolArgsText = new Map<string, string>();
+		const forwardToolArgs = (
+			sessionKey: string,
+			id: string,
+			update: Record<string, any>,
+			targetSink: { onToolArgs?(callId: string, args: Record<string, unknown>): void },
+		) => {
+			if (!id || typeof targetSink.onToolArgs !== "function") return;
+			const args = extractAcpToolArgs(update);
+			const text = Object.keys(args).length > 0 ? JSON.stringify(args) : "";
+			const key = `${sessionKey}:${id}`;
+			if (text && toolArgsText.get(key) !== text) {
+				toolArgsText.set(key, text);
+				targetSink.onToolArgs(id, args);
+			}
+		};
 		const pendingAsyncElicitations = new Set<Promise<{ replyText: string | null }>>();
 		/** Native subagent sessions announced on this connection, by child session id. */
 		const subagentSinks = new Map<string, AgentSubagentSink>();
@@ -604,6 +622,7 @@ export abstract class AcpAgentDriver extends BaseAgentDriver {
 					} else if (kind === "tool_call_update") {
 						const id = String(update.toolCallId ?? "");
 						if (!id) return;
+						forwardToolArgs(outerSessionId, id, update, childSink);
 						if (update.status === "completed" || update.status === "failed") {
 							childSink.onToolEnd(id, extractAcpToolOutput(update, this.name));
 						} else if (typeof childSink.onToolUpdate === "function") {
@@ -651,6 +670,12 @@ export abstract class AcpAgentDriver extends BaseAgentDriver {
 					if (id && !startedTools.has(id)) {
 						startedTools.add(id);
 						sink.onToolStart(id, extractAcpToolName(update), extractAcpToolArgs(update));
+					} else if (id) {
+						// ACP reports `tool_call` before the input finishes streaming (its
+						// `rawInput` starts as `{}`) and resends the growing input in later
+						// `tool_call_update` frames. Forward those so the UI card does not
+						// stay stuck on the empty first snapshot.
+						forwardToolArgs(outerSessionId, id, update, sink);
 					}
 					if (id && (update.status === "completed" || update.status === "failed") && !endedTools.has(id)) {
 						endedTools.add(id);

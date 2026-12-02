@@ -24,6 +24,7 @@ import type {
 	UiSettingsState,
 	UiContentBlock,
 	UiTextBlock,
+	UiToolCallBlock,
 	UiModelConfigEntry,
 	WorktreeInfo,
 	SlashCommandInfo,
@@ -182,6 +183,18 @@ function buildRebuiltContext(messages: readonly UiMessage[]): string {
 		joined = `...[earlier context truncated]\n${joined.slice(-MAX_REBUILT_CONTEXT_CHARS)}`;
 	}
 	return `Previous conversation context:\n${joined}`;
+}
+
+/** Update an existing toolCall block's formatted arguments when streamed input refines. */
+function applyToolCallArgs(
+	blocks: UiContentBlock[] | undefined,
+	callId: string,
+	args: Record<string, unknown>,
+): boolean {
+	const block = blocks?.find((item): item is UiToolCallBlock => item.type === "toolCall" && item.id === callId);
+	if (!block) return false;
+	block.argumentsText = JSON.stringify(args, null, 2);
+	return true;
 }
 
 /** Stable host-side conversation id for one engine-side native subagent session. */
@@ -1564,6 +1577,11 @@ export class UniversalSession implements DispatchSession {
 					};
 					turn.streamingMessage.content.push(toolBlock);
 					this.flushSnapshot();
+				},
+				onToolArgs: (callId: string, args: Record<string, unknown>) => {
+					if (applyToolCallArgs(turn.streamingMessage?.content, callId, args)) {
+						this.scheduleThrottledSnapshot();
+					}
 				},
 				onToolEnd: (callId: string, result: { output?: string; error?: string }) => {
 					// CLI 在工具结果后发起下一次模型请求；从此刻重新计首包。
@@ -4370,6 +4388,10 @@ export class UniversalSession implements DispatchSession {
 				});
 				touch();
 			},
+			onToolArgs: (callId, args) => {
+				if (!isCurrent() || !callId) return;
+				if (applyToolCallArgs(assistantMsg?.content, callId, args)) touch();
+			},
 			// 子会话目前只保留最终输出；声明该方法避免驱动把每个 partial update 当成新的
 			// tool_call（那会重复调用 onToolStart）。
 			onToolUpdate: () => {},
@@ -4680,6 +4702,11 @@ export class UniversalSession implements DispatchSession {
 				};
 				assistantMsg.content.push(toolBlock);
 				if (this.activeConvId === convId) {
+					this.scheduleThrottledSnapshot(true);
+				}
+			},
+			onToolArgs: (callId: string, args: Record<string, unknown>) => {
+				if (applyToolCallArgs(assistantMsg.content, callId, args) && this.activeConvId === convId) {
 					this.scheduleThrottledSnapshot(true);
 				}
 			},

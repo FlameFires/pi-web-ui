@@ -83,6 +83,7 @@ export interface AgentSubagentSink {
 	onTextDelta(delta: string): void;
 	onThinkingDelta(delta: string): void;
 	onToolStart(callId: string, toolName: string, args: Record<string, unknown>): void;
+	onToolArgs?(callId: string, args: Record<string, unknown>): void;
 	onToolUpdate?(callId: string, outputDelta: string): void;
 	onToolEnd(callId: string, result: { output?: string; error?: string }): void;
 	onMessage?(message: AgentSubagentMessage): void;
@@ -97,6 +98,14 @@ export interface AgentEventSink {
 	onThinkingDelta(delta: string): void;
 
 	onToolStart(callId: string, toolName: string, args: Record<string, unknown>): void;
+
+	/**
+	 * Arguments refined after `onToolStart` already fired. ACP reports a `tool_call`
+	 * before its input finishes streaming (`rawInput` starts empty) and sends the
+	 * growing input in later `tool_call_update` frames; without this the UI keeps
+	 * showing the empty `{}` from the first surface.
+	 */
+	onToolArgs?(callId: string, args: Record<string, unknown>): void;
 
 	onToolUpdate?(callId: string, outputDelta: string): void;
 

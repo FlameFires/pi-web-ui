@@ -183,6 +183,58 @@ describe("ClaudeAcpDriver", () => {
 		expect(meta.usage.inputTokens).toBe(12_142);
 	});
 
+	it("forwards ACP tool input refinements after the empty `tool_call` surface", async () => {
+		resolveAcpLaunchMock.mockReturnValue({ file: "node", args: ["/bin/claude-agent-acp"] });
+		const child = makeFakeAcpChild((msg, c) => {
+			if (msg.method === "initialize") return { protocolVersion: 1, agentCapabilities: { loadSession: true } };
+			if (msg.method === "session/new") return { sessionId: "claude-acp-args" };
+			if (msg.method === "session/set_model") return {};
+			if (msg.method === "session/set_mode") return {};
+			if (msg.method === "session/set_config_option") {
+				return { __rpcError: { code: -32601, message: "Method not found" } };
+			}
+			if (msg.method === "session/prompt") {
+				// The adapter reports `tool_call` before the input finishes streaming...
+				c.emitUpdate(
+					{ sessionUpdate: "tool_call", toolCallId: "tool-args-1", name: "Bash", rawInput: {} },
+					"claude-acp-args",
+				);
+				// ...then resends the growing input on `tool_call_update`.
+				c.emitUpdate(
+					{ sessionUpdate: "tool_call_update", toolCallId: "tool-args-1", rawInput: { command: "echo hi" } },
+					"claude-acp-args",
+				);
+				c.emitUpdate(
+					{
+						sessionUpdate: "tool_call_update",
+						toolCallId: "tool-args-1",
+						status: "completed",
+						rawInput: { command: "echo hi", description: "say hi" },
+						content: [{ type: "text", text: "hi" }],
+					},
+					"claude-acp-args",
+				);
+				return { stopReason: "end_turn" };
+			}
+			return {};
+		});
+		spawnMock.mockReturnValueOnce(child);
+
+		const onToolArgs = vi.fn();
+		const sink = makeSink({ onToolArgs });
+		const driver = new ClaudeAcpDriver(process.cwd(), { acpExecutablePath: "claude-agent-acp" });
+
+		await driver.sendPrompt("say hi", undefined, sink as unknown as AgentEventSink);
+
+		expect(sink.onToolStart).toHaveBeenCalledWith("tool-args-1", "Bash", {});
+		expect(onToolArgs).toHaveBeenNthCalledWith(1, "tool-args-1", { command: "echo hi" });
+		expect(onToolArgs).toHaveBeenNthCalledWith(2, "tool-args-1", {
+			command: "echo hi",
+			description: "say hi",
+		});
+		expect(sink.onToolEnd).toHaveBeenCalledWith("tool-args-1", { output: "hi" });
+	});
+
 	it("bridges Claude AskUserQuestion elicitation with anyOf multi-select, preview, and _custom fields", async () => {
 		resolveAcpLaunchMock.mockReturnValue({ file: "node", args: ["/bin/claude-agent-acp"] });
 		let pendingPromptId: number | undefined;
