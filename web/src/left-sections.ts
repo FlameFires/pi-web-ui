@@ -20,6 +20,19 @@ const HOST_KEY_BY_ENTRY_ID: ReadonlyMap<string, "projects" | "groups" | "convs" 
 		(k) => [LP_SECTION_ENTRY_ID[k], k] as const,
 	),
 );
+/**
+ * 「智能体」（Agents）分区的插槽条目 id。它不参与 `planLeftSections` 的 flex 计划
+ * （分区自身高度自适应、不参与上下拖拽），显隐只跟随这一条插槽条目的 `hidden`。
+ */
+export const AGENTS_SECTION_ENTRY_ID = "host:lp-agents";
+
+/**
+ * 智能体分区是否显示。旧布局快照里没有这条目（用户从没动过布局）时不能隐藏，
+ * 否则一升级整块分区就凭空消失——fail-open。
+ */
+export function isAgentsSectionShown(entries: readonly LpSectionEntryLike[] | undefined): boolean {
+	return entries?.find((e) => e.id === AGENTS_SECTION_ENTRY_ID)?.hidden !== true;
+}
 
 const PLUGIN_KEY_PREFIX = "plugin:";
 

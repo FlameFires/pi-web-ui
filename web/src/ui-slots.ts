@@ -164,6 +164,15 @@ export const BUILTIN_UI_ITEMS: BuiltinUiItem[] = [
 		order: 15,
 	},
 	{
+		// 智能体（Agents）分区：`isAgentsSectionShown()` 读这一条决定整块渲染与否。
+		id: "host:lp-agents",
+		slot: "leftpanel.sections",
+		labelKey: "agentBotsTitle",
+		icon: "cpu",
+		kind: "action",
+		order: 16,
+	},
+	{
 		id: "host:lp-running",
 		slot: "leftpanel.sections",
 		labelKey: "runningConversations",

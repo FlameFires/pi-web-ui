@@ -27,6 +27,7 @@ import {
 import { LuFlaskConical, LuFolder, LuFolderOpen } from "react-icons/lu";
 import { ENGINE_CATALOG } from "../../../../../packages/keel/src/engine-catalog";
 import { appSend } from "../../../app-globals";
+import { isAgentsSectionShown } from "../../../left-sections";
 import { AgentBotsSection } from "../../../components/AgentBotsSection";
 import { DeviceGroupSection } from "../../../components/DeviceGroupSection";
 import { SUPPORTED_ENGINES } from "../../../components/EnginePicker";
@@ -956,13 +957,15 @@ export function ProjectsSection({
 					</div>
 				)}
 			</div>
-			<AgentBotsSection
-				active={active}
-				activeBotId={activeBotId}
-				cwd={cwd}
-				botDraftPrompt={botDraftPrompt}
-				botDraftDefaultPrompt={botDraftDefaultPrompt}
-			/>
+			{isAgentsSectionShown(uiSections) && (
+				<AgentBotsSection
+					active={active}
+					activeBotId={activeBotId}
+					cwd={cwd}
+					botDraftPrompt={botDraftPrompt}
+					botDraftDefaultPrompt={botDraftDefaultPrompt}
+				/>
+			)}
 			{hasGroupsSection && (
 				<DeviceGroupSection
 					entry={uiSections?.find((entry) => entry.id === "host:lp-groups")}
