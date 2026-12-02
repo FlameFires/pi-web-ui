@@ -67,7 +67,7 @@ function ensureStyles() {
 	document.head.appendChild(s);
 }
 
-function showModal(content, statusInfo) {
+export function showModal(content, statusInfo) {
 	ensureStyles();
 	const old = document.getElementById("sol-savings-modal");
 	if (old) old.remove();
@@ -132,6 +132,10 @@ function showModal(content, statusInfo) {
 		gap: 14px;
 	`;
 
+	const isInstalled = statusInfo?.installed ?? false;
+	const hasConfig = statusInfo?.hasConfig ?? false;
+	const config = statusInfo?.config;
+
 	const stats = statusInfo?.stats;
 	const statsBox = document.createElement("div");
 	statsBox.style.cssText = `
@@ -182,8 +186,8 @@ function showModal(content, statusInfo) {
 			${
 				stats.totalSavedTokens === 0
 					? `
-				<div style="font-size: 12px; color: var(--text-dim, #888); background: rgba(255,255,255,0.02); padding: 6px 8px; border-radius: 4px; border-left: 2px solid var(--accent, #3b82f6); line-height: 1.5;">
-					${t("emptyTip")}
+				<div style="font-size: 12px; color: ${isInstalled ? "var(--text-dim, #888)" : "var(--amber, #f59e0b)"}; background: rgba(255,255,255,0.02); padding: 6px 8px; border-radius: 4px; border-left: 2px solid ${isInstalled ? "var(--accent, #3b82f6)" : "var(--amber, #f59e0b)"}; line-height: 1.5;">
+					${t(isInstalled ? "emptyTip" : "emptyTipNotInstalled")}
 				</div>
 			`
 					: ""
@@ -195,10 +199,6 @@ function showModal(content, statusInfo) {
 		statsBox.textContent = content;
 	}
 	body.appendChild(statsBox);
-
-	const isInstalled = statusInfo?.installed ?? false;
-	const hasConfig = statusInfo?.hasConfig ?? false;
-	const config = statusInfo?.config;
 
 	const detailsContainer = document.createElement("details");
 	detailsContainer.style.cssText = `
@@ -670,6 +670,18 @@ function showModal(content, statusInfo) {
 	const saveStatusText = document.createElement("span");
 	saveStatusText.style.cssText =
 		"font-size: 11px; color: var(--green, #10b981); flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;";
+	let statusClearTimer = null;
+	const flashConfigStatus = (installedKey, notInstalledKey) => {
+		saveStatusText.style.color = isInstalled ? "var(--green, #10b981)" : "var(--amber, #f59e0b)";
+		saveStatusText.textContent = t(isInstalled ? installedKey : notInstalledKey);
+		if (statusClearTimer) clearTimeout(statusClearTimer);
+		statusClearTimer = setTimeout(
+			() => {
+				saveStatusText.textContent = "";
+			},
+			isInstalled ? 4000 : 8000,
+		);
+	};
 
 	const footerBtns = document.createElement("div");
 	footerBtns.style.cssText = "display: flex; gap: 8px; align-items: center; flex: 0 0 auto;";
@@ -699,10 +711,7 @@ function showModal(content, statusInfo) {
 					inputsMap.cacheWriteReadRatio.value = "12.5";
 					if (inputsMap.evidencePreservingReducerProvider) inputsMap.evidencePreservingReducerProvider.value = "";
 					if (inputsMap.evidencePreservingReducerModel) inputsMap.evidencePreservingReducerModel.value = "";
-					saveStatusText.textContent = t("resetDone");
-					setTimeout(() => {
-						saveStatusText.textContent = "";
-					}, 4000);
+					flashConfigStatus("resetDone", "resetDoneNotInstalled");
 				} else {
 					alert(t("resetFailed", { error: res.error || t("unknownError") }));
 				}
@@ -743,10 +752,7 @@ function showModal(content, statusInfo) {
 				if (mdl !== undefined) payload.evidencePreservingReducerModel = mdl;
 				const res = await postAction("save_config", { config: payload });
 				if (res.ok) {
-					saveStatusText.textContent = t("saveDone");
-					setTimeout(() => {
-						saveStatusText.textContent = "";
-					}, 4000);
+					flashConfigStatus("saveDone", "saveDoneNotInstalled");
 				} else {
 					if (String(res.error || "").includes("unknown action")) {
 						saveStatusText.textContent = t("serverRestart");

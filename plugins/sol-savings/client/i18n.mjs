@@ -26,6 +26,8 @@ export const DICT = {
 		planProgress: "• 活动规划进度: {progress} {marker} {goal}",
 		emptyTip:
 			"💡 提示：当前会话尚未产生 &gt;10KB 的工具大输出（或处于前 2 轮观察期），未触发截断，节省量为 0。切换至其他会话将展示对应会话的独立节省数据。",
+		emptyTipNotInstalled:
+			"⚠️ 提示：尚未安装 SoL-Pi 扩展包（<code>NVlabs/SoL-Pi</code>），上下文压缩未启用，节省量恒为 0。请先在下方安装扩展或执行 <code>pi install git:github.com/NVlabs/SoL-Pi</code>。",
 
 		// 运行与配置区块
 		runtimeSection: "⚙️ SoL-Pi 运行与配置",
@@ -86,11 +88,13 @@ export const DICT = {
 		resetBtn: "↺ 恢复推荐",
 		resetConfirm: "确认恢复为 SoL-Pi 默认推荐配置？",
 		resetDone: "✅ 已重置为推荐配置",
+		resetDoneNotInstalled: "⚠️ 已重置配置文件，但扩展未安装不会生效（需先安装 NVlabs/SoL-Pi）",
 		resetFailed: "❌ 重置失败: {error}",
 		resetError: "❌ 重置异常: {error}",
 		saveBtn: "💾 保存配置",
 		saving: "⏳ 保存中...",
 		saveDone: "✅ 配置已保存（新会话或重启生效）",
+		saveDoneNotInstalled: "⚠️ 配置已写入文件，但扩展未安装不会生效（需先安装 NVlabs/SoL-Pi）",
 		serverRestart: "⚠️ 服务端待重启",
 		serverRestartAlert:
 			"⚠️ 当前后台 Node 服务尚未热加载新版保存路由。\n\n• 当前所勾选配置已同步写入本地 sol-pi.json（下次会话即可生效）；\n• 如需在界面中直接热保存，请在控制台按 Ctrl+C 重启一次 npm start 即可！",
@@ -120,6 +124,8 @@ export const DICT = {
 		planProgress: "• 活動規劃進度: {progress} {marker} {goal}",
 		emptyTip:
 			"💡 提示：當前會話尚未產生 &gt;10KB 的工具大輸出（或處於前 2 輪觀察期），未觸發截斷，節省量為 0。切換至其他會話將展示對應會話的獨立節省資料。",
+		emptyTipNotInstalled:
+			"⚠️ 提示：尚未安裝 SoL-Pi 擴充套件包（<code>NVlabs/SoL-Pi</code>），上下文壓縮未啟用，節省量恆為 0。請先在下方安裝擴充套件或執行 <code>pi install git:github.com/NVlabs/SoL-Pi</code>。",
 
 		// 运行与配置区块
 		runtimeSection: "⚙️ SoL-Pi 執行與配置",
@@ -180,11 +186,13 @@ export const DICT = {
 		resetBtn: "↺ 恢復推薦",
 		resetConfirm: "確認恢復為 SoL-Pi 預設推薦配置？",
 		resetDone: "✅ 已重置為推薦配置",
+		resetDoneNotInstalled: "⚠️ 已重置配置檔案，但擴充套件未安裝不會生效（需先安裝 NVlabs/SoL-Pi）",
 		resetFailed: "❌ 重置失敗: {error}",
 		resetError: "❌ 重置異常: {error}",
 		saveBtn: "💾 儲存配置",
 		saving: "⏳ 儲存中...",
 		saveDone: "✅ 配置已儲存（新會話或重啟生效）",
+		saveDoneNotInstalled: "⚠️ 配置已寫入檔案，但擴充套件未安裝不會生效（需先安裝 NVlabs/SoL-Pi）",
 		serverRestart: "⚠️ 服務端待重啟",
 		serverRestartAlert:
 			"⚠️ 當前後臺 Node 服務尚未熱載入新版儲存路由。\n\n• 當前所勾選配置已同步寫入本地 sol-pi.json（下次會話即可生效）；\n• 如需在介面中直接熱儲存，請在控制台按 Ctrl+C 重啟一次 npm start 即可！",
@@ -214,6 +222,8 @@ export const DICT = {
 		planProgress: "• Active plan progress: {progress} {marker} {goal}",
 		emptyTip:
 			"💡 Tip: this session has not produced tool output over 10 KB yet (or it is still inside the first 2 observation rounds), so no truncation happened and savings are 0. Switch to another conversation to see that conversation's own savings.",
+		emptyTipNotInstalled:
+			"⚠️ Tip: the SoL-Pi extension package (<code>NVlabs/SoL-Pi</code>) is not installed, so compaction is inactive and savings remain 0. Install the extension below or run <code>pi install git:github.com/NVlabs/SoL-Pi</code>.",
 
 		// Runtime and config section
 		runtimeSection: "⚙️ SoL-Pi runtime & configuration",
@@ -279,11 +289,13 @@ export const DICT = {
 		resetBtn: "↺ Restore recommended",
 		resetConfirm: "Restore the default SoL-Pi recommended config?",
 		resetDone: "✅ Restored the recommended config",
+		resetDoneNotInstalled: "⚠️ Config file restored, but it will not take effect until NVlabs/SoL-Pi is installed",
 		resetFailed: "❌ Reset failed: {error}",
 		resetError: "❌ Reset error: {error}",
 		saveBtn: "💾 Save config",
 		saving: "⏳ Saving...",
 		saveDone: "✅ Config saved (takes effect in a new session or after a restart)",
+		saveDoneNotInstalled: "⚠️ Config written to file, but it will not take effect until NVlabs/SoL-Pi is installed",
 		serverRestart: "⚠️ Server restart pending",
 		serverRestartAlert:
 			"⚠️ The background Node service has not hot-loaded the new save route yet.\n\n• The options you selected were still written to the local sol-pi.json (they apply in the next session);\n• To save directly from the UI, press Ctrl+C in the console and restart npm start once.",
