@@ -135,7 +135,10 @@ export async function startUiSession(options = {}) {
 		executablePath: CHROME_PATH,
 		headless: options.headless !== false,
 	});
-	const context = await browser.newContext({ viewport: options.viewport ?? { width: 1280, height: 900 } });
+	const context = await browser.newContext({
+		viewport: options.viewport ?? { width: 1280, height: 900 },
+		locale: "zh-CN",
+	});
 	const page = await context.newPage();
 
 	const pageErrors = [];
