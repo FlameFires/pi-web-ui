@@ -12,6 +12,7 @@ import {
 } from "../../server/universal/index.js";
 import "../../server/markers/index.js";
 import type { ServerMessage } from "../../server/protocol.js";
+import type { AgentEventSink } from "../../server/universal/driver-base.js";
 import { foldSnapshotFrames } from "../helpers/snapshot-frames.js";
 
 describe("Universal Agent 底座体系单测", () => {
@@ -256,6 +257,156 @@ describe("Universal Agent 底座体系单测", () => {
 				expect(toolResultMsg).toBeDefined();
 				expect(toolResultMsg?.toolName || toolResultMsg?.toolCallId).toBeDefined();
 			}
+
+			session.dispose();
+		});
+
+		it("把原生子代理 sink 映射成只读子会话，并支持套娃与只读守卫", async () => {
+			class NativeSubagentDriver extends MockAgentDriver {
+				override async createSession() {
+					return "root-1";
+				}
+
+				override async sendPrompt(_prompt: string, _attachments: any, sink: AgentEventSink): Promise<void> {
+					const child = sink.onSubagentSpawned?.({
+						sessionId: "child-1",
+						parentSessionId: "root-1",
+						title: "Child",
+						description: "explore",
+						state: { state: "running" },
+					});
+					child?.onMessage?.({
+						messageId: "in-child",
+						senderSessionId: "root-1",
+						recipientSessionId: "child-1",
+						content: [{ type: "text", text: "do it" }],
+					});
+					child?.onTextDelta("child text");
+					child?.onToolStart("ct-1", "bash", { command: "ls" });
+					child?.onToolEnd("ct-1", { output: "ok" });
+					const grand = child?.onSubagentSpawned?.({
+						sessionId: "grand-1",
+						parentSessionId: "child-1",
+						title: "Grand",
+						description: "test",
+						state: { state: "running" },
+					});
+					grand?.onTextDelta("grand text");
+					grand?.onState({
+						sessionId: "grand-1",
+						parentSessionId: "child-1",
+						state: { state: "idle", stopReason: "end_turn" },
+					});
+					child?.onState({
+						sessionId: "child-1",
+						parentSessionId: "root-1",
+						state: { state: "idle", stopReason: "end_turn" },
+					});
+					sink.onSubagentMessage?.({
+						messageId: "launch-1",
+						senderSessionId: "root-1",
+						recipientSessionId: "child-1",
+						content: [{ type: "text", text: "do it" }],
+					});
+					sink.onSubagentMessage?.({
+						messageId: "reply-1",
+						senderSessionId: "child-1",
+						recipientSessionId: "root-1",
+						content: [{ type: "text", text: "done" }],
+					});
+					sink.onApprovalRequest?.("perm-1", "bash", { command: "rm -rf tmp" }, { subagentTitle: "Child" });
+					sink.onTextDelta("main answer");
+					sink.onTurnComplete({});
+				}
+			}
+
+			const sent: ServerMessage[] = [];
+			const session = new UniversalSession({
+				clientId: "test-native-subagents",
+				cwd: tempDir,
+				send: (msg) => sent.push(msg),
+				store: new UniversalSessionStore(tempDir),
+				driver: new NativeSubagentDriver(tempDir),
+			});
+			await session.prompt("start");
+
+			const convFrames = sent.filter((m) => m.type === "conversations");
+			const convFrame = convFrames.at(-1) as Extract<ServerMessage, { type: "conversations" }> | undefined;
+			expect(convFrame).toBeDefined();
+			const rootId = convFrame?.activeId ?? "";
+			const childSummary = convFrame?.conversations.find((c) => c.id === "acp-sa-child-1");
+			expect(childSummary).toMatchObject({
+				isSubagent: true,
+				parentId: rootId,
+				readOnly: true,
+				isStreaming: false,
+			});
+			const grandSummary = convFrame?.conversations.find((c) => c.id === "acp-sa-grand-1");
+			expect(grandSummary).toMatchObject({ isSubagent: true, parentId: "acp-sa-child-1", readOnly: true });
+
+			const childMsgs = session.getMessagesOfConversation("acp-sa-child-1") ?? [];
+			expect(
+				childMsgs.some((m) => m.role === "user" && m.content.some((b) => b.type === "text" && b.text === "do it")),
+			).toBe(true);
+			expect(
+				childMsgs.some(
+					(m) =>
+						m.role === "assistant" && m.content.some((b) => b.type === "text" && String(b.text).includes("child text")),
+				),
+			).toBe(true);
+			expect(childMsgs.some((m) => m.role === "toolResult" && m.toolCallId === "ct-1")).toBe(true);
+
+			const grandMsgs = session.getMessagesOfConversation("acp-sa-grand-1") ?? [];
+			expect(
+				grandMsgs.some(
+					(m) =>
+						m.role === "assistant" && m.content.some((b) => b.type === "text" && String(b.text).includes("grand text")),
+				),
+			).toBe(true);
+			const grandCard = childMsgs
+				.flatMap((m) => m.content)
+				.find(
+					(b) =>
+						b.type === "toolCall" &&
+						b.name === "conversation" &&
+						String(b.argumentsText ?? "").includes("acp-sa-grand-1"),
+				);
+			expect(grandCard).toBeDefined();
+
+			const rootMsgs = session.getMessagesOfConversation(rootId) ?? [];
+			const card = rootMsgs
+				.flatMap((m) => m.content)
+				.find(
+					(b) =>
+						b.type === "toolCall" &&
+						b.name === "conversation" &&
+						String(b.argumentsText ?? "").includes("acp-sa-child-1"),
+				);
+			expect(card).toBeDefined();
+			const cardResult = rootMsgs.find((m) => m.role === "toolResult" && m.toolCallId === "sa-child-1");
+			expect(cardResult?.content[0]).toMatchObject({ type: "text", text: "done" });
+			// 子代理的工具调用只属于子会话，不能混进主会话。
+			expect(rootMsgs.some((m) => m.content.some((b) => b.type === "toolCall" && b.id === "ct-1"))).toBe(false);
+
+			const approvalFrame = sent.find((m) => m.type === "tool_approval_pending");
+			expect(approvalFrame).toMatchObject({
+				conversationTitle: "Child",
+				reason: expect.stringContaining("Child"),
+			});
+
+			await session.switchConversation("acp-sa-child-1");
+			const childState = foldSnapshotFrames(sent);
+			expect(childState?.readOnly).toBe(true);
+			expect(
+				childState?.messages.some((m) =>
+					m.content.some((b) => b.type === "text" && String(b.text).includes("child text")),
+				),
+			).toBe(true);
+
+			const before = session.getMessagesOfConversation("acp-sa-child-1")?.length ?? 0;
+			await session.prompt("should be rejected");
+			expect(session.getMessagesOfConversation("acp-sa-child-1")?.length).toBe(before);
+			expect(sent.some((m) => m.type === "notice" && m.level === "warning")).toBe(true);
 
 			session.dispose();
 		});

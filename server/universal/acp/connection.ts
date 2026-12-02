@@ -22,7 +22,7 @@ export type {
 
 const DEFAULT_PROTOCOL_VERSION = 1;
 
-const DEFAULT_CLIENT_CAPABILITIES: AcpClientCapabilities = {
+export const DEFAULT_CLIENT_CAPABILITIES: AcpClientCapabilities = {
 	elicitation: { form: {} },
 	_meta: { elicitation: { form: {} }, "terminal-auth": true },
 };

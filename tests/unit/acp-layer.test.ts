@@ -26,11 +26,13 @@ import {
 	type AcpServerRequest,
 	type AcpUpdateContext,
 } from "../../server/universal/acp/index.js";
-import type { AgentCapabilities, AgentEventSink } from "../../server/universal/driver-base.js";
+import type { AgentCapabilities, AgentEventSink, AgentSubagentSink } from "../../server/universal/driver-base.js";
 
 function makeFakeChild(
 	onMessage?: (message: any, child: ReturnType<typeof makeFakeChild>) => unknown | Promise<unknown>,
 ) {
+	// `session/update` carries the session id the adapter opened; track it like the real CLI does.
+	let activeSessionId = "sess-1";
 	const child = Object.assign(new EventEmitter(), {
 		stdin: new PassThrough(),
 		stdout: new PassThrough(),
@@ -41,7 +43,7 @@ function makeFakeChild(
 		emitJson(payload: Record<string, unknown>) {
 			child.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...payload })}\n`);
 		},
-		emitUpdate(update: Record<string, unknown>, sessionId = "sess-1") {
+		emitUpdate(update: Record<string, unknown>, sessionId = activeSessionId) {
 			child.emitJson({ method: "session/update", params: { sessionId, update } });
 		},
 	});
@@ -52,6 +54,9 @@ function makeFakeChild(
 			child.messages.push(message);
 			if (onMessage) {
 				void Promise.resolve(onMessage(message, child)).then((result) => {
+					if (result && typeof result === "object" && typeof (result as any).sessionId === "string") {
+						activeSessionId = (result as any).sessionId;
+					}
 					if (result !== undefined && message.id !== undefined && message.method !== undefined) {
 						if (result && typeof result === "object" && "__rpcError" in (result as any)) {
 							child.emitJson({ id: message.id, error: (result as any).__rpcError });
@@ -79,6 +84,19 @@ function makeSink(overrides: Partial<AgentEventSink> = {}) {
 		onSessionStarted: vi.fn(),
 		...overrides,
 	};
+}
+
+function makeSubagentSink() {
+	return {
+		onState: vi.fn(),
+		onTextDelta: vi.fn(),
+		onThinkingDelta: vi.fn(),
+		onToolStart: vi.fn(),
+		onToolUpdate: vi.fn(),
+		onToolEnd: vi.fn(),
+		onMessage: vi.fn(),
+		onSubagentSpawned: vi.fn(),
+	} satisfies AgentSubagentSink;
 }
 
 class TestAcpDriver extends AcpAgentDriver {
@@ -656,5 +674,188 @@ describe("AcpAgentDriver", () => {
 
 		expect(await driver.forkSession("sess-1")).toBe("");
 		expect(unsupportedChild.messages.some((m) => m.method === "session/fork")).toBe(false);
+	});
+
+	it("routes native subagent traffic to the child sink, including a nested grandchild", async () => {
+		let pendingPromptId: number | undefined;
+		const child = makeFakeChild((msg) => {
+			if (msg.method === "initialize") return { protocolVersion: 1, agentCapabilities: { loadSession: true } };
+			if (msg.method === "session/new") return { sessionId: "root-1" };
+			if (msg.method === "session/prompt") {
+				pendingPromptId = msg.id;
+				child.emitUpdate(
+					{
+						sessionUpdate: "subagent_update",
+						sessionId: "child-1",
+						title: "Explore",
+						description: "explore",
+						state: { state: "running" },
+					},
+					"root-1",
+				);
+				child.emitUpdate(
+					{
+						sessionUpdate: "session_message",
+						messageId: "launch-1",
+						senderSessionId: "root-1",
+						recipientSessionId: "child-1",
+						content: [{ type: "text", text: "do it" }],
+					},
+					"root-1",
+				);
+				child.emitUpdate(
+					{
+						sessionUpdate: "session_message",
+						messageId: "launch-1",
+						senderSessionId: "root-1",
+						recipientSessionId: "child-1",
+						content: [{ type: "text", text: "do it" }],
+					},
+					"child-1",
+				);
+				child.emitUpdate(
+					{ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "child text" } },
+					"child-1",
+				);
+				child.emitUpdate(
+					{
+						sessionUpdate: "tool_call",
+						toolCallId: "ct-1",
+						title: "bash",
+						rawInput: { command: "ls" },
+						status: "in_progress",
+					},
+					"child-1",
+				);
+				child.emitUpdate(
+					{
+						sessionUpdate: "tool_call_update",
+						toolCallId: "ct-1",
+						status: "completed",
+						content: [{ type: "text", text: "ok" }],
+					},
+					"child-1",
+				);
+				child.emitUpdate(
+					{
+						sessionUpdate: "subagent_update",
+						sessionId: "grand-1",
+						title: "Grand",
+						description: "test",
+						state: { state: "running" },
+					},
+					"child-1",
+				);
+				child.emitUpdate(
+					{ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "grand text" } },
+					"grand-1",
+				);
+				child.emitUpdate(
+					{
+						sessionUpdate: "subagent_update",
+						sessionId: "child-1",
+						state: { state: "idle", stopReason: "end_turn" },
+					},
+					"root-1",
+				);
+				child.emitUpdate(
+					{
+						sessionUpdate: "session_message",
+						messageId: "reply-1",
+						senderSessionId: "child-1",
+						recipientSessionId: "root-1",
+						content: [{ type: "text", text: "done" }],
+					},
+					"root-1",
+				);
+				return undefined;
+			}
+			return undefined;
+		});
+		spawnMock.mockReturnValueOnce(child);
+
+		const childSink = makeSubagentSink();
+		const grandSink = makeSubagentSink();
+		childSink.onSubagentSpawned.mockReturnValue(grandSink);
+		const onSubagentSpawned = vi.fn().mockReturnValue(childSink);
+		const onSubagentMessage = vi.fn();
+		const onSubagentReset = vi.fn();
+		const sink = makeSink({
+			onSubagentSpawned,
+			onSubagentMessage,
+			onSubagentReset,
+		} as Partial<AgentEventSink>);
+
+		const driver = new TestAcpDriver(process.cwd());
+		const done = driver.sendPrompt("run", undefined, sink as unknown as AgentEventSink);
+		await vi.waitFor(() => expect(pendingPromptId).toBeDefined());
+		child.emitJson({ id: pendingPromptId, result: { stopReason: "end_turn" } });
+		await done;
+
+		expect(onSubagentReset).toHaveBeenCalled();
+		expect(onSubagentSpawned).toHaveBeenCalledWith(
+			expect.objectContaining({ sessionId: "child-1", parentSessionId: "root-1", title: "Explore" }),
+		);
+		expect(childSink.onMessage).toHaveBeenCalledWith(
+			expect.objectContaining({ senderSessionId: "root-1", recipientSessionId: "child-1" }),
+		);
+		expect(childSink.onTextDelta).toHaveBeenCalledWith("child text");
+		expect(childSink.onToolStart).toHaveBeenCalledWith("ct-1", "bash", { command: "ls" });
+		expect(childSink.onToolEnd).toHaveBeenCalledWith("ct-1", { output: "ok" });
+		expect(childSink.onState).toHaveBeenCalledWith(
+			expect.objectContaining({ state: { state: "idle", stopReason: "end_turn" } }),
+		);
+		expect(childSink.onSubagentSpawned).toHaveBeenCalledWith(
+			expect.objectContaining({ sessionId: "grand-1", parentSessionId: "child-1" }),
+		);
+		expect(grandSink.onTextDelta).toHaveBeenCalledWith("grand text");
+		// 子会话的文本/工具不能落到主会话；主会话只收到两条 session_message 视图。
+		expect(sink.onTextDelta).not.toHaveBeenCalled();
+		expect(sink.onToolStart).not.toHaveBeenCalled();
+		expect(onSubagentMessage).toHaveBeenCalledTimes(2);
+	});
+
+	it("rebuilds replayed child history without replaying the root transcript", async () => {
+		const childSink = makeSubagentSink();
+		const onSubagentSpawned = vi.fn().mockReturnValue(childSink);
+		const onSubagentReset = vi.fn();
+		const sink = makeSink({ onSubagentSpawned, onSubagentReset } as Partial<AgentEventSink>);
+		const child = makeFakeChild((msg) => {
+			if (msg.method === "initialize") return { protocolVersion: 1, agentCapabilities: { loadSession: true } };
+			if (msg.method === "session/load") {
+				child.emitUpdate(
+					{
+						sessionUpdate: "subagent_update",
+						sessionId: "child-1",
+						title: "Replayed",
+						description: "explore",
+						state: { state: "running" },
+					},
+					"root-1",
+				);
+				child.emitUpdate(
+					{ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "replayed root" } },
+					"root-1",
+				);
+				child.emitUpdate(
+					{ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "replayed child" } },
+					"child-1",
+				);
+				return { sessionId: "root-1" };
+			}
+			if (msg.method === "session/prompt") return { stopReason: "end_turn" };
+			return undefined;
+		});
+		spawnMock.mockReturnValueOnce(child);
+
+		const driver = new TestAcpDriver(process.cwd());
+		await driver.resumeSession("root-1");
+		await driver.sendPrompt("run", undefined, sink as unknown as AgentEventSink);
+
+		expect(onSubagentReset).toHaveBeenCalled();
+		expect(childSink.onTextDelta).toHaveBeenCalledWith("replayed child");
+		// 主会话自己的历史已经在 keel 自己的转录里，重放不能再来一遍。
+		expect(sink.onTextDelta).not.toHaveBeenCalled();
+		expect(driver.customUpdates.some((entry) => entry.replaying)).toBe(true);
 	});
 });

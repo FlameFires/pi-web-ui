@@ -38,7 +38,7 @@ export function App() {
 	const t = useT();
 	const { locale } = useI18n();
 	const { chat, send, dismissNotice, pushNotice, terminal } = useChat();
-	const sharedReadOnly = chat.state?.sharedConversation?.readOnly === true;
+	const sharedReadOnly = chat.state?.sharedConversation?.readOnly === true || chat.state?.readOnly === true;
 	const quickSeedRef = useRef(false);
 	// 插件通用 toast：plugin-host 会在无 notifyAction 依赖时 dispatch "pi-web-ui:toast"，接到全局 NoticeToast
 	useEffect(() => {

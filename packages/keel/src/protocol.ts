@@ -965,6 +965,8 @@ export interface EngineStatus {
 export interface UiState {
 	nativeCli?: NativeCliConversation;
 	sharedConversation?: { owner: string; conversationId: string; readOnly?: boolean } | null;
+	/** The active conversation itself is view only (native subagent transcript). */
+	readOnly?: boolean;
 	clientId: string;
 	cwd: string;
 	sessionId: string;
@@ -2694,6 +2696,8 @@ export interface ConversationSummary {
 	isStreaming: boolean;
 	completionPending?: boolean;
 	isSubagent: boolean;
+	/** Native subagent sessions are view only: the client cannot prompt them. */
+	readOnly?: boolean;
 	agentPreset?: string;
 	presetLocked?: boolean;
 	/** 私聊会话绑定的 Bot（普通对话 + Bot 身份）；普通对话/群任务无此字段。 */

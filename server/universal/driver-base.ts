@@ -42,6 +42,54 @@ export interface AgentTurnMeta {
 	contextWindow?: number;
 }
 
+/** One engine-side work state of a native subagent (ACP `subagent_update.state`). */
+export interface AgentSubagentState {
+	state: string;
+	stopReason?: string;
+	error?: { code?: number; message?: string };
+}
+
+/** The engine's labels and work state for one native subagent session. */
+export interface AgentSubagentInfo {
+	/** The child's engine-side session id; stable across delegations and replays. */
+	sessionId: string;
+	/** The session that announced it (the root session or another subagent). */
+	parentSessionId: string;
+	title?: string;
+	description?: string;
+	cwd?: string | null;
+	state?: AgentSubagentState;
+	/** True while replaying history during `session/load`; the host must not treat it as live. */
+	replaying?: boolean;
+}
+
+/** A `session_message` view: one entry in the transcript of the session named by its outer update. */
+export interface AgentSubagentMessage {
+	messageId?: string;
+	senderSessionId?: string;
+	recipientSessionId?: string;
+	senderMessageId?: string;
+	recipientMessageId?: string;
+	content: unknown[];
+	replaying?: boolean;
+}
+
+/**
+ * The event sink for one native subagent conversation. The engine routes the child's own
+ * `session/update`s here; the host builds that subagent's transcript and its own child cards.
+ */
+export interface AgentSubagentSink {
+	onState(info: AgentSubagentInfo): void;
+	onTextDelta(delta: string): void;
+	onThinkingDelta(delta: string): void;
+	onToolStart(callId: string, toolName: string, args: Record<string, unknown>): void;
+	onToolUpdate?(callId: string, outputDelta: string): void;
+	onToolEnd(callId: string, result: { output?: string; error?: string }): void;
+	onMessage?(message: AgentSubagentMessage): void;
+	/** A grandchild was announced on this subagent's session. */
+	onSubagentSpawned?(info: AgentSubagentInfo): AgentSubagentSink | undefined;
+}
+
 export interface AgentEventSink {
 	onSessionStarted?(sessionId: string): void;
 	onTextDelta(delta: string): void;
@@ -64,6 +112,22 @@ export interface AgentEventSink {
 	onError(err: Error | string): void;
 
 	/**
+	 * A native subagent was announced on the main session (`ACP subagent_update`).
+	 * The returned sink receives that child's own traffic; nested children recurse through
+	 * {@link AgentSubagentSink.onSubagentSpawned}.
+	 */
+	onSubagentSpawned?(info: AgentSubagentInfo): AgentSubagentSink | undefined;
+
+	/** A `session_message` view landing in the main session's transcript. */
+	onSubagentMessage?(message: AgentSubagentMessage): void;
+
+	/**
+	 * A history replay (`session/load`) starts: discard the host-side child state it will rebuild.
+	 * Called before the load request so replayed announcements cannot duplicate live children.
+	 */
+	onSubagentReset?(): void;
+
+	/**
 	 * Explicit opt-in for permission prompts. A `typeof onApprovalRequest === "function"`
 	 * check is not reliable here: the session wraps the sink in a Proxy whose `get` trap
 	 * returns a function for *every* key, so a sink without approval wiring would still
@@ -80,7 +144,7 @@ export interface AgentEventSink {
 		requestId: string,
 		toolName: string,
 		params: Record<string, unknown>,
-		options?: { suggestions?: unknown[] },
+		options?: { suggestions?: unknown[]; subagentSessionId?: string; subagentTitle?: string },
 	): void;
 }
 

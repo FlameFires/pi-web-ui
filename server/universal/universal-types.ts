@@ -46,6 +46,10 @@ export interface UniversalConversation {
 	subagentModel?: string;
 	subagentHandoffTo?: string[];
 	subagentHandoffFrom?: string[];
+	/** True for a native (engine-side) subagent session: view only, never prompted by the client. */
+	subagentReadOnly?: boolean;
+	/** The engine could no longer observe a live child (ACP `state: unknown`). */
+	subagentUnknown?: boolean;
 }
 
 export interface ActiveTurnState {

@@ -21,7 +21,7 @@ import { questionsFromMessage } from "./conversation-communication.js";
 import { Value } from "typebox/value";
 export { CONVERSATION_TOOL_NAME } from "./tool-names.js";
 
-export type SubagentState = "running" | "queued" | "done" | "canceled";
+export type SubagentState = "running" | "queued" | "done" | "canceled" | "unknown";
 
 /** 单次派发的扇出上限：超过就分多次调用，避免一次调用把并发预算挤爆。 */
 export const SUBAGENT_FANOUT_MAX = 16;

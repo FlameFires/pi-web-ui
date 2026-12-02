@@ -1,4 +1,4 @@
-export { AcpConnection, AcpRpcError } from "./connection.js";
+export { AcpConnection, AcpRpcError, DEFAULT_CLIENT_CAPABILITIES } from "./connection.js";
 export {
 	ensureAcpAdapterLaunch,
 	hasAcpAdapterAvailable,

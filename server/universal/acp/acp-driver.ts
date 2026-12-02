@@ -1,5 +1,13 @@
 import type { PromptAttachment, SlashCommandInfo } from "../../protocol.js";
-import { BaseAgentDriver, type AgentEventSink, type AgentTurnUsage, type InternalMcpEndpoint } from "../driver-base.js";
+import {
+	BaseAgentDriver,
+	type AgentEventSink,
+	type AgentSubagentInfo,
+	type AgentSubagentMessage,
+	type AgentSubagentSink,
+	type AgentTurnUsage,
+	type InternalMcpEndpoint,
+} from "../driver-base.js";
 import { spawnChildPiped } from "../../spawn-child.js";
 import { collectEnabledMcpServers, withInternalMcpServer } from "../engine-mcp.js";
 import { AcpConnection, AcpRpcError } from "./connection.js";
@@ -92,6 +100,46 @@ function mergeAcpUsage(prev: AgentTurnUsage | undefined, next: AgentTurnUsage | 
 				? { costUSD: prev.costUSD, ...(prev.costBasis ? { costBasis: prev.costBasis } : {}) }
 				: {}),
 	};
+}
+
+/**
+ * Merge one `subagent_update` patch into the labels/state the host already has.
+ * Omitted fields preserve the previous value (ACP's patch rules); a `null` clears it.
+ */
+function mergeSubagentInfo(
+	prev: AgentSubagentInfo | undefined,
+	update: Record<string, any>,
+	parentSessionId: string,
+	replaying: boolean,
+): AgentSubagentInfo {
+	const next: AgentSubagentInfo = {
+		sessionId: String(update.sessionId),
+		parentSessionId,
+		replaying,
+	};
+	if ("title" in update) next.title = typeof update.title === "string" ? update.title : undefined;
+	else if (prev?.title !== undefined) next.title = prev.title;
+	if ("description" in update)
+		next.description = typeof update.description === "string" ? update.description : undefined;
+	else if (prev?.description !== undefined) next.description = prev.description;
+	if ("cwd" in update) next.cwd = typeof update.cwd === "string" ? update.cwd : null;
+	else if (prev && "cwd" in prev) next.cwd = prev.cwd;
+	if (update.state && typeof update.state === "object") next.state = update.state;
+	else if (prev?.state) next.state = prev.state;
+	return next;
+}
+
+function subagentMessageFromUpdate(update: Record<string, any>, replaying: boolean): AgentSubagentMessage {
+	const message: AgentSubagentMessage = {
+		content: Array.isArray(update.content) ? update.content : [],
+		replaying,
+	};
+	if (typeof update.messageId === "string") message.messageId = update.messageId;
+	if (typeof update.senderSessionId === "string") message.senderSessionId = update.senderSessionId;
+	if (typeof update.recipientSessionId === "string") message.recipientSessionId = update.recipientSessionId;
+	if (typeof update.senderMessageId === "string") message.senderMessageId = update.senderMessageId;
+	if (typeof update.recipientMessageId === "string") message.recipientMessageId = update.recipientMessageId;
+	return message;
 }
 
 /**
@@ -392,6 +440,9 @@ export abstract class AcpAgentDriver extends BaseAgentDriver {
 		const startedTools = new Set<string>();
 		const endedTools = new Set<string>();
 		const pendingAsyncElicitations = new Set<Promise<{ replyText: string | null }>>();
+		/** Native subagent sessions announced on this connection, by child session id. */
+		const subagentSinks = new Map<string, AgentSubagentSink>();
+		const subagentInfo = new Map<string, AgentSubagentInfo>();
 
 		const noteSession = (sessionId: unknown) => {
 			if (typeof sessionId !== "string" || !sessionId || this.sessionId === sessionId) return;
@@ -424,6 +475,9 @@ export abstract class AcpAgentDriver extends BaseAgentDriver {
 			const toolCall = params.toolCall ?? {};
 			const toolName = extractAcpToolName(toolCall);
 			const toolArgs = extractAcpToolArgs(toolCall);
+			const childSessionId =
+				typeof params.sessionId === "string" && params.sessionId !== run.sessionId ? params.sessionId : undefined;
+			const childInfo = childSessionId ? subagentInfo.get(childSessionId) : undefined;
 			const decision = await new Promise<"approve" | "edit" | "deny" | "cancel">((resolve) => {
 				const done = (value: "approve" | "edit" | "deny" | "cancel") => {
 					controller.signal.removeEventListener("abort", onAbort);
@@ -435,6 +489,14 @@ export abstract class AcpAgentDriver extends BaseAgentDriver {
 				run.pendingApprovals.set(requestId, { params, resolve: done });
 				sink.onApprovalRequest!(requestId, toolName, toolArgs, {
 					...(Array.isArray(params.options) ? { suggestions: params.options } : {}),
+					...(childSessionId
+						? {
+								subagentSessionId: childSessionId,
+								...(childInfo?.title || childInfo?.description
+									? { subagentTitle: childInfo.title ?? childInfo.description }
+									: {}),
+							}
+						: {}),
 				});
 			});
 			run.connection.finishQuestionController(controller);
@@ -490,6 +552,26 @@ export abstract class AcpAgentDriver extends BaseAgentDriver {
 			throw new AcpRpcError(`Unsupported ${this.acpLabel} request: ${request.method}`, -32601);
 		};
 
+		/**
+		 * ACP `subagent_update`: the first one announces a child session on `parentSessionId`;
+		 * later ones patch its labels/state. The host returns the sink that owns that child's
+		 * transcript; nested announcements recurse through the child sink.
+		 */
+		const handleSubagentUpdate = (update: Record<string, any>, parentSessionId: string) => {
+			const childSessionId = typeof update.sessionId === "string" ? update.sessionId : "";
+			if (!childSessionId) return;
+			const merged = mergeSubagentInfo(subagentInfo.get(childSessionId), update, parentSessionId, replaying);
+			subagentInfo.set(childSessionId, merged);
+			let childSink = subagentSinks.get(childSessionId);
+			if (!childSink) {
+				const parentSink = parentSessionId === run.sessionId ? sink : subagentSinks.get(parentSessionId);
+				childSink = parentSink?.onSubagentSpawned?.(merged);
+				if (!childSink) return;
+				subagentSinks.set(childSessionId, childSink);
+			}
+			childSink.onState(merged);
+		};
+
 		const connection = new AcpConnection(
 			spawned.child,
 			spawned,
@@ -498,10 +580,62 @@ export abstract class AcpAgentDriver extends BaseAgentDriver {
 				if (run.cancelled || settled || method !== "session/update") return;
 				const update = params.update ?? {};
 				const kind = update.sessionUpdate;
-				if (replaying && kind !== "available_commands_update") {
-					this.onCustomUpdate(update, { sessionId: run.sessionId, replaying, sink });
+				const outerSessionId =
+					typeof params.sessionId === "string" && params.sessionId ? params.sessionId : run.sessionId;
+				const isRootSession = outerSessionId === run.sessionId;
+
+				if (kind === "subagent_update") {
+					handleSubagentUpdate(update, outerSessionId);
 					return;
 				}
+
+				// Traffic of a native child session goes to that child's transcript. The RFD
+				// forbids guessing a parent, so an unannounced child is dropped.
+				if (!isRootSession) {
+					const childSink = subagentSinks.get(outerSessionId);
+					if (!childSink) return;
+					if (kind === "agent_message_chunk" && typeof update.content?.text === "string") {
+						childSink.onTextDelta(update.content.text);
+					} else if (kind === "agent_thought_chunk" && typeof update.content?.text === "string") {
+						childSink.onThinkingDelta(update.content.text);
+					} else if (kind === "tool_call") {
+						const id = String(update.toolCallId ?? "");
+						if (id) childSink.onToolStart(id, extractAcpToolName(update), extractAcpToolArgs(update));
+					} else if (kind === "tool_call_update") {
+						const id = String(update.toolCallId ?? "");
+						if (!id) return;
+						if (update.status === "completed" || update.status === "failed") {
+							childSink.onToolEnd(id, extractAcpToolOutput(update, this.name));
+						} else if (typeof childSink.onToolUpdate === "function") {
+							const partial = extractAcpToolOutput(update, this.name);
+							if (partial.output) childSink.onToolUpdate(id, partial.output);
+						} else {
+							childSink.onToolStart(id, extractAcpToolName(update), extractAcpToolArgs(update));
+						}
+					} else if (kind === "session_message") {
+						childSink.onMessage?.(subagentMessageFromUpdate(update, replaying));
+					}
+					return;
+				}
+
+				if (replaying) {
+					// The root transcript is already in the host's own message store; only native
+					// child history is rebuilt from this replay (handled above by session id).
+					if (kind === "available_commands_update" && Array.isArray(update.availableCommands)) {
+						this.nativeSlashCommands = update.availableCommands
+							.filter((command: any) => typeof command?.name === "string" && command.name.trim())
+							.map((command: any) => ({
+								name: String(command.name),
+								...(typeof command.description === "string" ? { description: command.description } : {}),
+								...(command.input && typeof command.input === "object" ? { input: command.input } : {}),
+							}));
+						this.slashCommandsChanged = true;
+					} else {
+						this.onCustomUpdate(update, { sessionId: outerSessionId, replaying, sink });
+					}
+					return;
+				}
+
 				if (kind === "agent_message_chunk" && typeof update.content?.text === "string") {
 					sink.onTextDelta(update.content.text);
 				} else if (kind === "agent_thought_chunk" && typeof update.content?.text === "string") {
@@ -549,8 +683,10 @@ export abstract class AcpAgentDriver extends BaseAgentDriver {
 							...(command.input && typeof command.input === "object" ? { input: command.input } : {}),
 						}));
 					this.slashCommandsChanged = true;
+				} else if (kind === "session_message") {
+					sink.onSubagentMessage?.(subagentMessageFromUpdate(update, false));
 				} else {
-					this.onCustomUpdate(update, { sessionId: run.sessionId, replaying, sink });
+					this.onCustomUpdate(update, { sessionId: outerSessionId, replaying, sink });
 				}
 			},
 			handleRequest,
@@ -563,6 +699,11 @@ export abstract class AcpAgentDriver extends BaseAgentDriver {
 			const mcpServers = this.getMcpServers(cwd);
 			const sessionParams = this.getSessionParams(cwd, mcpServers);
 			const canLoadSession = initResult.agentCapabilities?.loadSession !== false;
+			// A new engine session or a load both discard the host-side child state: the load
+			// replays children parent-first, and a new session has none.
+			sink.onSubagentReset?.();
+			subagentSinks.clear();
+			subagentInfo.clear();
 			let sessionResult: Record<string, any>;
 			if (this.sessionId && canLoadSession) {
 				replaying = true;

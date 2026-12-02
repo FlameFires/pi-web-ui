@@ -122,6 +122,10 @@ describe("ClaudeAcpDriver", () => {
 
 		expect(driver.id).toBe("claude-code");
 		expect(driver.capabilities.nativeAskUser).toBe(true);
+		expect(driver.capabilities.supportsSubagents).toBe(true);
+		expect(child.messages.find((m) => m.method === "initialize")?.params?.clientCapabilities).toMatchObject({
+			subagents: {},
+		});
 		expect(spawnMock.mock.calls[0]?.[0]).toBe("node");
 		expect(spawnMock.mock.calls[0]?.[1]).toEqual(["/bin/claude-agent-acp"]);
 		expect(spawnMock.mock.calls[0]?.[2]?.env?.ANTHROPIC_MODEL).toBe("sonnet");

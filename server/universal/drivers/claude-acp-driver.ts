@@ -1,10 +1,12 @@
 import type { AgentCapabilities, DriverModelInfo } from "../driver-base.js";
 import {
 	AcpAgentDriver,
+	DEFAULT_CLIENT_CAPABILITIES,
 	ensureAcpAdapterLaunch,
 	hasAcpAdapterAvailable,
 	resolveAcpAdapterLaunch,
 	type AcpConnection,
+	type AcpInitializeOptions,
 	type AcpInitializeResult,
 	type AcpLaunchSpec,
 } from "../acp/index.js";
@@ -53,7 +55,7 @@ export class ClaudeAcpDriver extends AcpAgentDriver {
 		supportsThinkingLevels: true,
 		supportsAskUser: true,
 		nativeAskUser: true,
-		supportsSubagents: false,
+		supportsSubagents: true,
 		mcpTransport: "http",
 		systemPromptChannel: "turn-prefix",
 	};
@@ -73,6 +75,16 @@ export class ClaudeAcpDriver extends AcpAgentDriver {
 
 	protected override get acpLabel(): string {
 		return "Claude ACP";
+	}
+
+	/**
+	 * Opt in to ACP native subagent child sessions (the RFD form). Older adapters ignore the
+	 * declaration, so Agent/Task stays an ordinary tool call and nothing else changes.
+	 */
+	protected override getInitializeOptions(): AcpInitializeOptions {
+		return {
+			clientCapabilities: { ...DEFAULT_CLIENT_CAPABILITIES, subagents: {} },
+		};
 	}
 
 	protected override getCurrentModel(): string {
