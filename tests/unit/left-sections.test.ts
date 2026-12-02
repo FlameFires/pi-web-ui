@@ -3,6 +3,8 @@ import {
 	LP_SECTION_DEFAULT_ORDER,
 	LP_SECTION_ENTRY_ID,
 	flexSectionKeys,
+	AGENTS_SECTION_ENTRY_ID,
+	isAgentsSectionShown,
 	isPluginSectionKey,
 	parseLpWeights,
 	planLeftSections,
@@ -12,6 +14,23 @@ import {
 } from "../../web/src/left-sections.js";
 
 const entry = (id: string, hidden = false) => ({ id, hidden });
+
+describe("智能体（Agents）分区显隐", () => {
+	it("旧布局快照里没有这条目时照常显示（fail-open）", () => {
+		expect(isAgentsSectionShown(undefined)).toBe(true);
+		expect(isAgentsSectionShown([entry("host:lp-projects")])).toBe(true);
+	});
+
+	it("布局页勾掉 host:lp-agents 即隐藏整块分区，重新勾上即恢复", () => {
+		expect(isAgentsSectionShown([entry(AGENTS_SECTION_ENTRY_ID, true)])).toBe(false);
+		expect(isAgentsSectionShown([entry(AGENTS_SECTION_ENTRY_ID, false)])).toBe(true);
+	});
+
+	it("分区显隐不走 flex 计划：隐藏后不会改变项目/群组/运行区的排序与分隔条", () => {
+		const plan = withDeviceGroupSection(planLeftSections([entry(AGENTS_SECTION_ENTRY_ID, true)]));
+		expect(plan.map((item) => item.key)).toEqual(["projects", "groups", "convs", "sessions"]);
+	});
+});
 
 describe("群组分区的拖动布局", () => {
 	it("群组位于项目之后，并与上下展开分区形成分隔条", () => {
