@@ -24,7 +24,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
-import { dirname, join } from "node:path";
+import { dirname, join, win32 } from "node:path";
 import { resolveDataDir } from "./uploads.js";
 import { runProcess } from "./run-process.js";
 
@@ -81,7 +81,7 @@ const CONFIG_FILE = "file-manager.json";
  * 新增一家 = 加一行（Total Commander 是 `totalcmd64.exe`，XYplorer 是 `xyplorer.exe`）。
  */
 const KNOWN_FILE_MANAGERS: Record<string, (exe: string) => string> = {
-	"dopusrt.exe": (exe) => join(dirname(exe), "dopus.exe"),
+	"dopusrt.exe": (exe) => win32.join(win32.dirname(exe), "dopus.exe"),
 };
 
 export interface FileManagerCommand {
@@ -116,7 +116,7 @@ export function writeFileManagerConfig(next: FileManagerCommand | null, dataDir 
 
 /** 读一个注册表键的默认值（`reg query <key> /ve`）。认不出 / 没有都回 null。 */
 export async function readRegistryDefault(key: string): Promise<string | null> {
-	const reg = process.env.SystemRoot ? join(process.env.SystemRoot, "System32", "reg.exe") : "reg.exe";
+	const reg = process.env.SystemRoot ? win32.join(process.env.SystemRoot, "System32", "reg.exe") : "reg.exe";
 	const result = await runProcess({ cmd: reg, args: ["query", key, "/ve"], timeoutMs: 4000 });
 	if (result.code !== 0) return null;
 	// 输出形如 `    (默认)    REG_SZ    值` / `    (Default)    REG_EXPAND_SZ    值`，取第一处值行。
@@ -130,6 +130,8 @@ export async function readRegistryDefault(key: string): Promise<string | null> {
  */
 export async function detectFileManagerOpener(
 	read: (key: string) => Promise<string | null> = readRegistryDefault,
+	/** 测试注入点：Windows 路径在本机之外（CI 跑 Linux）没有真实文件可查。 */
+	exists: (path: string) => boolean = existsSync,
 ): Promise<FileManagerCommand | null> {
 	const verb = await read("HKCR\\Folder\\shell");
 	if (!verb || /^none$/i.test(verb)) return null;
@@ -141,7 +143,7 @@ export async function detectFileManagerOpener(
 	const replacement = KNOWN_FILE_MANAGERS[exeName];
 	if (!replacement) return null;
 	const opener = replacement(path);
-	return existsSync(opener) ? { command: opener, args: [PATH_PLACEHOLDER] } : null;
+	return exists(opener) ? { command: opener, args: [PATH_PLACEHOLDER] } : null;
 }
 
 export interface RevealDeps {
@@ -176,7 +178,8 @@ export async function revealLaunch(absPath: string, isDir: boolean, deps: Reveal
 	if (!opener) return revealArgv(absPath, isDir, platform);
 	// 用户自己配的命令拿到的是**原始路径**（`/select={path}` 才能选中文件）；
 	// 只有探测来的替代管理器才因为「没有选中文件的命令行」退化成父目录。
-	const target = configured || isDir ? absPath : dirname(absPath);
+	// 这一段只在 Windows 上执行，路径规则必须用 win32 语义：宿主是 Linux 时 `dirname("D:\a\b")` 会给出 "."。
+	const target = configured || isDir ? absPath : win32.dirname(absPath);
 	return {
 		cmd: opener.command,
 		args: opener.args.map((arg) => arg.split(PATH_PLACEHOLDER).join(target)),

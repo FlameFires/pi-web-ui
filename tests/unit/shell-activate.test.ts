@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, win32 } from "node:path";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { hiddenConsoleArgs } from "../../shared/hide-console-windows.js";
 import {
@@ -162,8 +162,10 @@ describe("替代文件管理器：注册表裁定 + 配置覆盖", () => {
 	};
 
 	it("照默认动词查 command，再把 dopusrt.exe 换成能收路径的 dopus.exe", async () => {
-		await expect(detectFileManagerOpener(doRegistry)).resolves.toEqual({
-			command: mainExe,
+		// 主程序路径按 Windows 语义拼（CI 跑 Linux，`win32.join` 才是生产里那个结果）。
+		const expected = win32.join(win32.dirname(rtExe), "dopus.exe");
+		await expect(detectFileManagerOpener(doRegistry, () => true)).resolves.toEqual({
+			command: expected,
 			args: ["{path}"],
 		});
 	});
