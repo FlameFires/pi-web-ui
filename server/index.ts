@@ -21,6 +21,7 @@ import "../shared/hide-console-windows.js";
 import { migrateLegacyEnv } from "../shared/env-compat.js";
 migrateLegacyEnv();
 import { resolveDefaultDataDir } from "../shared/data-dir.js";
+import { detectFileManagerOpener, readFileManagerConfig, writeFileManagerConfig } from "./shell-activate.js";
 import { sleep } from "./async-utils.js";
 import * as compactionSidecar from "./compaction-state.js";
 import { UnifiedSessionIndex } from "./unified-sessions.js";
@@ -47,7 +48,7 @@ import { createServer, type IncomingMessage } from "node:http";
 import { proxyHttp, type ProxyHit } from "./http-proxy.js";
 import { saveSetupConfig } from "./setup-config.js";
 import { createConnection } from "node:net";
-import { basename, delimiter, join, resolve, sep } from "node:path";
+import { basename, delimiter, isAbsolute, join, resolve, sep } from "node:path";
 import { homedir } from "node:os";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { registerTtsRoutes } from "./tts-routes.js";
@@ -1288,6 +1289,34 @@ const BOOT_THEME_CATALOG_URL =
 		? OFFICIAL_THEME_CATALOG_URL
 		: process.env.KEEL_THEME_CATALOG_URL.trim();
 const bootThemeCatalogDisabled = !BOOT_THEME_CATALOG_URL || /^(0|off|false|no)$/i.test(BOOT_THEME_CATALOG_URL);
+
+// 「在文件管理器中显示」用哪个管理器：服务级系统集成配置（不是 per-client 设置），
+// 存 `<dataDir>/file-manager.json`；没有配置就回自动探测到的那个，供设置页回显。
+app.get("/api/file-manager", async (_req, res) => {
+	res.json({
+		configured: readFileManagerConfig(),
+		detected: await detectFileManagerOpener(),
+	});
+});
+app.put("/api/file-manager", (req, res) => {
+	const body = (req.body ?? {}) as { command?: unknown; args?: unknown };
+	const command = typeof body.command === "string" ? body.command.trim() : "";
+	if (!command) {
+		writeFileManagerConfig(null);
+		res.json({ ok: true, configured: null });
+		return;
+	}
+	const args = Array.isArray(body.args)
+		? body.args.filter((a): a is string => typeof a === "string" && a.trim().length > 0)
+		: [];
+	if (!isAbsolute(command)) {
+		res.status(400).json({ error: "command must be an absolute path" });
+		return;
+	}
+	const next = { command, args: args.length > 0 ? args : ["{path}"] };
+	writeFileManagerConfig(next);
+	res.json({ ok: true, configured: next });
+});
 
 app.get("/api/themes", (_req, res) => {
 	res.json({ themes: listThemes(BUILTIN_THEMES_DIR, USER_THEMES_DIR) });
