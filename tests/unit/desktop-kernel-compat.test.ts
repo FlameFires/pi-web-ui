@@ -22,7 +22,7 @@ describe("compareKernelCompat", () => {
 		).toEqual({ kind: "ok" });
 	});
 
-	it("内核协议与壳不一致（两个方向）→ 升级全局包", () => {
+	it("内核比壳旧 → 升级全局包；内核比壳新且 minShell 满足 → ok（允许全局内核独立演进）", () => {
 		// 壳新、内核旧
 		const older = DESKTOP_EXPECTED_PROTOCOL - 1;
 		expect(compareKernelCompat({ kernelProtocol: older, kernelMinShell: 1, shellCapability: 1 })).toMatchObject({
@@ -30,11 +30,11 @@ describe("compareKernelCompat", () => {
 			kernelProtocol: older,
 			shellProtocol: DESKTOP_EXPECTED_PROTOCOL,
 		});
-		// 内核比壳新（壳读不懂新协议，也只能升内核/升壳，而壳不可热更 → 归到升全局包）
+		// 纯壳模式下前端与后端同源在全局包里，内核协议高于壳构建基线且 minShell 满足时完全兼容，不逼迫壳发版
 		expect(
 			compareKernelCompat({ kernelProtocol: DESKTOP_EXPECTED_PROTOCOL + 1, kernelMinShell: 1, shellCapability: 1 }),
-		).toMatchObject({
-			kind: "upgrade-kernel",
+		).toEqual({
+			kind: "ok",
 		});
 	});
 

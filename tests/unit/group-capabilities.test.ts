@@ -16,16 +16,16 @@ describe("group-capabilities: Group Task Plan Lifecycle", () => {
 		expect(canExecuteGroupPlan(null)).toBe(true);
 		expect(canExecuteGroupPlan(undefined)).toBe(true);
 		expect(canExecuteGroupPlan({ state: "draft", steps: [] })).toBe(false);
-		expect(canExecuteGroupPlan({ state: "ready", steps: [{ id: "1", title: "Step 1" }] })).toBe(false);
-		expect(canExecuteGroupPlan({ state: "approved", steps: [{ id: "1", title: "Step 1" }] })).toBe(true);
+		expect(canExecuteGroupPlan({ state: "ready", steps: [{ id: "1", content: "Step 1" }] })).toBe(false);
+		expect(canExecuteGroupPlan({ state: "approved", steps: [{ id: "1", content: "Step 1" }] })).toBe(true);
 	});
 
 	it("validatePlanReadyForApproval checks state and steps strictly", () => {
 		expect(validatePlanReadyForApproval(null).ok).toBe(false);
-		expect(validatePlanReadyForApproval({ state: "draft", steps: [{ id: "1", title: "S1" }] }).ok).toBe(false);
-		expect(validatePlanReadyForApproval({ state: "approved", steps: [{ id: "1", title: "S1" }] }).ok).toBe(false);
+		expect(validatePlanReadyForApproval({ state: "draft", steps: [{ id: "1", content: "S1" }] }).ok).toBe(false);
+		expect(validatePlanReadyForApproval({ state: "approved", steps: [{ id: "1", content: "S1" }] }).ok).toBe(false);
 		expect(validatePlanReadyForApproval({ state: "ready", steps: [] }).ok).toBe(false);
-		expect(validatePlanReadyForApproval({ state: "ready", steps: [{ id: "1", title: "S1" }] }).ok).toBe(true);
+		expect(validatePlanReadyForApproval({ state: "ready", steps: [{ id: "1", content: "S1" }] }).ok).toBe(true);
 	});
 });
 

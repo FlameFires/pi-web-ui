@@ -336,4 +336,43 @@ describe("resolveToolHeadline — 元数据驱动关键信息统一提取", () =
 		expect(hl?.text).toBe("function resolveToolHeadline");
 		expect(hl?.className).toBe("toolcall-query");
 	});
+
+	it("Codex exec_command / write_stdin: 兼容 cmd 与 command，支持折叠预览与 title/path 回退", () => {
+		expect(toolArgHints('{"cmd":"pwd"}').command).toBe("pwd");
+		expect(toolArgHints('{"command":"npm test","cwd":"/repo"}').command).toBe("npm test");
+
+		const collapsed = resolveToolHeadline({
+			name: "exec_command",
+			argumentsText: '{"cmd":"git status -sb"}',
+			isCollapsed: true,
+		});
+		expect(collapsed).toEqual({
+			text: "git status -sb",
+			title: "git status -sb",
+			prefix: "$ ",
+			className: "toolcall-cmd",
+		});
+
+		const expanded = resolveToolHeadline({
+			name: "exec_command",
+			argumentsText: '{"cmd":"git status -sb"}',
+			isCollapsed: false,
+		});
+		expect(expanded).toBeNull();
+
+		const readAction = resolveToolHeadline({
+			name: "exec_command",
+			argumentsText: '{"path":"src/app.ts","title":"Read file \'src/app.ts\'"}',
+			isCollapsed: true,
+		});
+		expect(readAction?.text).toBe("src/app.ts");
+		expect(readAction?.className).toBe("toolcall-path");
+
+		const stdinHl = resolveToolHeadline({
+			name: "write_stdin",
+			argumentsText: '{"session_id":42,"chars":"y\\n"}',
+			isCollapsed: true,
+		});
+		expect(stdinHl?.text).toBe("y");
+	});
 });

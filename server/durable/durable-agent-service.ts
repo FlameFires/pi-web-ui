@@ -1,4 +1,6 @@
 import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { PlanStore } from "../../packages/keel/src/domains/goals/plan-store.js";
 import type { EngineService, DispatchSession } from "../engine-service.js";
 import type { ServerMessage, UiServiceInfo } from "../protocol.js";
 import type { ClientStateStore } from "../client-state.js";
@@ -20,6 +22,7 @@ export class DurableAgentService implements EngineService {
 	private readonly cwd: string;
 	private readonly dataDir: string;
 	private readonly store: UniversalSessionStore;
+	private readonly planStore: PlanStore;
 	private readonly stateStore?: ClientStateStore;
 	private readonly sessions = new Map<string, UniversalSession>();
 	private readonly agentDir?: string;
@@ -52,6 +55,7 @@ export class DurableAgentService implements EngineService {
 		this.dataDir = opts.dataDir;
 		this.agentDir = opts.agentDir;
 		this.store = new UniversalSessionStore(opts.dataDir, "durable");
+		this.planStore = new PlanStore({ file: join(opts.dataDir, "plans-durable.json") });
 		this.stateStore = opts.stateStore;
 		this.backgroundTasks = opts.backgroundTasks;
 		this.internalMcpUrl = opts.internalMcpUrl;
@@ -81,6 +85,7 @@ export class DurableAgentService implements EngineService {
 				agentDir: this.agentDir,
 				send,
 				store: this.store,
+				planStore: this.planStore,
 				stateStore: this.stateStore,
 				driver,
 				driverFactory: (cwd) => new DurableAgentDriver(cwd, { dataDir: this.dataDir, agentDir: this.agentDir }),

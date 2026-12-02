@@ -4,7 +4,14 @@ import { normalizeDisabledPluginTools } from "../packages/keel/src/settings-norm
 import type { ToolBridgeEngineId, ToolBridgeSettingsPatch, UiToolBridgeConfig } from "./protocol.js";
 import type { ClientSettings } from "../packages/keel/src/settings-schema.js";
 
-export const TOOL_BRIDGE_ENGINES: readonly ToolBridgeEngineId[] = ["claude", "codex", "agy", "durable"];
+export const TOOL_BRIDGE_ENGINES: readonly ToolBridgeEngineId[] = [
+	"claude",
+	"codex",
+	"agy",
+	"opencode",
+	"dsh",
+	"durable",
+];
 
 export function isToolBridgeEngineId(value: unknown): value is ToolBridgeEngineId {
 	return isNativeCliEngineId(value) && value !== "pi";

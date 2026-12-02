@@ -3,8 +3,16 @@ import type { PlanState, PlanStep, PlanStepStatus } from "../../protocol.js";
 import { createSerializedJsonWriter, type SerializedJsonWriter } from "../../serialized-json-writer.js";
 
 const VALID_STATUSES = new Set<PlanStepStatus>(["pending", "in_progress", "done", "failed"]);
-const TITLE_MAX = 200;
-const DESCRIPTION_MAX = 1000;
+const CONTENT_MAX = 1000;
+
+function readStepContent(step: unknown): string {
+	const raw = (step && typeof step === "object" ? step : {}) as Record<string, unknown>;
+	if (typeof raw.content === "string") return raw.content.slice(0, CONTENT_MAX);
+	const title = typeof raw.title === "string" ? raw.title.trim() : "";
+	const desc = typeof raw.description === "string" ? raw.description.trim() : "";
+	const combined = title && desc ? `${title} — ${desc}` : title || desc;
+	return combined.slice(0, CONTENT_MAX);
+}
 
 export interface PlanStoreOptions {
 	/** `plans.json` 的落点（宿主 `stateStore.dataDir` 下）；缺省 = 只存内存。 */
@@ -79,16 +87,20 @@ export class PlanStore {
 	}
 
 	/** 整份替换（面板 `plan_update` 与工具链共用）：归一化后 `activeStepId` 缺省取第一个在跑的步骤。 */
-	setPlan(conversationId: string, steps: PlanStep[], activeStepId?: string | null, sessionId?: string): PlanState {
+	setPlan(
+		conversationId: string,
+		steps: PlanStep[],
+		activeStepId?: string | null,
+		sessionId?: string,
+		markdown?: string | null,
+	): PlanState {
+		const current = this.getPlan(conversationId, sessionId);
 		const normalized: PlanStep[] = (Array.isArray(steps) ? steps : []).map((step, index) => {
 			const status = VALID_STATUSES.has(step.status) ? step.status : "pending";
-			const title = String(step.title ?? "").slice(0, TITLE_MAX);
-			const description = String(step.description ?? "").slice(0, DESCRIPTION_MAX);
 			return {
 				id: String(step.id || `step-${index + 1}`),
-				title,
+				content: readStepContent(step),
 				status,
-				...(description ? { description } : {}),
 			};
 		});
 		let effectiveActiveId = activeStepId;
@@ -96,9 +108,40 @@ export class PlanStore {
 			const running = normalized.find((step) => step.status === "in_progress");
 			effectiveActiveId = running ? running.id : null;
 		}
-		const plan: PlanState = { steps: normalized, activeStepId: effectiveActiveId, updatedAt: this.now() };
+		const effectiveMarkdown =
+			markdown === undefined
+				? current?.markdown
+				: typeof markdown === "string" && markdown.trim()
+					? markdown.trim()
+					: undefined;
+		const plan: PlanState = {
+			steps: normalized,
+			activeStepId: effectiveActiveId,
+			...(effectiveMarkdown ? { markdown: effectiveMarkdown } : {}),
+			updatedAt: this.now(),
+		};
 		if (sessionId) {
-			if (normalized.length === 0) this.bySession.delete(sessionId);
+			if (normalized.length === 0 && !effectiveMarkdown) this.bySession.delete(sessionId);
+			else this.bySession.set(sessionId, plan);
+		}
+		this.byConversation.set(conversationId, plan);
+		this.save();
+		return plan;
+	}
+
+	setMarkdown(conversationId: string, markdown: string | null, sessionId?: string): PlanState {
+		const current = this.getPlan(conversationId, sessionId);
+		const steps = current?.steps ?? [];
+		const activeStepId = current?.activeStepId ?? null;
+		const trimmed = typeof markdown === "string" ? markdown.trim() : "";
+		const plan: PlanState = {
+			steps,
+			activeStepId,
+			...(trimmed ? { markdown: trimmed } : {}),
+			updatedAt: this.now(),
+		};
+		if (sessionId) {
+			if (steps.length === 0 && !trimmed) this.bySession.delete(sessionId);
 			else this.bySession.set(sessionId, plan);
 		}
 		this.byConversation.set(conversationId, plan);
@@ -118,11 +161,8 @@ export class PlanStore {
 			...before,
 			...rest,
 			status,
-			title: String(rest.title ?? before.title ?? "").slice(0, TITLE_MAX),
+			content: String(rest.content ?? before.content ?? "").slice(0, CONTENT_MAX),
 		};
-		const description = String(rest.description ?? before.description ?? "").slice(0, DESCRIPTION_MAX);
-		if (description) next.description = description;
-		else delete next.description;
 		const steps = [...current.steps];
 		steps[index] = next;
 		// 状态换了就跟一次焦点：在跑 = 接棒；离开焦点 = 往后找第一个还没完成的。
@@ -131,7 +171,12 @@ export class PlanStore {
 		else if (current.activeStepId === stepId && patch.status) {
 			activeStepId = steps.find((step) => step.status === "pending" || step.status === "in_progress")?.id ?? null;
 		}
-		return this.remember(conversationId, sessionId, { steps, activeStepId, updatedAt: this.now() });
+		return this.remember(conversationId, sessionId, {
+			steps,
+			activeStepId,
+			...(current.markdown ? { markdown: current.markdown } : {}),
+			updatedAt: this.now(),
+		});
 	}
 
 	deleteStep(conversationId: string, stepId: string, sessionId?: string): PlanState | null {
@@ -143,24 +188,32 @@ export class PlanStore {
 			current.activeStepId === stepId
 				? (steps.find((step) => step.status === "pending" || step.status === "in_progress")?.id ?? null)
 				: current.activeStepId;
-		return this.remember(conversationId, sessionId, { steps, activeStepId, updatedAt: this.now() });
+		return this.remember(conversationId, sessionId, {
+			steps,
+			activeStepId,
+			...(current.markdown ? { markdown: current.markdown } : {}),
+			updatedAt: this.now(),
+		});
 	}
 
 	addStep(conversationId: string, step: PlanStep, afterStepId?: string, sessionId?: string): PlanState | null {
 		const current = this.getPlan(conversationId, sessionId);
 		const existing = current?.steps ?? [];
 		const status = step.status && VALID_STATUSES.has(step.status) ? step.status : "pending";
-		const description = String(step.description ?? "").slice(0, DESCRIPTION_MAX);
 		const added: PlanStep = {
 			id: String(step.id || `step-${this.now()}`),
-			title: String(step.title ?? "").slice(0, TITLE_MAX),
+			content: readStepContent(step),
 			status,
-			...(description ? { description } : {}),
 		};
 		const at = afterStepId ? existing.findIndex((item) => item.id === afterStepId) : -1;
 		const steps = at === -1 ? [...existing, added] : [...existing.slice(0, at + 1), added, ...existing.slice(at + 1)];
 		const activeStepId = current?.activeStepId ?? (added.status === "in_progress" ? added.id : null);
-		return this.remember(conversationId, sessionId, { steps, activeStepId, updatedAt: this.now() });
+		return this.remember(conversationId, sessionId, {
+			steps,
+			activeStepId,
+			...(current?.markdown ? { markdown: current.markdown } : {}),
+			updatedAt: this.now(),
+		});
 	}
 
 	/** 工具上下文里的那份人读摘要（老树 `describePlan` 逐字同形）：格式单源在 `formatPlanSummary`。 */
@@ -171,15 +224,15 @@ export class PlanStore {
 
 /** 计划的唯一人读格式（工具回执、上下文摘要共用；`null`/空计划一律 "No active plan."）。 */
 export function formatPlanSummary(plan: PlanState | null): string {
-	if (!plan || plan.steps.length === 0) return "No active plan.";
+	if (!plan || (plan.steps.length === 0 && !plan.markdown)) return "No active plan.";
+	if (plan.steps.length === 0 && plan.markdown) return plan.markdown;
 	const done = plan.steps.filter((step) => step.status === "done").length;
 	const lines = [`Plan Progress: ${done}/${plan.steps.length} completed`];
 	plan.steps.forEach((step, index) => {
 		const icon =
 			step.status === "done" ? "[x]" : step.status === "in_progress" ? "[>]" : step.status === "failed" ? "[!]" : "[ ]";
 		const current = step.id === plan.activeStepId ? " (current)" : "";
-		lines.push(`${icon} ${index + 1}. ${step.title}${current}`);
-		if (step.description) lines.push(`     ${step.description}`);
+		lines.push(`${icon} ${index + 1}. ${step.content}${current}`);
 	});
 	return lines.join("\n");
 }

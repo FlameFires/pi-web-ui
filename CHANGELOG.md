@@ -12,6 +12,37 @@
 
 暂无未发布内容。
 
+## [0.129.0] - 2026-12-02
+
+### Added
+
+- **OpenCode & DSH ACP 驱动与通用计划面板**：新增 `opencode`、`dsh` ACP 驱动（`server/universal/drivers/opencode-acp-driver.ts`、`dsh-acp-driver.ts`）；ACP `plan` / `plan_update` / `plan_removed` 与 Markdown 计划内容同步映射到统一 `PlanStep` 模型，前端 `PlanBoard` 支持步骤清单与 Markdown 计划视图及对应样式。
+- **Claude 原生子代理只读子会话（#1071）**：将 Claude 原生子代理事件映射为只读子会话并同步到侧栏与消息流。
+- **打开对话上限 LRU 槽位与更新检查服务**：`packages/keel/src/domains/sessions/slots.ts` 为打开对话数引入 LRU 回收槽位与超限提示；新增 `server/update-service.ts` 统一更新检查调度；桌面端 `mac-updater.ts` 与 `desktop-release.yml` 支持按壳变更检测与通道同步。
+- **UI 端到端套件重写**：用 8 条真实浏览器旅程（`tests/e2e-ui/run.mjs`）替换旧的 smoke/E2E 套件，并将红线守卫下沉到单元测试。
+
+### Changed
+
+- **环境变量与后台任务统一收口**：统一 `KEEL_*` 环境变量前缀，后台任务与协议版本升级（`PROTOCOL_VERSION` 64）；侧栏将群组分区移至项目树与智能体之后；`PlanStep` 统一使用 `content` 字段。
+- **工具参数与图标增强**：`tool-args.ts` 与 `ToolCallBlock.tsx` 兼容更多通用 CLI 工具名（如 `exec_command`、`apply_patch`、`request_user_input`、`web_search` 等），图标映射抽离至 `web/src/features/toolcall/toolcall-icons.tsx`。
+
+### Fixed
+
+- **交互、队列与压缩修复（#1046-#1056 #1063 #1065 #1070 #1072）**：接回 `global_interactions` 全局交互汇总与按 owner 回包路由；定时任务唤醒原对话、回合计时、`prompt_queued` 回执；撤回排队消息真实清理 SDK 队列并接回 `queue_update`；`/compact` 先开会话并如实回执，压缩期间消息自动排队；提示词模板 401 纯文本不再抛 `SyntaxError`；ACP 工具入参后台补齐、历史窗口起点对齐与回调稳定化。
+
+<!-- auto-i18n:start -->
+
+### i18n
+
+- 前端新增 key（34）：`usagePanelTitle`、`usagePanelOpen`、`usagePanelMode`、`usageModeTotal`、`usageModeDelta`、`usagePanelEngine`、`usagePanelAllEngines`、`usagePanelByEngine`、`usagePanelMetrics`、`usagePanelChart`、`usagePanelEmpty`、`usagePanelNormalized`、`usageSamplesCount`、`usageMetricCost`、`usageMetricInput`、`usageMetricOutput`、`usageMetricCacheRead`、`usageMetricCacheWrite`、`usageMetricContext`、`settingsEngineOpencodeTitle`、`settingsEngineOpencodeDesc`、`placeholderQuestionSupplement`、`bgTaskNotificationLabel`、`bgTaskStatusRunning`、`bgTaskStatusCompleted`、`bgTaskStatusFailed`、`bgTaskStatusKilled`、`bgTaskChatTitle`、`bgTaskClearFinished`、`bgTaskClearOne`、`bgTaskOpenOutput`、`bgTaskCopyPath`、`bgTaskSummary`、`bgTaskGuidance`
+- 前端删除 key（5）：`placeholderStreamingQueued`、`dshNoReviewModel`、`worktreeBackToChat`、`settingsSearchKeywordsExtensions`、`settingsSearchKeywordsDshPresets`
+- 前端中文变更（4）：`settingsEngineDshDesc`、`piSdkSplitNote`、`toolLazyLoadingDesc`、`bgTaskQuickStart`
+- 前端英文变更（4）：`settingsEngineDshDesc`、`piSdkSplitNote`、`toolLazyLoadingDesc`、`bgTaskQuickStart`
+- 服务端文案变更（6）：`plugininstaller.managed`、`presets.catalog.disabled`、`presets.share.apiTokenInvalid`、`presets.share.ghMissingHint`、`presets.share.ghNotLoggedInHint`、`presets.share.disabled`
+- 服务端删除 key（17）：`dsh.tool.missing.name`、`dsh.tool.unknown.plugin`、`dsh.conv.default.title`、`dsh.round.ended.abnormally`、`dsh.prompt.context.short`、`dsh.prompt.continue`、`dsh.attach.image.save.failed`、`dsh.attach.upload.saved`、`dsh.attach.upload.save.failed`、`dsh.attach.file.ref`、`dsh.attach.image.ref`、`dsh.attach.generic`、`dsh.goal.blocked`、`dsh.survey.cancelled`、`dsh.survey.timeout`、`dsh.engine.no.cli`、`dsh.sessions.untitled`
+
+<!-- auto-i18n:end -->
+
 ## [0.128.0] - 2026-12-01
 
 ### Added
@@ -2760,6 +2791,7 @@ when?, children?}`，也收 `topbar` / `settings` 这类简写别名）；宿主
 [0.90.0]: https://github.com/xing-shuyin/pi-web-ui/releases/tag/v0.90.0
 [0.89.0]: https://github.com/xing-shuyin/pi-web-ui/releases/tag/v0.89.0
 [Unreleased]: https://github.com/xing-shuyin/keel/compare/v0.128.0...main
+[0.129.0]: https://github.com/xing-shuyin/keel/releases/tag/v0.129.0
 [0.128.0]: https://github.com/xing-shuyin/keel/releases/tag/v0.128.0
 [0.123.0]: https://github.com/xing-shuyin/keel/releases/tag/v0.123.0
 [0.122.0]: https://github.com/xing-shuyin/pi-web-ui/releases/tag/v0.122.0

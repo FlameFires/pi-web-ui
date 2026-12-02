@@ -78,8 +78,8 @@ export class ClaudeAcpDriver extends AcpAgentDriver {
 	}
 
 	/**
-	 * Opt in to ACP native subagent child sessions (the RFD form). Older adapters ignore the
-	 * declaration, so Agent/Task stays an ordinary tool call and nothing else changes.
+	 * Opt in to ACP native subagent child sessions (the RFD form) and plan operations
+	 * (`plan_update` / `plan_removed`, including approved `ExitPlanMode` markdown plans).
 	 */
 	protected override getInitializeOptions(): AcpInitializeOptions {
 		return {

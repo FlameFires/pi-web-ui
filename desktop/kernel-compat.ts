@@ -14,9 +14,9 @@
 import { DESKTOP_EXPECTED_PROTOCOL, DESKTOP_KERNEL_MIN_SHELL } from "./protocol-expectation.js";
 
 export type KernelCompatVerdict =
-	/** 两边协议一致，且本壳满足内核的最低能力要求。 */
+	/** 内核协议 ≥ 本壳基线，且本壳满足内核的最低能力要求。 */
 	| { kind: "ok" }
-	/** 内核比壳旧（或壳比内核旧到读不懂）：升级全局包。 */
+	/** 内核比壳旧：升级全局包。 */
 	| { kind: "upgrade-kernel"; kernelProtocol: number; shellProtocol: number }
 	/** 内核要求更高的壳能力：只能升级壳。 */
 	| { kind: "upgrade-shell"; kernelMinShell: number; shellCapability: number }
@@ -38,7 +38,8 @@ export interface KernelCompatInput {
  * 判定顺序（顺序本身就是语义，别调换）：
  * 1. 内核要的壳能力高过本壳 → 升级壳（再怎么升内核也救不了，壳的 IPC 是编译进去的）。
  * 2. 内核没报协议 → 老内核，升级全局包。
- * 3. 协议不相等 → 升级全局包（壳不能降级，也不能假装看懂新协议）。
+ * 3. 内核协议低于本壳构建基线 → 升级全局包（纯壳模式下前端与后端同源在全局包里，
+ *    内核高于壳基线且 minShell 满足时完全兼容，允许全局内核独立升级而不逼迫壳重发）。
  * 4. 其余 → ok。
  */
 export function compareKernelCompat(input: KernelCompatInput): KernelCompatVerdict {
@@ -49,9 +50,7 @@ export function compareKernelCompat(input: KernelCompatInput): KernelCompatVerdi
 	if (typeof input.kernelProtocol !== "number" || !Number.isFinite(input.kernelProtocol)) {
 		return { kind: "unknown-kernel", detail: "内核没有上报协议版本（大概率是旧版全局包）" };
 	}
-	if (input.kernelProtocol !== shellProtocol) {
-		// 两个方向都归到「升级全局包」：壳的协议是构建期烘进去的常量，装好的壳无法就地改；
-		// 而内核是可替换的（npm 一条命令），所以能动手的一侧永远是全局包。
+	if (input.kernelProtocol < shellProtocol) {
 		return { kind: "upgrade-kernel", kernelProtocol: input.kernelProtocol, shellProtocol };
 	}
 	return { kind: "ok" };
@@ -68,7 +67,7 @@ export function describeKernelCompat(verdict: KernelCompatVerdict): string {
 		case "ok":
 			return "";
 		case "upgrade-kernel":
-			return `内核协议 v${verdict.kernelProtocol} 与本壳 v${verdict.shellProtocol} 不一致：请升级全局包（npm i -g keel-agent@latest）`;
+			return `内核协议 v${verdict.kernelProtocol} 低于本壳基线 v${verdict.shellProtocol}：请升级全局包（npm i -g keel-agent@latest）`;
 		case "upgrade-shell":
 			return `内核要求桌面应用能力 ≥${verdict.kernelMinShell}（本壳 ${verdict.shellCapability}）：请先更新桌面应用`;
 		case "unknown-kernel":

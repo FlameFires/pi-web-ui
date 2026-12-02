@@ -65,3 +65,15 @@ export {
 	type SessionEntryLike,
 	type SessionManagerLike,
 } from "./compacted-history.js";
+export {
+	EVICT_MIN_IDLE_MS,
+	MaxOpenConversationsError,
+	countOpenConversations,
+	countProjectSlots,
+	isEvictableConversation,
+	isSlotConversation,
+	makeRoomForConversation,
+	maxOpenConversationsNotice,
+	type MakeRoomContext,
+	type SlotEnv,
+} from "./slots.js";

@@ -2,17 +2,10 @@ import { createSessionEditor, type EditSessionHost } from "../adapters/sdk/sessi
 import { isPersistedSession, persistSessionFile } from "../adapters/sdk/session-persist.js";
 import { sessionMessageSeqOf } from "../adapters/sdk/view.js";
 import { resolveWorkspaceSessionDir } from "../remote-workspace.js";
-import type { DispatchHandlers } from "../adapters/wire/index.js";
 import { applyConversationApprovalPolicy, createBlankChatOp, isConvBackgroundActive } from "./dispatch-blank-chat.js";
 import { CoreEngineNotReadyError } from "../contracts/core-engine-errors.js";
-import type { Conversation, ConversationInit, ConversationRegistry } from "../kernel/conversation/index.js";
-import type { ComposerDraftsStore } from "../composer-drafts.js";
-import type { SnapshotPublisher } from "../domains/snapshots/index.js";
-import type { TurnRunner } from "../domains/turns/index.js";
-import type { SessionListScanState } from "../session-list-scan.js";
-import type { DispatchSession } from "../engine-service.js";
-import type { ClientId } from "../contracts/ids.js";
-import type { PromptAttachment, WorktreeInfo } from "../protocol.js";
+import type { Conversation } from "../kernel/conversation/index.js";
+import type { PromptAttachment } from "../protocol.js";
 import { createProviderHandlers } from "../domains/providers/index.js";
 import { createSettingsHandlers } from "../domains/settings/index.js";
 import { createCommandHandlers } from "../domains/commands/index.js";
@@ -22,6 +15,7 @@ import {
 	createCompactedMessagesHandlers,
 	createConversationStateHandlers,
 	createPersistConversationHandlers,
+	maxOpenConversationsNotice,
 	renameSession,
 	type SessionManagerLike,
 } from "../domains/sessions/index.js";
@@ -42,74 +36,13 @@ import { createPresetHandlers } from "./preset-handlers.js";
 import { createQuickAskHandlersFor } from "./quick-ask-handlers.js";
 import { createEngineExtrasHandlersFor } from "./engine-extras-handlers.js";
 import { createUiBridgeHandlersFor } from "./ui-bridge-handlers.js";
-import type { SessionSurface } from "./session-surface.js";
-import type { ClientFrames, ClientRuntimeOptions, NoteStructured } from "./client-runtime.js";
+import type { ClientFrames, DispatchAssembly, DispatchRuntime } from "./client-runtime-types.js";
+export type { DispatchAssembly, DispatchRuntime } from "./client-runtime-types.js";
+import type { DispatchHandlers } from "../adapters/wire/index.js";
+import type { DispatchSession } from "../engine-service.js";
 import { queueSessionOf } from "../adapters/sdk/queue-requeue.js";
 import { createPromptEntry } from "./prompt-entry.js";
 import { dispatchToDelegate } from "./delegate-dispatch.js";
-
-/**
- * 分发表的装配面：`ClientRuntime` 用它认得的现成东西（选项、注册表、出帧闸、帧出口、工作区）
- * 喂给各域。**这里只列装配真正用到的成员**，不搬整张运行时——域仍然互不认识。
- *
- * 与 `ExtraHandlerRuntime` / `NativeCliRuntime` 同一手法：装配点认窄面，运行时不外泄私有字段。
- */
-export interface DispatchRuntime {
-	readonly clientId: ClientId;
-	readonly options: ClientRuntimeOptions;
-	readonly registry: ConversationRegistry<Conversation>;
-	readonly publisher: SnapshotPublisher;
-	readonly turns: TurnRunner;
-	/** 输入框草稿（会话状态面读写它，落盘归 `ComposerDraftsStore`）。 */
-	readonly drafts: ComposerDraftsStore;
-	/** 每项目会话列表条数：`sessions` 帧与 `setSessionListLimit` 共读一份。 */
-	readonly sessionLimits: Map<string, number>;
-	/** 当前工作区（换 cwd 后就地改，禁用构造期快照）。 */
-	readonly cwd: string;
-	readonly roots: readonly string[];
-	/** 连接是否已经被换掉 / 卸掉（断开之后一律不再出帧）。 */
-	isDisposed(): boolean;
-	/** 帧出口：连接期装配，没 attach 就同步抛 `CoreEngineNotReadyError`。 */
-	requireFrames(): ClientFrames;
-	/** 帧出口：没 attach 就是 `undefined`（「顺手推一帧」的成员不该因此报错）。 */
-	optionalFrames(): ClientFrames | undefined;
-	/** 会话实体重绑面（换目录 / 切会话 / 沙盒迁移共用一份原语）。 */
-	surface(): SessionSurface;
-	createConversation(init?: Partial<ConversationInit>): Conversation;
-	openChildConversation(init: { parentId: string; title: string; cwd?: string }): Conversation;
-	activeConversationId(): string | undefined;
-	historyRoot(): string | undefined;
-	historyRootFor(cwd: string): string | undefined;
-	historyState(): ReadonlyMap<string, SessionListScanState>;
-	/** 重绑 / 钉住 / 编辑面共用的帧出口：全量刷一帧 + 会话帧 + 项目帧。 */
-	rebindFrames(): {
-		flush(forceFull?: boolean): void;
-		pushSessions(): void;
-		pushProjects(): void;
-		refreshSessionsFor(cwd: string): Promise<void>;
-	};
-	/** 工作树全貌（工作树域发布、快照投影读）。 */
-	currentWorktreeInfo(): WorktreeInfo | null;
-	setWorktreeInfo(info: WorktreeInfo | null): void;
-	/** 唯一喂轮出口（目标运行交接与 `prompt` handler 共用）。 */
-	feedTurn(text: string, queue?: boolean): Promise<void>;
-	drainParkedPrompts(conversationId: string): Promise<void>;
-	/** 把一句系统说明投回指定对话（`abortBash` / 后台任务通知）：带 `structured` 时落一条 custom 消息。 */
-	noteConversation(conversationId: string, text: string, structured?: NoteStructured): Promise<void>;
-	/** 推一帧 `conversations`（固化对话后由新转录重算这一帧）。 */
-	pushConversations(): void;
-	/** 分发表：私聊入口调用时才取（装配期取会与 `handlers()` 成环）。 */
-	handlers(): DispatchSession;
-	/** 设置帧（还没 attach 就不发）。 */
-	pushSettings(): void;
-}
-
-/** 分发表 + 面外成员：`dispose()` 只在连接断开时调（挂起表的挂起 Promise 必须收口）。 */
-export interface DispatchAssembly {
-	handlers: DispatchHandlers;
-	/** 断开 / 运行时卸掉：把这一份分发表持有的挂起全部结算（UI 桥的 dialog / overlay / 页面 / 手机调用）。 */
-	dispose(): void;
-}
 
 /**
  * 一个客户端连接的分发表装配：`handlers()` 里那一大坨对象字面量与各域 handler 组的装配参数都在这里。
@@ -360,6 +293,17 @@ export function createDispatchHandlers(runtime: DispatchRuntime): DispatchAssemb
 		feedTurn: (text, queue) => runtime.feedTurn(text, queue),
 		drainParked: (conversationId) => runtime.drainParkedPrompts(conversationId),
 		createConversation: (init) => runtime.createConversation(init),
+		canCreateConversation: (ephemeral, previous) => {
+			if (ephemeral) return true;
+			if (!surface.makeRoom(runtime.cwd, previous)) {
+				const { text, textEn } = maxOpenConversationsNotice();
+				if (!runtime.options.transport.isClosed()) {
+					runtime.options.transport.send({ type: "notice", level: "error", text, textEn });
+				}
+				return false;
+			}
+			return true;
+		},
 		workspace: () => surface.workspace(),
 		setModel: (modelId) => models.setModel(modelId),
 		setThinking: (level) => models.setThinking(level),
@@ -507,6 +451,7 @@ export function createDispatchHandlers(runtime: DispatchRuntime): DispatchAssemb
 			// 临时对话（`ephemeral`）不复用空白对话：老实现同口径，它要的是一条新记录。
 			const previous = runtime.registry.activeConv();
 			const conv = promptEntry.startNewChat(botId, ephemeral !== true, botName);
+			if (!conv) return false;
 			if (previous && previous.id !== conv.id) displacePrevious(previous);
 			// 老 `newChat` 的 `displaceActive()`：换到新对话后立刻给旧对话腾位——正在跑 / 被保留的记进运行列表，
 			// 否则它这一轮跑完就从列表里消失（`inRunningList` 按 `listed` 判）。复用空白对话时 `previous === conv`，不腾。

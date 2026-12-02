@@ -35,7 +35,8 @@ import { normalizeVersion, type UpdaterAdapter } from "./updater.js";
 
 export const MAC_QUIT_INSTALL_WAIT_SECONDS = 120;
 export const MAC_QUIT_INSTALL_POLL_SECONDS = 0.5;
-export const DEFAULT_MAC_UPDATE_REPO = "xing-shuyin/pi-web-ui";
+export const DEFAULT_MAC_UPDATE_REPO = "xing-shuyin/keel";
+export const DEFAULT_DESKTOP_FEED_URL = `https://github.com/${DEFAULT_MAC_UPDATE_REPO}/releases/download/desktop-latest`;
 
 export interface MacFeedFile {
 	url: string;
@@ -51,11 +52,13 @@ export interface MacLatestFeedInfo {
 
 export interface MacSelfUpdaterOptions {
 	currentVersion: string;
-	/** 覆盖 feed 基地址（测试模式 PI_DESKTOP_UPDATE_FEED 或自定义服务器）。 */
+	/** 覆盖 feed 基地址（测试模式 PI_DESKTOP_UPDATE_FEED 或自定义服务器）；设置后不走镜像回退。 */
 	feedBaseUrl?: string | null;
+	/** 从 app-update.yml 读到的默认 feed 基地址（generic provider 优先，允许镜像回退）。 */
+	defaultFeedUrl?: string | null;
 	/** 备用镜像基地址列表（主源失败/超时时回退；未传则读 PI_DESKTOP_UPDATE_MIRRORS）。 */
 	mirrorFeedUrls?: string[];
-	/** 从 app-update.yml 读取的 GitHub 仓库（owner/repo），默认 xing-shuyin/pi-web-ui。 */
+	/** 从 app-update.yml 读取的 GitHub 仓库（owner/repo），默认 xing-shuyin/keel。 */
 	githubRepo?: string;
 	/** 当前可执行文件路径（默认 process.execPath）。 */
 	execPath?: string;
@@ -245,10 +248,39 @@ export function readGithubRepoFromAppUpdate(resourcesPath: string | undefined): 
 		if (raw && typeof raw.owner === "string" && typeof raw.repo === "string") {
 			return `${raw.owner.trim()}/${raw.repo.trim()}`;
 		}
+		if (raw && typeof raw.url === "string") {
+			const match = raw.url.trim().match(/^https?:\/\/github\.com\/([^/]+\/[^/]+)\/releases\//i);
+			if (match?.[1]) return match[1];
+		}
 	} catch {
 		// 忽略解析异常，回退默认仓库
 	}
 	return DEFAULT_MAC_UPDATE_REPO;
+}
+
+/**
+ * 从 app-update.yml 读取更新 feed 基地址：
+ * - generic provider（新桌面壳默认）：直接返回配置的 `url`（如 `.../releases/download/desktop-latest`）；
+ * - github provider（旧壳兼容）：拼接 `https://github.com/<owner>/<repo>/releases/latest/download`；
+ * - 缺失或解析失败返回 null（由调用方回退默认桌面频道）。
+ */
+export function readFeedUrlFromAppUpdate(resourcesPath: string | undefined): string | null {
+	if (!resourcesPath) return null;
+	const ymlPath = join(resourcesPath, "app-update.yml");
+	if (!existsSync(ymlPath)) return null;
+	try {
+		const raw = yaml.load(readFileSync(ymlPath, "utf8")) as Record<string, unknown> | null;
+		if (!raw || typeof raw !== "object") return null;
+		if (typeof raw.url === "string" && raw.url.trim()) {
+			return raw.url.trim().replace(/\/+$/, "");
+		}
+		if (typeof raw.owner === "string" && typeof raw.repo === "string" && raw.owner.trim() && raw.repo.trim()) {
+			return `https://github.com/${raw.owner.trim()}/${raw.repo.trim()}/releases/latest/download`;
+		}
+	} catch {
+		// 忽略解析异常
+	}
+	return null;
 }
 
 function joinFeedUrl(base: string, relativeOrAbsolute: string): string {
@@ -300,15 +332,15 @@ export function createMacSelfUpdaterAdapter(options: MacSelfUpdaterOptions): Upd
 	};
 
 	const githubRepo = options.githubRepo || DEFAULT_MAC_UPDATE_REPO;
-	const feedBase = (options.feedBaseUrl ?? "").trim()
-		? options.feedBaseUrl!.trim().replace(/\/+$/, "")
-		: `https://github.com/${githubRepo}/releases/latest/download`;
+	const explicitFeed = (options.feedBaseUrl ?? "").trim().replace(/\/+$/, "");
+	const defaultFeed = (options.defaultFeedUrl ?? "").trim().replace(/\/+$/, "");
+	const feedBase = explicitFeed || defaultFeed || `https://github.com/${githubRepo}/releases/download/desktop-latest`;
 	const envMirrors = (process.env.PI_DESKTOP_UPDATE_MIRRORS ?? "")
 		.split(",")
 		.map((s) => s.trim().replace(/\/+$/, ""))
 		.filter(Boolean);
 	const mirrorBases = (options.mirrorFeedUrls ?? envMirrors).filter((m) => m !== feedBase);
-	const feedCandidates = (options.feedBaseUrl ?? "").trim() ? [feedBase] : [feedBase, ...mirrorBases];
+	const feedCandidates = explicitFeed ? [feedBase] : [feedBase, ...mirrorBases];
 
 	let activeFeedBase = feedBase;
 	let cachedEtag: string | null = null;

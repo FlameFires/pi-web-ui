@@ -540,17 +540,17 @@ describe("SoL-Pi Savings 插件与底栏统计", () => {
 		expect(result.steps).toHaveLength(3);
 		expect(result.steps[0]).toEqual({
 			id: "1",
-			title: "分析代码结构与冲突",
+			content: "分析代码结构与冲突",
 			status: "done",
 		});
 		expect(result.steps[1]).toEqual({
 			id: "2",
-			title: "桥接 update_plan 工具调用",
+			content: "桥接 update_plan 工具调用",
 			status: "in_progress",
 		});
 		expect(result.steps[2]).toEqual({
 			id: "3",
-			title: "开发底栏可视化管理面板",
+			content: "开发底栏可视化管理面板",
 			status: "pending",
 		});
 		expect(result.activeStepId).toBe("2");

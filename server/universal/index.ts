@@ -21,6 +21,19 @@ export { CodexAcpDriver, hasCodexAcpAdapter, type CodexAcpDriverOptions } from "
 export { probeAgy, type AgyDriverOptions } from "./drivers/agy.js";
 export { AgyAcpDriver } from "./drivers/agy-acp-driver.js";
 export {
+	OpenCodeAcpDriver,
+	probeOpenCode,
+	parseOpenCodeModelsOutput,
+	type OpenCodeAcpDriverOptions,
+} from "./drivers/opencode-acp-driver.js";
+export {
+	DshAcpDriver,
+	probeDsh,
+	parseDshAcpConfigModels,
+	toDshConfigModelValue,
+	type DshAcpDriverOptions,
+} from "./drivers/dsh-acp-driver.js";
+export {
 	AcpAgentDriver,
 	AcpConnection,
 	AcpRpcError,

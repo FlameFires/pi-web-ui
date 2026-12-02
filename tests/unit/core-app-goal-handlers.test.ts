@@ -46,7 +46,7 @@ describe("目标 / 计划 / 委派 handler 的接线（B7）", () => {
 	it("计划写入口走通：plan_updated 帧里带状态，快照闸门也真的被请求过", () => {
 		const { runtime, sent } = makeRuntime();
 		runtime.createConversation({ kind: "user" });
-		runtime.handlers().updatePlan?.([{ id: "a", title: "A", status: "pending" }], "a");
+		runtime.handlers().updatePlan?.([{ id: "a", content: "A", status: "pending" }], "a");
 		const frame = sent.find((msg) => msg.type === "plan_updated");
 		expect(frame).toMatchObject({ type: "plan_updated", plan: { activeStepId: "a" } });
 	});
@@ -57,8 +57,8 @@ describe("目标 / 计划 / 委派 handler 的接线（B7）", () => {
 		runtime.createConversation({ kind: "user" });
 		runtime.handlers().updatePlan?.(
 			[
-				{ id: "a", title: "A", status: "done" },
-				{ id: "b", title: "B", status: "in_progress" },
+				{ id: "a", content: "A", status: "done" },
+				{ id: "b", content: "B", status: "in_progress" },
 			],
 			"b",
 		);
@@ -90,7 +90,7 @@ describe("目标 / 计划 / 委派 handler 的接线（B7）", () => {
 	it("计划交接：新对话接盘并走喂轮出口（会话没接就报 onTurnError，不吞成成功）", async () => {
 		const { runtime, sent, feeds } = makeRuntime();
 		const before = runtime.registry.activeId();
-		await runtime.handlers().planCleanHandoff?.([{ id: "a", title: "A", status: "pending" }], "接着做");
+		await runtime.handlers().planCleanHandoff?.([{ id: "a", content: "A", status: "pending" }], "接着做");
 		expect(runtime.registry.activeId()).not.toBe(before);
 		expect(sent.filter((msg) => msg.type === "plan_updated").at(-1)).toMatchObject({
 			conversationId: runtime.registry.activeId(),
@@ -116,12 +116,12 @@ describe("目标运行端口接上后（宿主适配器在位）", () => {
 		runtime: ClientRuntime;
 		sent: ServerMessage[];
 		calls: { method: string; args: unknown[] }[];
-		hooks: { setPlan?: (conversationId: string, steps: { id: string; title: string; status: "pending" }[]) => void };
+		hooks: { setPlan?: (conversationId: string, steps: { id: string; content: string; status: "pending" }[]) => void };
 	} {
 		const sent: ServerMessage[] = [];
 		const calls: { method: string; args: unknown[] }[] = [];
 		const hooks: {
-			setPlan?: (conversationId: string, steps: { id: string; title: string; status: "pending" }[]) => void;
+			setPlan?: (conversationId: string, steps: { id: string; content: string; status: "pending" }[]) => void;
 		} = {};
 		const store = createFakeSettingsStore();
 		store.saveSettings("c1", { goalModeEnabled: true });
@@ -170,7 +170,7 @@ describe("目标运行端口接上后（宿主适配器在位）", () => {
 		const { runtime, sent, hooks } = makeWiredRuntime();
 		const conv = runtime.createConversation({ kind: "user" });
 		await runtime.handlers().clearGoal?.(); // 端口只在使用时建（hooks 才有值）
-		hooks.setPlan?.(conv.id, [{ id: "s1", title: "补测试", status: "pending" }]);
+		hooks.setPlan?.(conv.id, [{ id: "s1", content: "补测试", status: "pending" }]);
 		const frame = sent.filter((msg) => msg.type === "plan_updated").at(-1);
 		expect(frame).toMatchObject({ conversationId: conv.id, plan: { steps: [{ id: "s1" }] } });
 	});

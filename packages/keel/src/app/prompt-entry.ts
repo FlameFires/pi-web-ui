@@ -46,6 +46,8 @@ export interface PromptEntryDeps {
 	createConversation(
 		init?: Partial<{ kind: "bot"; ephemeral: boolean; botId: string; botName: string; title: string }>,
 	): Conversation;
+	/** 新建（非复用空白）对话前检查并腾出项目驻留名额；返回 false 时取消创建。 */
+	canCreateConversation?(ephemeral: boolean, previous: Conversation | undefined): boolean;
 	/** 换工作区（`/cwd` 走它：重绑 + 帧 + 宿主收尾都在里面）。 */
 	workspace(): WorkspacePort;
 	setModel(modelId: string): Promise<void>;
@@ -70,7 +72,7 @@ export interface PromptEntry {
 	 * `new_chat`：空白对话复用，否则真建一条；两边都出帧。返回收尾后的活动对话。
 	 * `allowReuse: false` = 临时对话（老实现 `ephemeral` 分支**不**复用空白对话：它要的是一条新记录）。
 	 */
-	startNewChat(botId?: string, allowReuse?: boolean, botName?: string, ephemeral?: boolean): Conversation;
+	startNewChat(botId?: string, allowReuse?: boolean, botName?: string, ephemeral?: boolean): Conversation | undefined;
 	publishNewChat(forceFull?: boolean): void;
 	/** 附件 asides（`prompt` 与编辑重问共用）：`conv` 缺省 = 当前对话。 */
 	deliverAttachments(attachments?: readonly PromptAttachment[], conv?: Conversation): Promise<void>;
@@ -104,11 +106,19 @@ export function createPromptEntry(deps: PromptEntryDeps): PromptEntry {
 		deps.publisher.flush({ forceFull });
 	};
 
-	const startNewChat = (botId?: string, allowReuse = true, botName?: string, ephemeral = !allowReuse): Conversation => {
+	const startNewChat = (
+		botId?: string,
+		allowReuse = true,
+		botName?: string,
+		ephemeral = !allowReuse,
+	): Conversation | undefined => {
 		const active = deps.registry.activeConv();
 		if (allowReuse && !botId && active && active.meta.kind === "user" && isBlank(active)) {
 			publishNewChat(true);
 			return active;
+		}
+		if (deps.canCreateConversation && !deps.canCreateConversation(ephemeral, active)) {
+			return undefined;
 		}
 		// 临时对话（`ephemeral: true`）：会话开在内存里，不写 `.jsonl`（`persist_conversation` 才转正）。
 		const conv = deps.createConversation({
@@ -184,8 +194,7 @@ export function createPromptEntry(deps: PromptEntryDeps): PromptEntry {
 			clientId: deps.clientId,
 			newChat: async () => {
 				if (deps.isDisposed()) return false;
-				startNewChat();
-				return true;
+				return startNewChat() !== undefined;
 			},
 			prompt: (next) => submit(next),
 			setCwd: async (path) => {

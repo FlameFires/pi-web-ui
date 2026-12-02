@@ -19,6 +19,7 @@ export function createBlankChatOp(
 		if (runtime.isDisposed()) return false;
 		const previous = runtime.registry.activeConv();
 		const conv = promptEntry.startNewChat(undefined, false, undefined, false);
+		if (!conv) return false;
 		if (previous && previous.id !== conv.id) displacePrevious(previous);
 		if (runtime.options.sessions) {
 			void runtime.options.sessions.ensure(conv).catch((err) => {

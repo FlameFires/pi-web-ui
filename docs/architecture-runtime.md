@@ -348,7 +348,7 @@ pi-web-ui 覆盖了 SDK 内置 `bash` / `read` / `write` / `edit`。SDK 的注�
 
 状态：布尔随会话转录落盘（customType `delegate/mode`，回放见 `readDelegateModeFromSession`）；**执行对话 id 不落盘** —— 它是本进程内的活对象，重启后首条请求重建（宁可多一个执行对话，也别指向一个不存在的 id）。判定纯函数（单测 `tests/unit/delegate-mode.test.ts`），端到端回归 `tests/delegate-mode-test.mjs`（零 token，已在 smoke ALL 列表）。
 
-落盘执行对话持有普通对话 runtime，与目标模式的执行对话共用项目计数。默认不限数量；只有显式配置 `KEEL_MAX_OPEN_CONVERSATIONS` 后，满员时派活才会抛错并提示关掉模式或先释放名额。
+落盘执行对话持有普通对话 runtime，与目标模式的执行对话共用项目计数（默认上限 `12`，`KEEL_MAX_OPEN_CONVERSATIONS` 可调），超限按 LRU 收起空闲对话，仍满员时抛错并提示关掉模式或先释放名额。
 
 ### 计划模式：只规划不实施（`packages/keel/src/plan-mode.ts`）
 

@@ -180,4 +180,14 @@ describe("applyAgentToolsGating：MCP 工具按 exposure 收口", () => {
 		applyAgentToolsGating(session, []);
 		expect(active()).not.toContain("mcp__srv__no_exposure");
 	});
+
+	it("存在 deferred MCP 工具时，即使 tool_search 在默认禁用名单内也会自动保活", () => {
+		const { session, active } = gatingSession([
+			{ name: "mcp__srv__deferred_tool", namespace, exposure: "deferred" },
+			{ name: "tool_search" },
+		]);
+		applyAgentToolsGating(session, ["tool_search"]);
+		expect(active()).not.toContain("mcp__srv__deferred_tool");
+		expect(active()).toContain("tool_search");
+	});
 });

@@ -43,6 +43,7 @@ import { isFlowMode } from "../tool-inspector-state";
 import { CollapsibleHead } from "./CollapsibleHead";
 import { HalfRingSpinner } from "./HalfRingSpinner";
 import {
+	isShellToolName,
 	parseCodemodeArgs,
 	parseDelegateArgs,
 	parseQuestionnaireArgs,
@@ -56,6 +57,7 @@ import { bgTaskEntriesFromToolResult } from "../bg-task-registry";
 import { ToolCallBody } from "../features/toolcall/ToolCallBody";
 import { ToolCallCapsule } from "../features/toolcall/ToolCallCapsule";
 import { ToolCallImages } from "../features/toolcall/ToolCallImages";
+import { toolIconClass as resolveBaseToolIconClass } from "../features/toolcall/toolcall-icons";
 import {
 	extractToolResultText,
 	filterValidImageBlocks,
@@ -75,6 +77,12 @@ export type { ToolCallBlockProps, ToolView } from "../features/toolcall/toolcall
 
 const TOOL_ICONS: Record<string, ReactNode> = {
 	bash: <FiTerminal />,
+	exec_command: <FiTerminal />,
+	write_stdin: <FiTerminal />,
+	commandExecution: <FiTerminal />,
+	shell: <FiTerminal />,
+	shell_command: <FiTerminal />,
+	run_command: <FiTerminal />,
 	bg_task: <FiLayers />,
 	delegate_task: <FiLayers />,
 	conversation: <FiUsers />,
@@ -82,6 +90,8 @@ const TOOL_ICONS: Record<string, ReactNode> = {
 	write: <FiEdit3 />,
 	edit: <FiEdit2 />,
 	patch: <FiFilePlus />,
+	apply_patch: <FiEdit2 />,
+	fileChange: <FiEdit2 />,
 	grep: <FiSearch />,
 	find: <FiCompass />,
 	ls: <FiFolder />,
@@ -91,8 +101,13 @@ const TOOL_ICONS: Record<string, ReactNode> = {
 	tool_search: <FiSearch />,
 	load_tools: <FiPackage />,
 	ask_user_question: <FiHelpCircle />,
+	request_user_input: <FiHelpCircle />,
+	request_permissions: <FiLock />,
 	[PRESENT_FILES_TOOL_NAME]: <FiImage />,
+	view_image: <FiImage />,
 	browser_page: <FiGlobe />,
+	web_search: <FiGlobe />,
+	webSearch: <FiGlobe />,
 	conversation_read: <FiMessageSquare />,
 	claim_files: <FiLock />,
 	plan_update: <FiCheckSquare />,
@@ -110,49 +125,17 @@ const TOOL_ICONS: Record<string, ReactNode> = {
 
 const DEFAULT_TOOL_ICON: ReactNode = <FiTool />;
 
-const TOOL_ICON_CLASSES: Record<string, string> = {
-	bash: "toolcall-icon tc-tone-exec",
-	bg_task: "toolcall-icon tc-tone-exec",
-	sftp: "toolcall-icon tc-tone-exec",
-	read: "toolcall-icon tc-tone-read",
-	ls: "toolcall-icon tc-tone-read",
-	conversation_read: "toolcall-icon tc-tone-read",
-	obs_recall: "toolcall-icon tc-tone-read",
-	write: "toolcall-icon tc-tone-edit",
-	edit: "toolcall-icon tc-tone-edit",
-	patch: "toolcall-icon tc-tone-edit",
-	claim_files: "toolcall-icon tc-tone-edit",
-	grep: "toolcall-icon tc-tone-search",
-	find: "toolcall-icon tc-tone-search",
-	tool_search: "toolcall-icon tc-tone-search",
-	load_tools: "toolcall-icon tc-tone-search",
-	codemode: "toolcall-icon tc-tone-code",
-	eval: "toolcall-icon tc-tone-code",
-	lsp: "toolcall-icon tc-tone-code",
-	skill: "toolcall-icon tc-tone-code",
-	compact_context: "toolcall-icon tc-tone-code",
-	delegate_task: "toolcall-icon tc-tone-agent",
-	conversation: "toolcall-icon tc-tone-agent",
-	worktree: "toolcall-icon tc-tone-agent",
-	plan_update: "toolcall-icon tc-tone-agent",
-	schedule: "toolcall-icon tc-tone-agent",
-	agent_bot: "toolcall-icon tc-tone-agent",
-	ask_user_question: "toolcall-icon tc-tone-ui",
-	[PRESENT_FILES_TOOL_NAME]: "toolcall-icon tc-tone-ui",
-	browser_page: "toolcall-icon tc-tone-ui",
-	mail: "toolcall-icon tc-tone-ui",
-	mcp_manage: "toolcall-icon tc-tone-ui",
-	sandbox: "toolcall-icon tc-tone-ui",
-};
-
-const DEFAULT_TOOL_ICON_CLASS = "toolcall-icon tc-tone-default";
-
 function toolIcon(name: string): ReactNode {
 	return TOOL_ICONS[name] ?? DEFAULT_TOOL_ICON;
 }
 
+const TOOL_ICON_CLASSES_OVERRIDES: Record<string, string> = {
+	conversation: "toolcall-icon tc-tone-agent",
+	[PRESENT_FILES_TOOL_NAME]: "toolcall-icon tc-tone-ui",
+};
+
 function toolIconClass(name: string): string {
-	return TOOL_ICON_CLASSES[name] ?? DEFAULT_TOOL_ICON_CLASS;
+	return TOOL_ICON_CLASSES_OVERRIDES[name] ?? resolveBaseToolIconClass(name);
 }
 
 const ToolCallCard = memo(function ToolCallCard({
@@ -255,7 +238,7 @@ const ToolCallCard = memo(function ToolCallCard({
 	}, [isDelegate, detailsConv, view.result?.content]);
 
 	const hints = toolArgHints(block.argumentsText);
-	const bashCommand = block.name === "bash" ? hints.command : undefined;
+	const bashCommand = isShellToolName(block.name) ? hints.command : undefined;
 	const headline = resolveToolHeadline({
 		name: block.name,
 		argumentsText: block.argumentsText,

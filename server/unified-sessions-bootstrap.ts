@@ -10,7 +10,7 @@ export interface UnifiedBootstrapOptions {
 	agentDir?: string;
 }
 
-const UNIVERSAL_ENGINES: readonly EngineId[] = ["claude", "codex", "agy", "durable"];
+const UNIVERSAL_ENGINES: readonly EngineId[] = ["claude", "codex", "agy", "opencode", "dsh", "durable"];
 
 async function scanUniversalDir(index: UnifiedSessionIndex, dataDir: string, engine: EngineId): Promise<void> {
 	const base = join(dataDir, "universal-sessions", engine);

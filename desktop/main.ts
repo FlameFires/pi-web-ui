@@ -26,6 +26,7 @@ import {
 	createMacCancelToken,
 	createMacSelfUpdaterAdapter,
 	hasAppleDeveloperSignature,
+	readFeedUrlFromAppUpdate,
 	readGithubRepoFromAppUpdate,
 	resolveMacAppBundlePath,
 } from "./mac-updater.js";
@@ -1758,10 +1759,12 @@ async function wireAutoUpdater(): Promise<void> {
 			// 改用自更新通道（下载 latest-mac.yml + zip → 校验 sha512 → ditto 解压 → 看门狗替换重启）。
 			console.log("[desktop] macOS 未检测到 Developer ID 签名，启用 macOS 原地自更新通道");
 			const githubRepo = readGithubRepoFromAppUpdate(process.resourcesPath);
+			const defaultFeedUrl = readFeedUrlFromAppUpdate(process.resourcesPath);
 			controller.attach(
 				createMacSelfUpdaterAdapter({
 					currentVersion: app.getVersion(),
 					feedBaseUrl: feedOverride,
+					defaultFeedUrl,
 					githubRepo,
 					quitApp: () => app.quit(),
 					log: (message) => console.warn(message),

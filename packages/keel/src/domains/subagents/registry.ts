@@ -1,4 +1,4 @@
-import { MAX_SUBAGENTS } from "../../agent-formatters.js";
+import { getMaxSubagents } from "../../agent-formatters.js";
 
 export type SubagentSettleState = "done" | "failed" | "stopped";
 
@@ -20,7 +20,7 @@ export type SubagentClearTimer = (handle: SubagentTimerHandle) => void;
 
 export interface SubagentRegistryOptions {
 	now(): number;
-	/** 并发闸上限：0 表示不设限（缺省沿用老树同口径的 `MAX_SUBAGENTS`）。 */
+	/** 并发闸上限：0 表示不设限（缺省按 `getMaxSubagents()` 读取 `KEEL_MAX_SUBAGENTS` / 默认 `16`）。 */
 	fanoutMax?: number;
 	/** 层级上限：`parentId` 已到该层就拒派，0 表示不设限（缺省）。主对话没登记，算 0 层。 */
 	depthMax?: number;
@@ -93,17 +93,21 @@ export class SubagentRegistry {
 	private readonly records = new Map<string, SubagentRecord>();
 	private readonly waiters = new Set<SettleWaiter>();
 	private readonly now: () => number;
-	private readonly fanoutMax: number;
+	private readonly fixedFanoutMax: number | undefined;
 	private readonly depthMax: number;
 	private readonly setTimer: SubagentSetTimer;
 	private readonly clearTimer: SubagentClearTimer;
 
 	constructor(options: SubagentRegistryOptions) {
 		this.now = options.now;
-		this.fanoutMax = limitOf(options.fanoutMax, MAX_SUBAGENTS);
+		this.fixedFanoutMax = options.fanoutMax !== undefined ? limitOf(options.fanoutMax, getMaxSubagents()) : undefined;
 		this.depthMax = limitOf(options.depthMax, 0);
 		this.setTimer = options.setTimer ?? defaultSetTimer;
 		this.clearTimer = options.clearTimer ?? defaultClearTimer;
+	}
+
+	private effectiveFanoutMax(): number {
+		return this.fixedFanoutMax ?? getMaxSubagents();
 	}
 
 	/** 重复 id 抛 `SubagentRegistryError`：账本不覆盖已有记录。 */
@@ -191,8 +195,9 @@ export class SubagentRegistry {
 	/** 并发闸：在跑数量满 `fanoutMax`、或父对话已到 `depthMax` 层就拒（抛 `SubagentLimitError`）。 */
 	assertCanSpawn(parentId: string): void {
 		const running = this.runningCount();
-		if (this.fanoutMax > 0 && running >= this.fanoutMax) {
-			throw new SubagentLimitError("fanout_limit", this.fanoutMax, running);
+		const fanoutMax = this.effectiveFanoutMax();
+		if (fanoutMax > 0 && running >= fanoutMax) {
+			throw new SubagentLimitError("fanout_limit", fanoutMax, running);
 		}
 		if (this.depthMax > 0) {
 			const depth = this.depthUnder(parentId);

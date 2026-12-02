@@ -1754,7 +1754,7 @@ export async function createDeviceHub(options: DeviceHubOptions) {
 				botId: task.botId,
 				deviceId: task.deviceId,
 				botRevision: task.botRevision,
-				text: `Approved plan for: ${task.text}\n\n${task.plan.steps.map((step) => `${step.id}. ${step.title}${step.description ? ` — ${step.description}` : ""}`).join("\n")}\n\nBegin execution of these approved steps.`,
+				text: `Approved plan for: ${task.text}\n\n${task.plan.steps.map((step) => `${step.id}. ${step.content}`).join("\n")}\n\nBegin execution of these approved steps.`,
 				status: "queued",
 				createdAt: now,
 				updatedAt: now,

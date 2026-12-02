@@ -2,9 +2,8 @@ export type GroupTaskPlanState = "draft" | "ready" | "approved";
 
 export interface GroupPlanStep {
 	id: string;
-	title: string;
+	content: string;
 	status?: "pending" | "in_progress" | "done" | "failed";
-	description?: string;
 }
 
 export interface GroupTaskPlan {

@@ -24,6 +24,7 @@ const DEFAULT_PROTOCOL_VERSION = 1;
 
 export const DEFAULT_CLIENT_CAPABILITIES: AcpClientCapabilities = {
 	elicitation: { form: {} },
+	plan: {},
 	_meta: { elicitation: { form: {} }, "terminal-auth": true },
 };
 

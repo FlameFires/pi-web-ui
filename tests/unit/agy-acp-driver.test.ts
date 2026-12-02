@@ -37,6 +37,7 @@ function makeSink() {
 		onToolUpdate: vi.fn(),
 		onToolEnd: vi.fn(),
 		onTurnComplete: vi.fn(),
+		onPlanUpdate: vi.fn(),
 		onError: vi.fn(),
 		onAskUserQuestions: vi.fn(),
 		onSessionStarted: vi.fn(),
@@ -56,6 +57,28 @@ function setup(completePrompt = true) {
 			if (message.method === "session/cancel") return {};
 			if (message.method === "session/prompt") {
 				child.emitUpdate({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "thinking" } });
+				child.emitUpdate({
+					sessionUpdate: "plan",
+					entries: [{ content: "Check files", status: "in_progress" }],
+				});
+				child.emitUpdate({
+					sessionUpdate: "tool_call",
+					toolCallId: "steps-1",
+					name: "update_steps",
+					rawInput: {},
+				});
+				child.emitUpdate({
+					sessionUpdate: "tool_call_update",
+					toolCallId: "steps-1",
+					status: "completed",
+					rawInput: {
+						steps: [
+							{ title: "Inspect auth", status: "done" },
+							{ title: "Fix token", status: "in_progress" },
+							{ title: "Skip extra", status: "skipped" },
+						],
+					},
+				});
 				child.emitUpdate({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "done" } });
 				child.emitUpdate({
 					sessionUpdate: "tool_call",
@@ -129,7 +152,7 @@ beforeEach(() => {
 
 describe("Agy ACP driver", () => {
 	it("uses ACP, maps stream events and returns native usage", async () => {
-		const { makeDriver, sink } = setup();
+		const { makeDriver, sink, children } = setup();
 		const driver = makeDriver();
 		const done = driver.sendPrompt("hello", undefined, sink as unknown as AgentEventSink);
 		await vi.waitFor(() => expect(sink.onTurnComplete).toHaveBeenCalledOnce());
@@ -138,6 +161,13 @@ describe("Agy ACP driver", () => {
 		expect(file).toBe("shared-node");
 		expect(args.slice(0, 4)).toEqual(["/cli path/agy.exe", "--launcher-flag", "acp", "--stdio"]);
 		expect(driver.capabilities.nativeAskUser).toBe(true);
+		expect(children[0].messages.find((m) => m.method === "initialize")?.params?.clientCapabilities?.plan).toEqual({});
+		expect(sink.onPlanUpdate).toHaveBeenNthCalledWith(1, [{ id: "1", content: "Check files", status: "in_progress" }]);
+		expect(sink.onPlanUpdate).toHaveBeenNthCalledWith(2, [
+			{ id: "1", content: "Inspect auth", status: "done" },
+			{ id: "2", content: "Fix token", status: "in_progress" },
+			{ id: "3", content: "Skip extra", status: "done" },
+		]);
 		expect(sink.onThinkingDelta).toHaveBeenCalledWith("thinking");
 		expect(sink.onTextDelta).toHaveBeenCalledWith("done");
 		expect(sink.onToolStart).toHaveBeenCalledWith("tool-1", "read_file", { path: "a.txt" });

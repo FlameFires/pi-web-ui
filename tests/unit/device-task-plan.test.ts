@@ -3,7 +3,7 @@ import { validateTaskPlan } from "../../server/device-center/task-plan.js";
 import { registerBotExecution } from "../../server/device-center/bot-execution.js";
 
 describe("task-plan validation", () => {
-	const step = { id: "1", title: "Inspect implementation", status: "pending" };
+	const step = { id: "1", content: "Inspect implementation", status: "pending" };
 	it("preserves complete valid steps", () => {
 		expect(validateTaskPlan({ state: "ready", steps: [step] })).toEqual({ state: "ready", steps: [step] });
 	});
@@ -14,8 +14,7 @@ describe("task-plan validation", () => {
 			[step, step],
 			[{ ...step, status: undefined }],
 			[{ ...step, status: "approved" }],
-			[{ ...step, title: "x".repeat(201) }],
-			[{ ...step, description: "x".repeat(1001) }],
+			[{ ...step, content: "x".repeat(1001) }],
 		].map((steps) => ({ steps })),
 	)("rejects invalid steps without defaulting or truncating", ({ steps }) => {
 		expect(validateTaskPlan({ state: "ready", steps })).toBeUndefined();

@@ -113,10 +113,12 @@ downloading ──cancel──▶ available（不落 error）
 
 桌面壳里有两条互不相干的路：
 
-| 通道       | 覆盖对象                                       | 入口                                 |
-| ---------- | ---------------------------------------------- | ------------------------------------ |
-| npm        | 引擎、插件、全局包、Git 扩展（网页 / CLI 下还有 pi-web-ui 本体） | `check_update` / `check_updates_all` |
-| 桌面自更新 | 应用本体 + **运行时**（含服务端与前端）        | `pi-desktop-updater:*`               |
+| 通道       | 覆盖对象                                                          | 入口                                 |
+| ---------- | ----------------------------------------------------------------- | ------------------------------------ |
+| npm        | 引擎、插件、全局包、Git 扩展（网页 / CLI 下还有 pi-web-ui 本体）  | `check_update` / `check_updates_all` |
+| 桌面自更新 | 应用本体（纯壳，走独立滚动频道 `desktop-latest`）+ 离线兜底运行时 | `pi-desktop-updater:*`               |
+
+**为什么桌面壳走 `desktop-latest` 独立滚动频道**：标准安装包已是纯壳，多数发版只更新全局内核（`keel-agent`），壳本身没有变化。`desktop/electron-builder.yml` 的 `publish` 改为 `generic` provider 指向 `https://github.com/xing-shuyin/keel/releases/download/desktop-latest`（`desktop/mac-updater.ts` 的 `readFeedUrlFromAppUpdate()` 同样读取它），只在壳闭包有实质改动时才由 CI 重打三平台安装包并刷新 `desktop-latest`（事实源：`scripts/lib/desktop-shell-release.mjs` · `scripts/check-desktop-changed.mjs` · `scripts/sync-desktop-channel.mjs`，守卫：`tests/unit/desktop-shell-release.test.ts`）。壳未变动时，CI 仅向本版 Release 回填指向上次桌面版的兼容 `latest*.yml` 与 `desktop-reused.json`，让仍用旧 `github` provider 的已装客户端既不 404 也不误弹壳更新。
 
 **怎么不混**：只由 `web/src/update-verdict.ts` 的 `resolveUpdateCenter()` 判定一次，顶栏 chip、badge、小黄点与弹窗标题/主按钮全读这份结果。
 

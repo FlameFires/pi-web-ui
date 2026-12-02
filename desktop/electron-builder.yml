@@ -66,9 +66,10 @@ asarUnpack: []
 npmRebuild: false
 afterPack: scripts/mac-after-sign.mjs
 publish:
-  provider: github
-  owner: xing-shuyin
-  repo: pi-web-ui
+  # 独立的桌面更新频道（generic provider）：指向滚动的 desktop-latest Release，
+  # 避免纯全局引擎发版（不重打桌面包）时把 /releases/latest 冲成 404 或误推壳更新。
+  provider: generic
+  url: https://github.com/xing-shuyin/keel/releases/download/desktop-latest
 win:
   target:
     - nsis

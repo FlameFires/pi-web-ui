@@ -14,6 +14,7 @@ export interface EngineMeta {
 		| "settingsEngineClaudeTitle"
 		| "settingsEngineCodexTitle"
 		| "settingsEngineAgyTitle"
+		| "settingsEngineOpencodeTitle"
 		| "settingsEngineDurableTitle";
 	badge: string;
 	tagKey: "engineTagFull" | "engineTagFast" | "engineTagUniversal" | "engineTagDurable";
@@ -23,6 +24,7 @@ export interface EngineMeta {
 		| "settingsEngineClaudeDesc"
 		| "settingsEngineCodexDesc"
 		| "settingsEngineAgyDesc"
+		| "settingsEngineOpencodeDesc"
 		| "settingsEngineDurableDesc";
 	colorClass: string;
 	packageName?: string;
@@ -62,6 +64,22 @@ const ENGINE_UI_META: Array<Omit<EngineMeta, "id" | "packageName" | "installComm
 		tagKey: "engineTagUniversal",
 		descKey: "settingsEngineAgyDesc",
 		colorClass: "engine-agy",
+	},
+	{
+		id: "opencode",
+		titleKey: "settingsEngineOpencodeTitle",
+		badge: "OPENCODE",
+		tagKey: "engineTagUniversal",
+		descKey: "settingsEngineOpencodeDesc",
+		colorClass: "engine-opencode",
+	},
+	{
+		id: "dsh",
+		titleKey: "settingsEngineDshTitle",
+		badge: "DSH",
+		tagKey: "engineTagUniversal",
+		descKey: "settingsEngineDshDesc",
+		colorClass: "engine-dsh",
 	},
 	{
 		id: "durable",

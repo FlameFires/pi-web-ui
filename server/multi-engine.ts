@@ -114,9 +114,16 @@ export class MultiEngineBroker {
 		return this.activeEngine;
 	}
 
+	isCliOverlayActive(): boolean {
+		return this.cliOverlayActive;
+	}
+
+	private foregroundEngine(): EngineId {
+		return this.cliOverlayActive ? "pi" : this.activeEngine;
+	}
+
 	getActiveSession(): DispatchSession | undefined {
-		const engine = this.cliOverlayActive ? "pi" : this.activeEngine;
-		return this.attached.get(engine)?.cs;
+		return this.attached.get(this.foregroundEngine())?.cs;
 	}
 
 	async attachInitial(): Promise<DispatchSession> {
@@ -232,11 +239,12 @@ export class MultiEngineBroker {
 			return;
 		}
 		if (msg.type === "projects") {
-			if (engine !== this.activeEngine && msg.projects.length === 0 && !this.projectsByEngine.has(engine)) {
+			const fg = this.foregroundEngine();
+			if (engine !== fg && msg.projects.length === 0 && !this.projectsByEngine.has(engine)) {
 				return;
 			}
 			this.projectsByEngine.set(engine, msg.projects);
-			if (engine !== this.activeEngine && !this.projectsByEngine.has(this.activeEngine)) {
+			if (engine !== fg && !this.projectsByEngine.has(fg)) {
 				return;
 			}
 			this.emitMergedProjects();
@@ -291,21 +299,11 @@ export class MultiEngineBroker {
 			}
 		}
 		if (this.cliOverlayActive && CLI_OVERLAY_FRAME_TYPES.has(msg.type)) {
-			if (engine === "pi") this.options.send(msg);
+			if (engine === "pi") this.sendForegroundFrame(engine, msg);
 			return;
 		}
 		if (engine === this.activeEngine) {
-			if (msg.type === "snapshot") {
-				this.needsFullSnapshot.delete(engine);
-			} else if (msg.type === "snapshot_delta" && this.needsFullSnapshot.has(engine)) {
-				this.needsFullSnapshot.delete(engine);
-				const cs = this.attached.get(engine)?.cs;
-				if (cs?.flushSnapshot) {
-					cs.flushSnapshot(true);
-					return;
-				}
-			}
-			this.options.send(msg);
+			this.sendForegroundFrame(engine, msg);
 		} else if (
 			msg.type === "global_interactions" ||
 			("global" in msg &&
@@ -319,6 +317,20 @@ export class MultiEngineBroker {
 		} else if (msg.type === "notice" && msg.level === "error") {
 			this.options.send(msg);
 		}
+	}
+
+	private sendForegroundFrame(engine: EngineId, msg: ServerMessage): void {
+		if (msg.type === "snapshot") {
+			this.needsFullSnapshot.delete(engine);
+		} else if (msg.type === "snapshot_delta" && this.needsFullSnapshot.has(engine)) {
+			this.needsFullSnapshot.delete(engine);
+			const cs = this.attached.get(engine)?.cs;
+			if (cs?.flushSnapshot) {
+				cs.flushSnapshot(true);
+				return;
+			}
+		}
+		this.options.send(msg);
 	}
 
 	private emitMergedConversations(): void {

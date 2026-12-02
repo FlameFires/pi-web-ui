@@ -90,8 +90,30 @@ export function replayToolGate(input: ToolGateReplayInput): ToolGateReplayResult
 			}
 		}
 	}
+	const activeSet = new Set(session.getActiveToolNames());
+	const disabledSet = new Set(disabled);
+	// 已有转录的会话里，tool_search 已经加载进活跃集的 deferred MCP 工具要保留，不能被后续重放清掉。
+	const activeDeferredMcp = input.hasTranscript
+		? filterToolsByPreset(
+				session
+					.getAllTools()
+					.filter((t) => {
+						const ns = t.namespace?.name;
+						const exp = t.exposure ?? "codemode";
+						return (
+							typeof ns === "string" &&
+							ns.startsWith("mcp__") &&
+							exp === "deferred" &&
+							activeSet.has(t.name) &&
+							!disabledSet.has(t.name)
+						);
+					})
+					.map((t) => t.name),
+				preset,
+			)
+		: [];
 	applyAgentToolsGating(session, disabled, preset, {
-		forceActive: lazy && preset !== "ask" ? [LOAD_TOOLS_TOOL_NAME, ...loaded] : [],
+		forceActive: [...(lazy && preset !== "ask" ? [LOAD_TOOLS_TOOL_NAME, ...loaded] : []), ...activeDeferredMcp],
 	});
 	return { active: session.getActiveToolNames(), lazy, onDemand, loaded: [...loaded] };
 }

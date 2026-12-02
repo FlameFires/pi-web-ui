@@ -4,6 +4,7 @@ import { FiAlertTriangle, FiCheck, FiCheckCircle, FiEdit3, FiLayers, FiX } from 
 import { appSend } from "../app-globals";
 import { isZhLocale, useI18n, useT } from "../i18n";
 import { renderHighlightedCommand } from "../bash-danger";
+import { isShellToolName } from "../tool-args";
 import { presentablePending } from "../pending-queue";
 import { questionWaitTime } from "../question-queue";
 import { useOverlayZIndex } from "../overlay-stack";
@@ -255,15 +256,22 @@ function ApprovalDialog({ approval, onDefer }: ToolApprovalDialogProps & { onDef
 						</div>
 					)}
 
-					{approval.toolName === "bash" && typeof (approval.params as any)?.command === "string" && (
-						<div className="approval-cmd-preview">
-							<div className="approval-cmd-preview-label">{t("approvalCommandPreview")}:</div>
-							<div className="approval-cmd-preview-box">
-								<span className="bashblock-prompt">$</span>
-								<code>{renderHighlightedCommand((approval.params as any).command, t, approval.hits)}</code>
+					{isShellToolName(approval.toolName) &&
+						typeof ((approval.params as any)?.command ?? (approval.params as any)?.cmd) === "string" && (
+							<div className="approval-cmd-preview">
+								<div className="approval-cmd-preview-label">{t("approvalCommandPreview")}:</div>
+								<div className="approval-cmd-preview-box">
+									<span className="bashblock-prompt">$</span>
+									<code>
+										{renderHighlightedCommand(
+											(approval.params as any).command ?? (approval.params as any).cmd,
+											t,
+											approval.hits,
+										)}
+									</code>
+								</div>
 							</div>
-						</div>
-					)}
+						)}
 
 					<div style={{ marginBottom: 16 }}>
 						<div

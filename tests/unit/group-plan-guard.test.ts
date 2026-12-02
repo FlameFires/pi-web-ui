@@ -15,7 +15,7 @@ describe("group-plan-guard: Tool Calling Hard Guard", () => {
 
 	it("allows plan_update specifically to build plan steps", () => {
 		expect(
-			checkGroupTaskPlanGuard("plan_update", { steps: [{ id: "1", title: "Inspect", status: "pending" }] }, true),
+			checkGroupTaskPlanGuard("plan_update", { steps: [{ id: "1", content: "Inspect", status: "pending" }] }, true),
 		).toBeUndefined();
 		expect(checkGroupTaskPlanGuard("plan_update", { steps: [] }, true)).toBeDefined();
 	});
@@ -73,7 +73,7 @@ describe("group-plan-guard: Atomic Plan Approval Machine", () => {
 	it("approves ready plan with steps atomically", () => {
 		const readyPlan: GroupTaskPlanRecord = {
 			state: "ready",
-			steps: [{ id: "1", title: "Survey architecture" }],
+			steps: [{ id: "1", content: "Survey architecture" }],
 			summary: "Plan ready",
 		};
 
@@ -89,7 +89,7 @@ describe("group-plan-guard: Atomic Plan Approval Machine", () => {
 	it("rejects draft plans, empty steps, and duplicate approvals", () => {
 		const draftPlan: GroupTaskPlanRecord = {
 			state: "draft",
-			steps: [{ id: "1", title: "Still drafting" }],
+			steps: [{ id: "1", content: "Still drafting" }],
 		};
 		expect(atomicApproveGroupPlan(draftPlan).ok).toBe(false);
 
@@ -101,7 +101,7 @@ describe("group-plan-guard: Atomic Plan Approval Machine", () => {
 
 		const approvedPlan: GroupTaskPlanRecord = {
 			state: "approved",
-			steps: [{ id: "1", title: "Done" }],
+			steps: [{ id: "1", content: "Done" }],
 		};
 		expect(atomicApproveGroupPlan(approvedPlan).ok).toBe(false);
 	});

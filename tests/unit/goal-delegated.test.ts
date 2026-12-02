@@ -700,21 +700,18 @@ STEPS:
 		expect(res.steps).toHaveLength(3);
 		expect(res.steps[0]).toEqual({
 			id: "step-1",
-			title: "数据库迁移",
+			content: "数据库迁移 | 创建 users 数据表与唯一索引",
 			status: "pending",
-			description: "创建 users 数据表与唯一索引",
 		});
 		expect(res.steps[1]).toEqual({
 			id: "step-2",
-			title: "编写注册控制器",
+			content: "编写注册控制器: 校验邮箱密码格式并加密存储",
 			status: "pending",
-			description: "校验邮箱密码格式并加密存储",
 		});
 		expect(res.steps[2]).toEqual({
 			id: "step-3",
-			title: "单元测试",
+			content: "单元测试 | 覆盖正常注册与重复邮箱异常分支",
 			status: "pending",
-			description: "覆盖正常注册与重复邮箱异常分支",
 		});
 	});
 

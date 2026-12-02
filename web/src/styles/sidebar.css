@@ -1864,3 +1864,9 @@ svg.status-spinner-right {
 	border-color: var(--red);
 	color: var(--on-red);
 }
+.lp-engine-dot.engine-opencode {
+	background: #06b6d4;
+}
+.lp-engine-glyph[data-engine="opencode"]:not(.native-cli-conversation-icon) {
+	color: color-mix(in srgb, #06b6d4 78%, var(--text-dim));
+}

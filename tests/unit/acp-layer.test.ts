@@ -456,11 +456,24 @@ describe("ACP protocol helpers", () => {
 		expect(extractAcpToolName({ title: "Edit file" })).toBe("Edit file");
 		expect(extractAcpToolArgs({ rawInput: { path: "a.ts" } })).toEqual({ path: "a.ts" });
 		expect(
+			extractAcpToolArgs({
+				name: "exec_command",
+				title: "Read file 'src/a.ts'",
+				locations: [{ path: "src/a.ts" }],
+			}),
+		).toEqual({ path: "src/a.ts", title: "Read file 'src/a.ts'" });
+		expect(
 			extractAcpToolOutput({
 				status: "completed",
 				content: [{ type: "diff", path: "a.ts", newText: "+line" }],
 			}),
 		).toEqual({ output: "[diff a.ts]\n+line" });
+		expect(
+			extractAcpToolOutput({
+				status: "in_progress",
+				_meta: { terminal_output_delta: { data: "hello\n", terminal_id: "cmd-1" } },
+			}),
+		).toEqual({ output: "hello\n" });
 		expect(
 			parseAcpUsage(
 				{ inputTokens: 100, cachedReadTokens: 30, outputTokens: 25, totalTokens: 125 },
@@ -617,6 +630,30 @@ describe("AcpAgentDriver", () => {
 		expect(child.messages.find((m) => m.id === "custom-1")?.result).toEqual({ content: "hello" });
 		expect(child.messages.find((m) => m.id === "unknown-1")?.error).toMatchObject({ code: -32601 });
 		expect(driver.getActiveSessionId()).toBe("fresh-1");
+	});
+
+	it("uses session/resume instead of session/load when agent advertises sessionCapabilities.resume without loadSession", async () => {
+		const child = makeFakeChild((msg) => {
+			if (msg.method === "initialize") {
+				return { protocolVersion: 1, agentCapabilities: { sessionCapabilities: { resume: {} } } };
+			}
+			if (msg.method === "session/resume") return { sessionId: msg.params.sessionId };
+			if (msg.method === "session/prompt") {
+				return new Promise((resolve) => setTimeout(() => resolve({ stopReason: "end_turn" }), 5));
+			}
+			return {};
+		});
+
+		spawnMock.mockReturnValueOnce(child);
+
+		const driver = new TestAcpDriver(process.cwd());
+		await driver.resumeSession("dsh-sess-1");
+		const sink = makeSink();
+		await driver.sendPrompt("follow up", undefined, sink as unknown as AgentEventSink);
+
+		expect(child.messages.some((m) => m.method === "session/load")).toBe(false);
+		expect(child.messages.some((m) => m.method === "session/resume")).toBe(true);
+		expect(driver.getActiveSessionId()).toBe("dsh-sess-1");
 	});
 
 	it("把 usage_update 的 used/size 当成上下文占用与窗口回给底座", async () => {
@@ -857,5 +894,44 @@ describe("AcpAgentDriver", () => {
 		// 主会话自己的历史已经在 keel 自己的转录里，重放不能再来一遍。
 		expect(sink.onTextDelta).not.toHaveBeenCalled();
 		expect(driver.customUpdates.some((entry) => entry.replaying)).toBe(true);
+	});
+
+	it("maps ACP sessionUpdate=plan entries to normalized PlanStep[] and ignores replayed plan updates", async () => {
+		const onPlanUpdate = vi.fn();
+		const sink = makeSink({ onPlanUpdate });
+		const child = makeFakeChild((msg) => {
+			if (msg.method === "initialize") return { protocolVersion: 1, agentCapabilities: { loadSession: true } };
+			if (msg.method === "session/load") {
+				child.emitUpdate({
+					sessionUpdate: "plan",
+					entries: [{ content: "stale replayed step", status: "pending" }],
+				});
+				return { sessionId: "sess-1" };
+			}
+			if (msg.method === "session/prompt") {
+				child.emitUpdate({
+					sessionUpdate: "plan",
+					entries: [
+						{ content: "Inspect codebase", priority: "high", status: "completed" },
+						{ content: "Implement feature", priority: "medium", status: "in_progress" },
+						{ content: "Run tests", priority: "low", status: "pending" },
+					],
+				});
+				return { stopReason: "end_turn" };
+			}
+			return undefined;
+		});
+		spawnMock.mockReturnValueOnce(child);
+
+		const driver = new TestAcpDriver(process.cwd());
+		await driver.resumeSession("sess-1");
+		await driver.sendPrompt("plan this", undefined, sink as unknown as AgentEventSink);
+
+		expect(onPlanUpdate).toHaveBeenCalledTimes(1);
+		expect(onPlanUpdate).toHaveBeenCalledWith([
+			{ id: "1", content: "Inspect codebase", status: "done" },
+			{ id: "2", content: "Implement feature", status: "in_progress" },
+			{ id: "3", content: "Run tests", status: "pending" },
+		]);
 	});
 });

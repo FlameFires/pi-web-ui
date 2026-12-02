@@ -320,13 +320,26 @@ export function extractAcpToolArgs(update: Record<string, any>): Record<string, 
 	if (update.rawInput && typeof update.rawInput === "object" && !Array.isArray(update.rawInput)) {
 		return update.rawInput as Record<string, unknown>;
 	}
-	return {};
+	const fallback: Record<string, unknown> = {};
+	const firstLoc = Array.isArray(update.locations) ? update.locations[0] : undefined;
+	if (firstLoc && typeof firstLoc === "object" && typeof firstLoc.path === "string" && firstLoc.path) {
+		fallback.path = firstLoc.path;
+	}
+	if (typeof update.title === "string" && update.title.trim()) {
+		const name = extractAcpToolName(update);
+		if (update.title !== name) fallback.title = update.title.trim();
+	}
+	return fallback;
 }
 
 function renderAcpToolContentItem(item: any): string {
 	if (!item || typeof item !== "object") return "";
 	if (typeof item.content?.text === "string") return item.content.text;
 	if (typeof item.text === "string") return item.text;
+	if (item.type === "content" && item.content?.type === "resource_link") {
+		if (typeof item.content.uri === "string" && item.content.uri) return item.content.uri;
+		if (typeof item.content.name === "string" && item.content.name) return item.content.name;
+	}
 	if (item.type === "diff" && typeof item.path === "string") {
 		const newText = typeof item.newText === "string" ? item.newText : "";
 		return newText ? `[diff ${item.path}]\n${newText}` : `[diff ${item.path}]`;
@@ -337,6 +350,26 @@ function renderAcpToolContentItem(item: any): string {
 	return "";
 }
 
+function extractAcpMetaOutput(update: Record<string, any>): string {
+	const meta = update._meta;
+	if (!meta || typeof meta !== "object") return "";
+	const termData = (meta as Record<string, any>).terminal_output_delta?.data;
+	if (typeof termData === "string" && termData.length > 0) return termData;
+	const mcpData = (meta as Record<string, any>).mcp_output_delta?.data;
+	if (typeof mcpData === "string" && mcpData.length > 0) return mcpData;
+	return "";
+}
+
+/** Whether `rawOutput` only carries an exit-code wrapper (e.g. Codex non-terminal `commandEnd`). */
+export function isAcpExitCodeOnlyOutput(update: Record<string, any>): boolean {
+	if (Array.isArray(update.content) && update.content.length > 0) return false;
+	if (extractAcpMetaOutput(update)) return false;
+	const raw = update.rawOutput;
+	return Boolean(
+		raw && typeof raw === "object" && !Array.isArray(raw) && Object.keys(raw).length === 1 && "exit_code" in raw,
+	);
+}
+
 /** Extracts tool output / error fields from an ACP `tool_call_update` payload. */
 export function extractAcpToolOutput(
 	update: Record<string, any>,
@@ -345,7 +378,23 @@ export function extractAcpToolOutput(
 	const content = Array.isArray(update.content)
 		? update.content.map(renderAcpToolContentItem).filter(Boolean).join("\n")
 		: "";
-	const output = content || (update.rawOutput !== undefined ? JSON.stringify(update.rawOutput) : update.output);
+	const metaDelta = extractAcpMetaOutput(update);
+	let rawOutputText: unknown = update.output;
+	if (update.rawOutput !== undefined) {
+		if (typeof update.rawOutput === "string") {
+			rawOutputText = update.rawOutput;
+		} else if (
+			update.rawOutput &&
+			typeof update.rawOutput === "object" &&
+			!Array.isArray(update.rawOutput) &&
+			typeof (update.rawOutput as Record<string, unknown>).output === "string"
+		) {
+			rawOutputText = (update.rawOutput as Record<string, unknown>).output;
+		} else {
+			rawOutputText = JSON.stringify(update.rawOutput);
+		}
+	}
+	const output = content || metaDelta || rawOutputText;
 	return {
 		...(output !== undefined ? { output: typeof output === "string" ? output : JSON.stringify(output) } : {}),
 		...(update.status === "failed" || update.error

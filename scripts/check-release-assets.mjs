@@ -25,11 +25,19 @@ const tagArg = argv.find((a) => !a.startsWith("--"));
 const tag = tagArg ?? `v${version}`;
 const skipNpm = argv.includes("--skip-npm");
 
-/** 资产分组：每组至少命中一条；手机包额外要求版本号对得上。 */
-const REQUIRED = [
+/** 桌面三平台安装包分组（桌面壳有变动时要求挂在本 Release；未变动时校验复用来源 Release）。 */
+const DESKTOP_REQUIRED = [
 	{ key: "Windows 安装包", test: (n) => n.endsWith("setup.exe") },
 	{ key: "macOS 安装包", test: (n) => n.endsWith(".dmg") || n.endsWith("-mac.zip") },
 	{ key: "Linux 安装包", test: (n) => n.endsWith(".AppImage") },
+];
+
+/** 桌面壳未变更时，本 Release 仍必须挂三份兼容更新清单，避免旧客户端查 /releases/latest 404。 */
+const DESKTOP_COMPAT_FEEDS = ["latest.yml", "latest-mac.yml", "latest-linux.yml"];
+const DESKTOP_REUSED_META = "desktop-reused.json";
+
+/** 无论桌面壳是否变化，每次发版都必须齐全的资产分组。 */
+const COMMON_REQUIRED = [
 	{ key: "浏览器扩展", test: (n) => /^page-picker-extension.*\.zip$/.test(n) },
 	{ key: "手机 APK", test: (n) => n.endsWith(".apk") },
 	{ key: "校验和", test: (n) => /^SHA256SUMS\.txt$/.test(n) },
@@ -67,7 +75,45 @@ if (assets.length === 0) {
 
 const tagVersion = tag.replace(/^v/, "");
 const missing = [];
-for (const group of REQUIRED) {
+
+if (assets.includes(DESKTOP_REUSED_META)) {
+	const rawReused = gh(["release", "download", tag, "--pattern", DESKTOP_REUSED_META, "--output", "-"]);
+	let reusedFromTag = "";
+	try {
+		reusedFromTag = JSON.parse(rawReused).reusedFromTag ?? "";
+	} catch {
+		missing.push(`${DESKTOP_REUSED_META} 解析失败`);
+	}
+	const missingFeeds = DESKTOP_COMPAT_FEEDS.filter((name) => !assets.includes(name));
+	if (missingFeeds.length > 0) {
+		missing.push(`桌面兼容更新清单（缺 ${missingFeeds.join(", ")}）`);
+	}
+	if (!reusedFromTag) {
+		missing.push(`${DESKTOP_REUSED_META} 缺少 reusedFromTag`);
+	} else {
+		const baseAssets = gh(["release", "view", reusedFromTag, "--json", "assets", "--jq", ".assets[].name"])
+			.split("\n")
+			.map((line) => line.trim().replace(/^"|"$/g, ""))
+			.filter(Boolean);
+		const missingInBase = DESKTOP_REQUIRED.filter((g) => !baseAssets.some((n) => g.test(n))).map((g) => g.key);
+		if (missingInBase.length > 0) {
+			missing.push(`复用基线 ${reusedFromTag} 缺少：${missingInBase.join("、")}`);
+		} else {
+			console.log(`✓ 桌面壳未变更   复用 ${reusedFromTag}（已附兼容清单 ${DESKTOP_COMPAT_FEEDS.join(", ")}）`);
+		}
+	}
+} else {
+	for (const group of DESKTOP_REQUIRED) {
+		const hits = assets.filter((name) => group.test(name));
+		if (hits.length === 0) {
+			missing.push(group.key);
+			continue;
+		}
+		console.log(`✓ ${group.key.padEnd(12)} ${hits.join(", ")}`);
+	}
+}
+
+for (const group of COMMON_REQUIRED) {
 	const hits = assets.filter((name) => group.test(name));
 	if (hits.length === 0) {
 		missing.push(group.key);

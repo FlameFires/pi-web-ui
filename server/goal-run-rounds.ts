@@ -231,25 +231,10 @@ export function parseWizardOutput(raw: string): { goal: string; steps: PlanStep[
 			const content = itemMatch[1].trim();
 			if (!content) continue;
 
-			let title = content;
-			let description: string | undefined;
-			const splitIdx = content.indexOf("|");
-			if (splitIdx > 0) {
-				title = content.slice(0, splitIdx).trim();
-				description = content.slice(splitIdx + 1).trim();
-			} else {
-				const colonIdx = content.indexOf("：") !== -1 ? content.indexOf("：") : content.indexOf(":");
-				if (colonIdx > 0 && colonIdx < 40) {
-					title = content.slice(0, colonIdx).trim();
-					description = content.slice(colonIdx + 1).trim();
-				}
-			}
-
 			steps.push({
 				id: `step-${stepIdx}`,
-				title: title.slice(0, 200),
+				content: content.slice(0, 1000),
 				status: "pending",
-				...(description ? { description: description.slice(0, 1000) } : {}),
 			});
 			stepIdx++;
 			if (steps.length >= 10) break;

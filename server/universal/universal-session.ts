@@ -32,7 +32,10 @@ import type {
 	ToolBridgeTransport,
 	UiQueuedQuestion,
 	QuestionAnswer,
+	PlanState,
+	PlanStep,
 } from "../protocol.js";
+import { PlanStore } from "../../packages/keel/src/domains/goals/plan-store.js";
 import { FilesService } from "../files-service.js";
 import { uploadLimitBytes } from "../payload-limits.js";
 import { TerminalManager, makePersistentTerminalTools } from "../terminals.js";
@@ -127,6 +130,7 @@ import { generateScmCommitMessageWithInference } from "../scm-commitmsg.js";
 import { toWireModel } from "../../packages/keel/src/domains/models/catalog.js";
 import { commitSettingsPatch, type SettingsCommitInput } from "../settings-commit.js";
 import { getAppVersion } from "../pkg-info.js";
+import { createUpdateChecker, type UpdateChecker } from "../update-service.js";
 import { createQueuedEntry, removeQueuedEntry, toQueuedPromptItems, type QueuedMessageEntry } from "../queue-utils.js";
 import {
 	SubagentTemplatesStore,
@@ -342,6 +346,7 @@ interface ActiveUniversalTurn {
 	runId: string;
 	turnTimer: PluginTurnTimer;
 	abortController: AbortController;
+	settleSubagents?: () => void;
 }
 
 /** 把一份完整状态拆成「出帧闸要的输入」：light 参与内容键，messages 单独走（全量带上 / 增量切片）。 */
@@ -442,6 +447,7 @@ export class UniversalSession implements DispatchSession {
 	private readonly sessionDrafts = new Map<string, { text: string; ts: number }>();
 
 	private readonly engine: ToolBridgeEngineId;
+	private readonly planStore: PlanStore;
 	private readonly backgroundTasks?: BackgroundTaskService;
 	private currentModel = "default";
 	private thinkingLevel = "medium";
@@ -478,6 +484,7 @@ export class UniversalSession implements DispatchSession {
 	private readonly subagentWaitListeners = new Set<() => void>();
 	public readonly subagentHost: SubagentToolHost;
 	public readonly webUi: WebUIContext;
+	private readonly updater: UpdateChecker;
 
 	constructor(opts: {
 		clientId: string;
@@ -486,6 +493,7 @@ export class UniversalSession implements DispatchSession {
 		agentDir?: string;
 		send: (msg: ServerMessage) => void;
 		store: UniversalSessionStore;
+		planStore?: PlanStore;
 		stateStore?: ClientStateStore;
 		driver: BaseAgentDriver;
 		driverFactory?: DriverFactory;
@@ -514,6 +522,7 @@ export class UniversalSession implements DispatchSession {
 		this.claimStore = opts.claimStore;
 		this.sinks.add(opts.send);
 		this.store = opts.store;
+		this.planStore = opts.planStore ?? new PlanStore();
 		this.stateStore = opts.stateStore;
 		this.driver = opts.driver;
 		// Restore the UI-selected permission mode (env stays the fallback when unset).
@@ -551,6 +560,17 @@ export class UniversalSession implements DispatchSession {
 		void this.refreshWorktreeInfo();
 		this.lang = opts.lang ?? "zh";
 		this.webUi = new WebUIContext((msg) => this.send(msg));
+		this.updater = createUpdateChecker({
+			agentDir: this.agentDir,
+			dataDir: this.dataDir,
+			getVersion: () => getAppVersion(),
+			getCwd: () => this.cwd,
+			getLang: () => this.lang,
+			emit: (msg) => {
+				if (!this.disposed) this.send(msg);
+			},
+			includePiCore: false,
+		});
 
 		const templatesPath = join(resolveDefaultDataDir({ explicit: this.dataDir }), "subagent-templates.json");
 		this.subagentTemplates = new SubagentTemplatesStore(templatesPath);
@@ -1176,6 +1196,7 @@ export class UniversalSession implements DispatchSession {
 			worktree: this.worktreeInfo,
 			workspaceRoots: this.stateStore?.getWorkspaceRoots(this.clientId, this.cwd) ?? [],
 			actionSuggestions: this.markerSvc.getActionSuggestions(conv.id) ?? null,
+			plan: this.planStore.getPlan(conv.id, conv.id),
 			pendingQuestion: pendingQuestion
 				? { ...pendingQuestion, conversationId: conv.id, conversationTitle: conv.title }
 				: null,
@@ -1518,6 +1539,7 @@ export class UniversalSession implements DispatchSession {
 				for (const card of rootSubagentCards.values()) card.finishUnknown();
 				this.markAcpSubagentDescendantsUnknown(conv.id);
 			};
+			turn.settleSubagents = settleAcpSubagents;
 
 			const sink: AgentEventSink = {
 				onSessionStarted: (sessionId) => {
@@ -1602,13 +1624,17 @@ export class UniversalSession implements DispatchSession {
 					this.scheduleThrottledSnapshot();
 				},
 				onTurnComplete: (meta) => {
-					settleAcpSubagents();
 					this.finalizeTurn(turn, meta);
+				},
+				onPlanUpdate: (steps) => {
+					this.updatePlan(steps, undefined, conv.id);
+				},
+				onPlanMarkdownUpdate: (markdown) => {
+					this.updatePlanMarkdown(markdown, conv.id);
 				},
 				onError: (err) => {
 					const errText = typeof err === "string" ? err : err.message;
 					this.emitNotice("error", `执行出错: ${errText}`, `Execution error: ${errText}`);
-					settleAcpSubagents();
 					this.finalizeTurn(turn);
 				},
 				onSubagentReset: () => {
@@ -1736,6 +1762,7 @@ export class UniversalSession implements DispatchSession {
 			at: Date.now(),
 		});
 		this.activeTurns.delete(turn.conv.id);
+		turn.settleSubagents?.();
 		if (this.activeTurns.size === 0 && this.snapshotTimer) {
 			clearTimeout(this.snapshotTimer);
 			this.snapshotTimer = null;
@@ -2192,6 +2219,7 @@ export class UniversalSession implements DispatchSession {
 			await this.dismissConversation(targetId, true, true);
 		}
 		await this.store.deleteConversation(knownCwd, targetId);
+		this.planStore.setPlan(targetId, [], null, targetId, null);
 		this.flushSnapshot();
 		if (normalizePathKey(knownCwd) !== normalizePathKey(this.cwd)) {
 			void this.pushSessionsForCwd(knownCwd);
@@ -3280,6 +3308,52 @@ export class UniversalSession implements DispatchSession {
 		return { output: text, details: res.details };
 	}
 
+	private emitPlanUpdate(conversationId: string, plan: PlanState | null): void {
+		this.send({ type: "plan_updated", conversationId, plan });
+		if (conversationId === this.activeConvId) {
+			this.flushSnapshot();
+		}
+	}
+
+	private hasPlanContent(plan: PlanState): boolean {
+		return plan.steps.length > 0 || Boolean(plan.markdown);
+	}
+
+	updatePlan(steps: PlanStep[], activeStepId?: string | null, conversationId?: string): void {
+		const targetId = conversationId || this.activeConvId;
+		if (!targetId) return;
+		const plan = this.planStore.setPlan(targetId, steps, activeStepId, targetId);
+		this.emitPlanUpdate(targetId, this.hasPlanContent(plan) ? plan : null);
+	}
+
+	updatePlanMarkdown(markdown: string | null, conversationId?: string): void {
+		const targetId = conversationId || this.activeConvId;
+		if (!targetId) return;
+		const plan = this.planStore.setMarkdown(targetId, markdown, targetId);
+		this.emitPlanUpdate(targetId, this.hasPlanContent(plan) ? plan : null);
+	}
+
+	updatePlanStep(stepId: string, patch: Partial<PlanStep>, conversationId?: string): void {
+		const targetId = conversationId || this.activeConvId;
+		if (!targetId) return;
+		const plan = this.planStore.updateStep(targetId, stepId, patch, targetId);
+		if (plan) this.emitPlanUpdate(targetId, plan);
+	}
+
+	deletePlanStep(stepId: string, conversationId?: string): void {
+		const targetId = conversationId || this.activeConvId;
+		if (!targetId) return;
+		const plan = this.planStore.deleteStep(targetId, stepId, targetId);
+		if (plan) this.emitPlanUpdate(targetId, this.hasPlanContent(plan) ? plan : null);
+	}
+
+	addPlanStep(step: PlanStep, afterStepId?: string, conversationId?: string): void {
+		const targetId = conversationId || this.activeConvId;
+		if (!targetId) return;
+		const plan = this.planStore.addStep(targetId, step, afterStepId, targetId);
+		if (plan) this.emitPlanUpdate(targetId, plan);
+	}
+
 	getToolInfo(name: string): void {
 		if (name === CONVERSATION_TOOL_NAME) {
 			const tools = makeSubagentTools(this.subagentHost);
@@ -3801,9 +3875,17 @@ export class UniversalSession implements DispatchSession {
 
 	async reloadExtensions(): Promise<void> {}
 
-	async checkUpdate(): Promise<void> {}
+	async checkUpdate(): Promise<void> {
+		return this.updater.checkUpdate();
+	}
 
-	async checkUpdatesAll(): Promise<void> {}
+	async checkUpdatesAll(force = false): Promise<void> {
+		return this.updater.checkUpdatesAll(force);
+	}
+
+	async checkPluginUpdates(manual = false): Promise<void> {
+		return this.updater.checkPluginUpdates(manual);
+	}
 
 	resolveDialog(id: number, value: string | boolean | null): void {
 		this.webUi.resolveDialog(id, value);

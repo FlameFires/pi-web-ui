@@ -159,6 +159,8 @@ describe("MultiEngineBroker", () => {
 			claude: makeMockService("claude"),
 			codex: makeMockService("codex"),
 			agy: makeMockService("agy"),
+			opencode: makeMockService("opencode"),
+			dsh: makeMockService("dsh"),
 			durable: makeMockService("durable"),
 		};
 
@@ -394,6 +396,61 @@ describe("MultiEngineBroker", () => {
 		expect(sent).toContainEqual(summary);
 		expect(sent).toContainEqual(pending);
 		expect(sent).not.toContainEqual(localOnly);
+
+		broker.dispose();
+	});
+
+	it("isolates foreground snapshots and gates projects by foreground engine under CLI overlay (#1073)", async () => {
+		const pi = makeMockService("pi");
+		const codex = makeMockService("codex");
+		const sent: ServerMessage[] = [];
+		const broker = new MultiEngineBroker({
+			clientId: "c1",
+			initialEngine: "codex",
+			allEngines: ["pi", "codex"],
+			ensureEngine: (engine) => (engine === "codex" ? codex.service : pi.service),
+			probeEngine: async () => ({ installed: true }),
+			send: (msg) => void sent.push(msg),
+			sendShared: () => {},
+			buildReady: (engine) => ({ type: "ready", clientId: "c1", serverVersion: "1.0.0", engine }) as ServerMessage,
+			onEngineChanged: () => {},
+		});
+
+		await broker.attachInitial();
+		await vi.waitFor(() => expect(pi.service.attach).toHaveBeenCalled());
+
+		// 切入 native CLI 覆盖层：activeEngine 仍为 codex，但前台会话为 pi
+		await broker.routeMessage({ type: "new_cli_chat", config: { preset: "agy" }, cwd: "/proj-pi" });
+		expect(broker.isCliOverlayActive()).toBe(true);
+		expect(broker.getActiveEngine()).toBe("codex");
+		expect(broker.getActiveSession()).toBe(pi.cs);
+
+		// 后台 codex 在覆盖层期间发 snapshot/snapshot_delta 或早到的 projects，不得泄漏到前台
+		sent.length = 0;
+		codex.emit("c1", { type: "projects", projects: [{ path: "/proj-codex", name: "proj-codex" }] } as ServerMessage);
+		expect(sent.filter((m) => m.type === "projects")).toHaveLength(0);
+
+		codex.emit("c1", {
+			type: "snapshot",
+			cwd: "/proj-codex",
+			isStreaming: false,
+			messages: [],
+		} as unknown as ServerMessage);
+		expect(sent.filter((m) => m.type === "snapshot")).toHaveLength(0);
+
+		// 前台 pi 发 projects 后再合并，且 pi 发 snapshot 正常透传
+		pi.emit("c1", { type: "projects", projects: [{ path: "/proj-pi", name: "proj-pi" }] } as ServerMessage);
+		const projectsFrames = sent.filter((m) => m.type === "projects");
+		expect(projectsFrames).toHaveLength(1);
+		pi.emit("c1", {
+			type: "snapshot",
+			cwd: "/proj-pi",
+			isStreaming: false,
+			messages: [],
+		} as unknown as ServerMessage);
+		const snapshots = sent.filter((m): m is Extract<ServerMessage, { type: "snapshot" }> => m.type === "snapshot");
+		expect(snapshots).toHaveLength(1);
+		expect((snapshots[0] as unknown as { cwd: string }).cwd).toBe("/proj-pi");
 
 		broker.dispose();
 	});

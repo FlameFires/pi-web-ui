@@ -210,4 +210,31 @@ describe("domains/tools · planLazyTools（load_tools 的拒绝顺序）", () =>
 		const plan = planLazyTools({ ...base, preset: "ask", names: ["patch"] });
 		expect(plan.rejected[0].reason).toBe("not allowed by the current preset");
 	});
+
+	it("已有转录的会话重放门控时保留已通过 tool_search 加载的 deferred MCP 工具", () => {
+		const tools = [
+			{ name: "bash" },
+			{ name: "read" },
+			{ name: "tool_search" },
+			{ name: "load_tools" },
+			{ name: "mcp__srv__loaded_tool", namespace: { name: "mcp__srv" }, exposure: "deferred" },
+			{ name: "mcp__srv__unloaded_tool", namespace: { name: "mcp__srv" }, exposure: "deferred" },
+		];
+		let active = ["bash", "read", "tool_search", "mcp__srv__loaded_tool"];
+		const session: ActiveToolSet = {
+			getAllTools: () => tools,
+			getActiveToolNames: () => [...active],
+			setActiveToolsByName: (names) => {
+				active = [...names];
+			},
+		};
+		const out = replayToolGate({
+			session,
+			hasTranscript: true,
+			settings: settingsOf({ toolLazyLoading: true, toolOnDemandTools: [], disabledAgentTools: ["tool_search"] }),
+		});
+		expect(out.active).toContain("tool_search");
+		expect(out.active).toContain("mcp__srv__loaded_tool");
+		expect(out.active).not.toContain("mcp__srv__unloaded_tool");
+	});
 });

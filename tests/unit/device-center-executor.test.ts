@@ -219,7 +219,7 @@ describe("device task executor", () => {
 					acknowledge = resolve;
 				}),
 		);
-		const steps = [{ id: "inspect", title: "Inspect and write after approval", status: "pending" as const }];
+		const steps = [{ id: "inspect", content: "Inspect and write after approval", status: "pending" as const }];
 		const f = await fixture(
 			(socket, state) => {
 				const plan = { steps, updatedAt: Date.now() };
@@ -271,7 +271,7 @@ describe("device task executor", () => {
 	});
 	it("rejects a resumed planning turn that reuses old steps without a new successful plan_update", async () => {
 		const onPlanReady = vi.fn(async () => true);
-		const oldPlan = { steps: [{ id: "old", title: "Old plan", status: "pending" as const }], updatedAt: 1 };
+		const oldPlan = { steps: [{ id: "old", content: "Old plan", status: "pending" as const }], updatedAt: 1 };
 		const f = await fixture(
 			(socket, state) => {
 				delta(socket, state, { isStreaming: false }, [assistant("Reuse the previous plan")]);

@@ -1159,7 +1159,7 @@ export interface QueuedPromptItem {
 	createdAt?: number;
 }
 
-export type CanvasEngineId = "pi" | "codex" | "claude" | "agy" | "durable";
+export type CanvasEngineId = "pi" | "dsh" | "codex" | "claude" | "agy" | "opencode" | "durable";
 
 export type * from "./protocol-canvas.js";
 export type * from "./protocol-background.js";
@@ -2132,14 +2132,15 @@ export type PlanStepStatus = "pending" | "in_progress" | "done" | "failed";
 
 export interface PlanStep {
 	id: string;
-	title: string;
+	content: string;
 	status: PlanStepStatus;
-	description?: string;
 }
 
 export interface PlanState {
 	steps: PlanStep[];
 	activeStepId?: string | null;
+	/** Markdown-formatted plan (e.g. Claude Code ExitPlanMode approved plan). */
+	markdown?: string;
 	updatedAt?: number;
 	/**
 	 * `plans.json` 这份缓存镜像自哪条转录事件（issue #979）。

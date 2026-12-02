@@ -411,6 +411,60 @@ describe("Universal Agent 底座体系单测", () => {
 			session.dispose();
 		});
 
+		it("中止或异常结束回合时，原生 ACP 子代理同步停止转圈", async () => {
+			let resolveRun: (() => void) | undefined;
+			class AbortableNativeSubagentDriver extends MockAgentDriver {
+				override async createSession() {
+					return "root-abort";
+				}
+
+				override async sendPrompt(_prompt: string, _attachments: any, sink: AgentEventSink): Promise<void> {
+					sink.onSubagentSpawned?.({
+						sessionId: "child-abort",
+						parentSessionId: "root-abort",
+						title: "Explore",
+						description: "general-purpose",
+						state: { state: "running" },
+					});
+					sink.onTextDelta("working");
+					await new Promise<void>((resolve) => {
+						resolveRun = resolve;
+					});
+				}
+
+				override async abort(): Promise<void> {
+					resolveRun?.();
+				}
+			}
+
+			const sent: ServerMessage[] = [];
+			const session = new UniversalSession({
+				clientId: "test-native-subagents-abort",
+				cwd: tempDir,
+				send: (msg) => sent.push(msg),
+				store: new UniversalSessionStore(tempDir),
+				driver: new AbortableNativeSubagentDriver(tempDir),
+			});
+
+			const promptPromise = session.prompt("start");
+			await new Promise((r) => setTimeout(r, 20));
+
+			const beforeAbort = sent.filter((m) => m.type === "conversations").at(-1) as
+				Extract<ServerMessage, { type: "conversations" }> | undefined;
+			expect(beforeAbort?.conversations.find((c) => c.id === "acp-sa-child-abort")?.isStreaming).toBe(true);
+
+			await session.abort();
+			await promptPromise;
+
+			const afterAbort = sent.filter((m) => m.type === "conversations").at(-1) as
+				Extract<ServerMessage, { type: "conversations" }> | undefined;
+			const rootId = afterAbort?.activeId ?? "";
+			expect(afterAbort?.conversations.find((c) => c.id === rootId)?.isStreaming).toBe(false);
+			expect(afterAbort?.conversations.find((c) => c.id === "acp-sa-child-abort")?.isStreaming).toBe(false);
+
+			session.dispose();
+		});
+
 		it("模型列表保留驱动提供的 reasoning/vision/provider，不再硬编码 true", async () => {
 			class MetadataDriver extends MockAgentDriver {
 				override async listModels() {

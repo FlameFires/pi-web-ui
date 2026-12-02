@@ -36,6 +36,8 @@ function makeSink(overrides: Partial<AgentEventSink> = {}) {
 		onToolUpdate: vi.fn(),
 		onToolEnd: vi.fn(),
 		onTurnComplete: vi.fn(),
+		onPlanUpdate: vi.fn(),
+		onPlanMarkdownUpdate: vi.fn(),
 		onError: vi.fn(),
 		onAskUserQuestions: vi.fn(),
 		onSessionStarted: vi.fn(),
@@ -125,6 +127,7 @@ describe("ClaudeAcpDriver", () => {
 		expect(driver.capabilities.supportsSubagents).toBe(true);
 		expect(child.messages.find((m) => m.method === "initialize")?.params?.clientCapabilities).toMatchObject({
 			subagents: {},
+			plan: {},
 		});
 		expect(spawnMock.mock.calls[0]?.[0]).toBe("node");
 		expect(spawnMock.mock.calls[0]?.[1]).toEqual(["/bin/claude-agent-acp"]);
@@ -152,6 +155,198 @@ describe("ClaudeAcpDriver", () => {
 		});
 		const initCall = child.messages.find((m) => m.method === "initialize");
 		expect(initCall?.params?.clientCapabilities?.elicitation?.form).toEqual({});
+		expect(initCall?.params?.clientCapabilities?.plan).toEqual({});
+	});
+
+	it("accumulates Codex _meta.terminal_output_delta chunks and preserves initial tool_call diff content on completion", async () => {
+		resolveAcpLaunchMock.mockReturnValue({ file: "/usr/local/bin/codex-acp", args: [] });
+		const child = makeFakeAcpChild((msg, c) => {
+			if (msg.method === "initialize") return { protocolVersion: 1, agentCapabilities: { loadSession: true } };
+			if (msg.method === "session/new") return { sessionId: "codex-acp-meta" };
+			if (msg.method === "session/prompt") {
+				c.emitUpdate(
+					{
+						sessionUpdate: "tool_call",
+						toolCallId: "cmd-stream",
+						name: "exec_command",
+						title: "ls -la",
+						rawInput: { command: "ls -la", cwd: "/repo" },
+					},
+					"codex-acp-meta",
+				);
+				c.emitUpdate(
+					{
+						sessionUpdate: "tool_call_update",
+						toolCallId: "cmd-stream",
+						status: "in_progress",
+						_meta: { terminal_output_delta: { data: "line1\n", terminal_id: "cmd-stream" } },
+					},
+					"codex-acp-meta",
+				);
+				c.emitUpdate(
+					{
+						sessionUpdate: "tool_call_update",
+						toolCallId: "cmd-stream",
+						status: "in_progress",
+						_meta: { terminal_output_delta: { data: "line2\n", terminal_id: "cmd-stream" } },
+					},
+					"codex-acp-meta",
+				);
+				c.emitUpdate(
+					{
+						sessionUpdate: "tool_call_update",
+						toolCallId: "cmd-stream",
+						status: "completed",
+						rawOutput: { exit_code: 0 },
+						_meta: { terminal_exit: { exit_code: 0, signal: null, terminal_id: "cmd-stream" } },
+					},
+					"codex-acp-meta",
+				);
+				c.emitUpdate(
+					{
+						sessionUpdate: "tool_call",
+						toolCallId: "fc-1",
+						title: "Editing files",
+						kind: "edit",
+						status: "in_progress",
+						content: [{ type: "diff", path: "a.ts", oldText: "a", newText: "b" }],
+					},
+					"codex-acp-meta",
+				);
+				c.emitUpdate(
+					{
+						sessionUpdate: "tool_call_update",
+						toolCallId: "fc-1",
+						status: "completed",
+					},
+					"codex-acp-meta",
+				);
+				return { stopReason: "end_turn" };
+			}
+			return {};
+		});
+		spawnMock.mockReturnValueOnce(child);
+
+		const driver = new CodexAcpDriver(process.cwd(), { acpExecutablePath: "codex-acp" });
+		const sink = makeSink();
+		await driver.sendPrompt("run", undefined, sink as unknown as AgentEventSink);
+
+		expect(sink.onToolStart).toHaveBeenCalledWith("cmd-stream", "exec_command", { command: "ls -la", cwd: "/repo" });
+		expect(sink.onToolEnd).toHaveBeenCalledWith("cmd-stream", { output: "line1\nline2\n" });
+		expect(sink.onToolEnd).toHaveBeenCalledWith("fc-1", { output: "[diff a.ts]\nb" });
+	});
+
+	it("forwards ACP plan_update (items + markdown) and plan_removed, including during session/load replay", async () => {
+		resolveAcpLaunchMock.mockReturnValue({ file: "node", args: ["/bin/claude-agent-acp"] });
+		const child = makeFakeAcpChild((msg, c) => {
+			if (msg.method === "initialize") return { protocolVersion: 1, agentCapabilities: { loadSession: true } };
+			if (msg.method === "session/new") return { sessionId: "claude-acp-plan" };
+			if (msg.method === "session/load") {
+				c.emitUpdate(
+					{
+						sessionUpdate: "plan_update",
+						plan: {
+							type: "items",
+							planId: "plan",
+							entries: [{ content: "Replayed step", status: "in_progress" }],
+						},
+					},
+					"claude-acp-plan",
+				);
+				return {};
+			}
+			if (msg.method === "session/prompt") {
+				c.emitUpdate(
+					{
+						sessionUpdate: "plan_update",
+						plan: {
+							type: "items",
+							planId: "plan:subagent-1",
+							entries: [{ content: "Subagent step", status: "pending" }],
+						},
+					},
+					"claude-acp-plan",
+				);
+				c.emitUpdate(
+					{
+						sessionUpdate: "plan_update",
+						plan: {
+							type: "items",
+							planId: "plan",
+							entries: [
+								{ content: "Inspect codebase", status: "completed" },
+								{ content: "Implement fix", status: "in_progress" },
+							],
+						},
+					},
+					"claude-acp-plan",
+				);
+				c.emitUpdate(
+					{
+						sessionUpdate: "plan_update",
+						plan: {
+							type: "markdown",
+							planId: "plan-mode",
+							content: "# Approved Plan\n\n## 目标\n- Keep it clean\n\n## 步骤\n1. Do the thing\n2. Verify it",
+						},
+					},
+					"claude-acp-plan",
+				);
+				c.emitUpdate({ sessionUpdate: "plan_removed", planId: "plan" }, "claude-acp-plan");
+				c.emitUpdate({ sessionUpdate: "plan_removed", planId: "plan-mode" }, "claude-acp-plan");
+				return { stopReason: "end_turn" };
+			}
+			return {};
+		});
+		spawnMock.mockReturnValueOnce(child);
+
+		const driver = new ClaudeAcpDriver(process.cwd(), { acpExecutablePath: "claude-agent-acp" });
+		const sink = makeSink();
+		await driver.sendPrompt("plan it", undefined, sink as unknown as AgentEventSink);
+
+		expect(sink.onPlanUpdate).toHaveBeenNthCalledWith(1, [
+			{ id: "1", content: "Inspect codebase", status: "done" },
+			{ id: "2", content: "Implement fix", status: "in_progress" },
+		]);
+		expect(sink.onPlanUpdate).toHaveBeenNthCalledWith(2, [
+			{ id: "1", content: "Do the thing", status: "pending" },
+			{ id: "2", content: "Verify it", status: "pending" },
+		]);
+		expect(sink.onPlanUpdate).toHaveBeenNthCalledWith(3, []);
+		expect(sink.onPlanUpdate).toHaveBeenCalledTimes(3);
+		expect(sink.onPlanMarkdownUpdate).toHaveBeenNthCalledWith(
+			1,
+			"# Approved Plan\n\n## 目标\n- Keep it clean\n\n## 步骤\n1. Do the thing\n2. Verify it",
+		);
+		expect(sink.onPlanMarkdownUpdate).toHaveBeenNthCalledWith(2, null);
+
+		const replayChild = makeFakeAcpChild((msg, c) => {
+			if (msg.method === "initialize") return { protocolVersion: 1, agentCapabilities: { loadSession: true } };
+			if (msg.method === "session/load") {
+				c.emitUpdate(
+					{
+						sessionUpdate: "plan_update",
+						plan: {
+							type: "items",
+							planId: "plan",
+							entries: [{ content: "Replayed step", status: "in_progress" }],
+						},
+					},
+					"claude-acp-plan",
+				);
+				return {};
+			}
+			if (msg.method === "session/prompt") return { stopReason: "end_turn" };
+			return {};
+		});
+		spawnMock.mockReturnValueOnce(replayChild);
+
+		await driver.resumeSession("claude-acp-plan");
+		const replaySink = makeSink();
+		await driver.sendPrompt("next", undefined, replaySink as unknown as AgentEventSink);
+		expect(replaySink.onPlanUpdate).toHaveBeenCalledWith([
+			{ id: "1", content: "Replayed step", status: "in_progress" },
+		]);
 	});
 
 	it("外部服务商模型不把 usage_update.size 当窗口（适配器对未知 id 只报 1M 兜底）", async () => {
@@ -398,6 +593,85 @@ describe("CodexAcpDriver", () => {
 		});
 		const initCall = child.messages.find((m) => m.method === "initialize");
 		expect(initCall?.params?.clientCapabilities?.elicitation?.form).toEqual({});
+		expect(initCall?.params?.clientCapabilities?.plan).toEqual({});
+	});
+
+	it("accumulates Codex _meta.terminal_output_delta chunks and preserves initial tool_call diff content on completion", async () => {
+		resolveAcpLaunchMock.mockReturnValue({ file: "/usr/local/bin/codex-acp", args: [] });
+		const child = makeFakeAcpChild((msg, c) => {
+			if (msg.method === "initialize") return { protocolVersion: 1, agentCapabilities: { loadSession: true } };
+			if (msg.method === "session/new") return { sessionId: "codex-acp-meta" };
+			if (msg.method === "session/prompt") {
+				c.emitUpdate(
+					{
+						sessionUpdate: "tool_call",
+						toolCallId: "cmd-stream",
+						name: "exec_command",
+						title: "ls -la",
+						rawInput: { command: "ls -la", cwd: "/repo" },
+					},
+					"codex-acp-meta",
+				);
+				c.emitUpdate(
+					{
+						sessionUpdate: "tool_call_update",
+						toolCallId: "cmd-stream",
+						status: "in_progress",
+						_meta: { terminal_output_delta: { data: "line1\n", terminal_id: "cmd-stream" } },
+					},
+					"codex-acp-meta",
+				);
+				c.emitUpdate(
+					{
+						sessionUpdate: "tool_call_update",
+						toolCallId: "cmd-stream",
+						status: "in_progress",
+						_meta: { terminal_output_delta: { data: "line2\n", terminal_id: "cmd-stream" } },
+					},
+					"codex-acp-meta",
+				);
+				c.emitUpdate(
+					{
+						sessionUpdate: "tool_call_update",
+						toolCallId: "cmd-stream",
+						status: "completed",
+						rawOutput: { exit_code: 0 },
+						_meta: { terminal_exit: { exit_code: 0, signal: null, terminal_id: "cmd-stream" } },
+					},
+					"codex-acp-meta",
+				);
+				c.emitUpdate(
+					{
+						sessionUpdate: "tool_call",
+						toolCallId: "fc-1",
+						title: "Editing files",
+						kind: "edit",
+						status: "in_progress",
+						content: [{ type: "diff", path: "a.ts", oldText: "a", newText: "b" }],
+					},
+					"codex-acp-meta",
+				);
+				c.emitUpdate(
+					{
+						sessionUpdate: "tool_call_update",
+						toolCallId: "fc-1",
+						status: "completed",
+					},
+					"codex-acp-meta",
+				);
+				return { stopReason: "end_turn" };
+			}
+			return {};
+		});
+		spawnMock.mockReturnValueOnce(child);
+
+		const driver = new CodexAcpDriver(process.cwd(), { acpExecutablePath: "codex-acp" });
+		const sink = makeSink();
+		await driver.sendPrompt("run", undefined, sink as unknown as AgentEventSink);
+
+		expect(sink.onToolStart).toHaveBeenCalledWith("cmd-stream", "exec_command", { command: "ls -la", cwd: "/repo" });
+		expect(sink.onToolEnd).toHaveBeenCalledWith("cmd-stream", { output: "line1\nline2\n" });
+		expect(sink.onToolEnd).toHaveBeenCalledWith("fc-1", { output: "[diff a.ts]\nb" });
 	});
 
 	it("keeps Codex ACP session open for async request_user_input_async elicitation after end_turn and continues on answer", async () => {

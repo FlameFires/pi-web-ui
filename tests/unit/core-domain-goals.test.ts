@@ -69,16 +69,15 @@ const goalFrames = (sent: ServerMessage[]) => sent.filter((m) => m.type === "goa
 const notices = (sent: ServerMessage[]) => sent.filter((m) => m.type === "notice");
 
 describe("计划状态的所有者（PlanStore）", () => {
-	it("归一化：非法状态回落 pending、标题/描述截断、activeStepId 缺省取第一个在跑的步骤", () => {
+	it("归一化：非法状态回落 pending、内容截断、activeStepId 缺省取第一个在跑的步骤", () => {
 		const store = new PlanStore({ now: () => 42 });
 		const plan = store.setPlan("conv-1", [
-			{ id: "", title: "x".repeat(300), status: "bogus" as never, description: "d".repeat(2000) },
-			{ id: "s2", title: "跑起来", status: "in_progress" },
+			{ id: "", content: "x".repeat(1500), status: "bogus" as never },
+			{ id: "s2", content: "跑起来", status: "in_progress" },
 		]);
 		expect(plan.steps[0].id).toBe("step-1");
 		expect(plan.steps[0].status).toBe("pending");
-		expect(plan.steps[0].title.length).toBe(200);
-		expect(plan.steps[0].description?.length).toBe(1000);
+		expect(plan.steps[0].content.length).toBe(1000);
 		expect(plan.activeStepId).toBe("s2");
 		expect(plan.updatedAt).toBe(42);
 	});
@@ -86,30 +85,30 @@ describe("计划状态的所有者（PlanStore）", () => {
 	it("落盘按会话 id 记账：写盘后新实例读得回来（对话 id 不落盘）", async () => {
 		const file = join(tempDir(), "plans.json");
 		const first = new PlanStore({ file });
-		first.setPlan("conv-1", [{ id: "a", title: "第一步", status: "done" }], null, "sess-1");
-		first.setPlan("conv-9", [{ id: "b", title: "不落盘", status: "pending" }]);
+		first.setPlan("conv-1", [{ id: "a", content: "第一步", status: "done" }], null, "sess-1");
+		first.setPlan("conv-9", [{ id: "b", content: "不落盘", status: "pending" }]);
 		await first.flush();
 
 		const raw = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
 		expect(Object.keys(raw)).toEqual(["sess-1"]);
 
 		const second = new PlanStore({ file });
-		expect(second.getPlan("conv-1", "sess-1")?.steps[0].title).toBe("第一步");
+		expect(second.getPlan("conv-1", "sess-1")?.steps[0].content).toBe("第一步");
 		expect(second.getPlan("conv-9")).toBeNull();
 	});
 
 	it("步骤操作：在跑 = 接棒焦点，离开焦点 = 往后找第一个未完成；删除/插入保持顺序", () => {
 		const store = new PlanStore({ now: () => 1 });
 		store.setPlan("conv-1", [
-			{ id: "a", title: "A", status: "pending" },
-			{ id: "b", title: "B", status: "pending" },
+			{ id: "a", content: "A", status: "pending" },
+			{ id: "b", content: "B", status: "pending" },
 		]);
 		expect(store.updateStep("conv-1", "b", { status: "in_progress" })?.activeStepId).toBe("b");
 		const afterDone = store.updateStep("conv-1", "b", { status: "done" });
 		expect(afterDone?.steps[1].status).toBe("done");
 		expect(afterDone?.activeStepId).toBe("a");
 
-		const added = store.addStep("conv-1", { id: "c", title: "C", status: "pending" }, "a");
+		const added = store.addStep("conv-1", { id: "c", content: "C", status: "pending" }, "a");
 		expect(added?.steps.map((step) => step.id)).toEqual(["a", "c", "b"]);
 
 		const removed = store.deleteStep("conv-1", "a");
@@ -123,16 +122,15 @@ describe("计划状态的所有者（PlanStore）", () => {
 		store.setPlan(
 			"conv-1",
 			[
-				{ id: "a", title: "A", status: "done" },
-				{ id: "b", title: "B", status: "in_progress", description: "细节" },
+				{ id: "a", content: "A", status: "done" },
+				{ id: "b", content: "B — 细节", status: "in_progress" },
 			],
 			"b",
 		);
 		const text = store.describePlan("conv-1");
 		expect(text).toContain("Plan Progress: 1/2 completed");
 		expect(text).toContain("[x] 1. A");
-		expect(text).toContain("[>] 2. B (current)");
-		expect(text).toContain("     细节");
+		expect(text).toContain("[>] 2. B — 细节 (current)");
 	});
 });
 
@@ -149,9 +147,9 @@ describe("计划 handler（plan_update / plan_step_*）", () => {
 			flushSnapshot: () => void (flushed += 1),
 		});
 
-		handlers.updatePlan([{ id: "a", title: "A", status: "pending" }], null);
+		handlers.updatePlan([{ id: "a", content: "A", status: "pending" }], null);
 		handlers.updatePlanStep("a", { status: "in_progress" });
-		handlers.addPlanStep({ id: "b", title: "B", status: "pending" }, "a");
+		handlers.addPlanStep({ id: "b", content: "B", status: "pending" }, "a");
 		handlers.deletePlanStep("b");
 
 		const frames = planFrames(h.sent);
@@ -163,7 +161,7 @@ describe("计划 handler（plan_update / plan_step_*）", () => {
 
 	it("显式 conversationId 覆盖当前对话；没有对话也不带 id 就报错（不猜）", () => {
 		const h = harness();
-		h.handlers.updatePlan([{ id: "a", title: "A", status: "pending" }], null, "conv-9");
+		h.handlers.updatePlan([{ id: "a", content: "A", status: "pending" }], null, "conv-9");
 		expect(planFrames(h.sent)[0]).toMatchObject({ conversationId: "conv-9" });
 
 		const orphan = createGoalHandlers({
@@ -178,7 +176,7 @@ describe("计划 handler（plan_update / plan_step_*）", () => {
 
 	it("步骤已不存在（并发删 / 换了对话）：回落到当前计划，不把空计划发出去把面板清空", () => {
 		const h = harness();
-		h.handlers.updatePlan([{ id: "a", title: "A", status: "pending" }], "a");
+		h.handlers.updatePlan([{ id: "a", content: "A", status: "pending" }], "a");
 		h.handlers.updatePlanStep("ghost", { status: "done" });
 		const frame = planFrames(h.sent).at(-1);
 		expect(frame).toMatchObject({ plan: { steps: [{ id: "a", status: "pending" }] } });
@@ -186,7 +184,7 @@ describe("计划 handler（plan_update / plan_step_*）", () => {
 
 	it("计划交接：开新对话 → 计划落到新对话 → 喂交接提示词", async () => {
 		const h = harness();
-		await h.handlers.planCleanHandoff([{ id: "a", title: "A", status: "pending" }], "接着做");
+		await h.handlers.planCleanHandoff([{ id: "a", content: "A", status: "pending" }], "接着做");
 		expect(h.feeds).toEqual(["接着做"]);
 		expect(h.plans.getPlan("conv-2")?.steps.map((step) => step.id)).toEqual(["a"]);
 		expect(planFrames(h.sent).at(-1)).toMatchObject({ conversationId: "conv-2" });

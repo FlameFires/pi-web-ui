@@ -5,17 +5,92 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      force_build:
+        description: "Force building desktop installers even if the shell has not changed"
+        required: false
+        default: true
+        type: boolean
+      tag:
+        description: "Optional existing v* tag to attach assets and update desktop-latest"
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: write
   actions: read
 
 jobs:
+  # 先判定相对上次真正发布桌面的 tag，桌面壳闭包（desktop/ + browser/ + shared/ + 壳依赖）有没有变：
+  # - 没变 → 跳过三平台 30 分钟构建，仅把上次桌面版的 latest*.yml 兼容元数据挂到本 Release，不碰 desktop-latest；
+  # - 有变（或手动 force_build）→ 跑三平台构建，并同步滚动频道 desktop-latest。
+  detect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      should_build: ${{ steps.check.outputs.should_build }}
+      base_tag: ${{ steps.check.outputs.base_tag }}
+      target_tag: ${{ steps.check.outputs.target_tag }}
+      reason: ${{ steps.check.outputs.reason }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install metadata helper dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Check whether desktop shell changed
+        id: check
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_FORCE: ${{ inputs.force_build }}
+        run: |
+          set -euo pipefail
+          TARGET_TAG=""
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            TARGET_TAG="${GITHUB_REF_NAME}"
+          elif [ -n "${INPUT_TAG:-}" ]; then
+            TARGET_TAG="${INPUT_TAG}"
+          fi
+          echo "target_tag=${TARGET_TAG}" >> "$GITHUB_OUTPUT"
+
+          # workflow_dispatch 且没指定 tag 时是分支空跑验证，始终构建三平台 artifact
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ] && [ -z "${TARGET_TAG}" ]; then
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+            echo "base_tag=" >> "$GITHUB_OUTPUT"
+            echo "reason=workflow-dispatch-dry-run" >> "$GITHUB_OUTPUT"
+            echo "▶ 手动空跑验证，构建三平台桌面包（不上传 Release）"
+            exit 0
+          fi
+
+          ARGS=(--github-output "$GITHUB_OUTPUT")
+          if [ -n "${TARGET_TAG}" ]; then
+            ARGS+=(--tag "${TARGET_TAG}")
+          fi
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ] && [ "${INPUT_FORCE:-true}" != "false" ]; then
+            ARGS+=(--force)
+          fi
+          node scripts/check-desktop-changed.mjs "${ARGS[@]}"
+
   windows-installer:
+    needs: detect
+    if: needs.detect.outputs.should_build == 'true'
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.detect.outputs.target_tag || github.ref }}
 
       - uses: actions/setup-node@v5
         with:
@@ -62,6 +137,7 @@ jobs:
         shell: bash
         env:
           DESKTOP_RUNTIME_SIGNING_KEY: ${{ secrets.DESKTOP_RUNTIME_SIGNING_KEY }}
+          TARGET_TAG: ${{ needs.detect.outputs.target_tag || github.ref_name }}
         run: |
           set -euo pipefail
           if [ -z "${DESKTOP_RUNTIME_SIGNING_KEY:-}" ]; then
@@ -69,9 +145,13 @@ jobs:
             exit 0
           fi
           APP=$(ls -d release-portable/win-unpacked/resources/app | head -n1)
-          BASE="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}"
+          BASE="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TARGET_TAG}"
           node scripts/build-desktop-runtime.mjs --platform win32 --arch x64 --from "$APP" --out release/runtime --base-url "$BASE"
-          node scripts/verify-desktop-runtime.mjs             --manifest release/runtime/runtime-win32-x64.json             --signature release/runtime/runtime-win32-x64.sig             --public-key release/runtime/runtime-win32-x64.pub.pem             --archive release/runtime/core-*-win32-x64.tar.zst
+          node scripts/verify-desktop-runtime.mjs \
+            --manifest release/runtime/runtime-win32-x64.json \
+            --signature release/runtime/runtime-win32-x64.sig \
+            --public-key release/runtime/runtime-win32-x64.pub.pem \
+            --archive release/runtime/core-*-win32-x64.tar.zst
 
       - name: Upload unsigned installer for signing
         id: upload-unsigned-artifact
@@ -115,13 +195,13 @@ jobs:
           if-no-files-found: error
 
       - name: Attach installer to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/')
+        if: needs.detect.outputs.target_tag != ''
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.detect.outputs.target_tag }}
         run: |
           set -euo pipefail
-          TAG="${GITHUB_REF_NAME}"
           # release-notes.yml 并行跑，等 Release 建出来（最多 3 分钟）再挂资产
           for _ in $(seq 1 36); do
             if gh release view "$TAG" >/dev/null 2>&1; then break; fi
@@ -139,10 +219,14 @@ jobs:
           gh release view "$TAG" --json assets --jq '.assets[].name'
 
   macos-installer:
+    needs: detect
+    if: needs.detect.outputs.should_build == 'true'
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.detect.outputs.target_tag || github.ref }}
 
       - uses: actions/setup-node@v5
         with:
@@ -173,6 +257,7 @@ jobs:
         shell: bash
         env:
           DESKTOP_RUNTIME_SIGNING_KEY: ${{ secrets.DESKTOP_RUNTIME_SIGNING_KEY }}
+          TARGET_TAG: ${{ needs.detect.outputs.target_tag || github.ref_name }}
         run: |
           set -euo pipefail
           if [ -z "${DESKTOP_RUNTIME_SIGNING_KEY:-}" ]; then
@@ -185,9 +270,13 @@ jobs:
             echo "shell-only package without built-in kernel, skipping runtime artifacts"
             exit 0
           fi
-          BASE="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}"
+          BASE="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TARGET_TAG}"
           node scripts/build-desktop-runtime.mjs --platform darwin --arch "$ARCH" --from "$APP" --out release/runtime --base-url "$BASE"
-          node scripts/verify-desktop-runtime.mjs             --manifest "release/runtime/runtime-darwin-$ARCH.json"             --signature "release/runtime/runtime-darwin-$ARCH.sig"             --public-key "release/runtime/runtime-darwin-$ARCH.pub.pem"             --archive "release/runtime/core-*-darwin-$ARCH.tar.zst"
+          node scripts/verify-desktop-runtime.mjs \
+            --manifest "release/runtime/runtime-darwin-$ARCH.json" \
+            --signature "release/runtime/runtime-darwin-$ARCH.sig" \
+            --public-key "release/runtime/runtime-darwin-$ARCH.pub.pem" \
+            --archive "release/runtime/core-*-darwin-$ARCH.tar.zst"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
@@ -200,13 +289,13 @@ jobs:
           if-no-files-found: error
 
       - name: Attach to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/')
+        if: needs.detect.outputs.target_tag != ''
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.detect.outputs.target_tag }}
         run: |
           set -euo pipefail
-          TAG="${GITHUB_REF_NAME}"
           for _ in $(seq 1 36); do
             if gh release view "$TAG" >/dev/null 2>&1; then break; fi
             sleep 5
@@ -221,10 +310,14 @@ jobs:
           gh release upload "$TAG" "${ASSETS[@]}" --clobber
 
   linux-installer:
+    needs: detect
+    if: needs.detect.outputs.should_build == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.detect.outputs.target_tag || github.ref }}
 
       - uses: actions/setup-node@v5
         with:
@@ -255,6 +348,7 @@ jobs:
         shell: bash
         env:
           DESKTOP_RUNTIME_SIGNING_KEY: ${{ secrets.DESKTOP_RUNTIME_SIGNING_KEY }}
+          TARGET_TAG: ${{ needs.detect.outputs.target_tag || github.ref_name }}
         run: |
           set -euo pipefail
           if [ -z "${DESKTOP_RUNTIME_SIGNING_KEY:-}" ]; then
@@ -266,9 +360,13 @@ jobs:
             echo "shell-only package without built-in kernel, skipping runtime artifacts"
             exit 0
           fi
-          BASE="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}"
+          BASE="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TARGET_TAG}"
           node scripts/build-desktop-runtime.mjs --platform linux --arch x64 --from "$APP" --out release/runtime --base-url "$BASE"
-          node scripts/verify-desktop-runtime.mjs             --manifest release/runtime/runtime-linux-x64.json             --signature release/runtime/runtime-linux-x64.sig             --public-key release/runtime/runtime-linux-x64.pub.pem             --archive release/runtime/core-*-linux-x64.tar.zst
+          node scripts/verify-desktop-runtime.mjs \
+            --manifest release/runtime/runtime-linux-x64.json \
+            --signature release/runtime/runtime-linux-x64.sig \
+            --public-key release/runtime/runtime-linux-x64.pub.pem \
+            --archive release/runtime/core-*-linux-x64.tar.zst
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
@@ -281,13 +379,13 @@ jobs:
           if-no-files-found: error
 
       - name: Attach to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/')
+        if: needs.detect.outputs.target_tag != ''
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.detect.outputs.target_tag }}
         run: |
           set -euo pipefail
-          TAG="${GITHUB_REF_NAME}"
           for _ in $(seq 1 36); do
             if gh release view "$TAG" >/dev/null 2>&1; then break; fi
             sleep 5
@@ -300,3 +398,60 @@ jobs:
           done
           printf 'uploading: %s\n' "${ASSETS[@]}"
           gh release upload "$TAG" "${ASSETS[@]}" --clobber
+
+  # 三平台构建全部成功后，把本次桌面壳元数据同步到滚动频道 desktop-latest（供新壳 generic provider 检出）
+  publish-desktop-channel:
+    needs: [detect, windows-installer, macos-installer, linux-installer]
+    if: needs.detect.outputs.should_build == 'true' && needs.detect.outputs.target_tag != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.detect.outputs.target_tag }}
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install metadata helper dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Sync desktop-latest channel
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          node scripts/sync-desktop-channel.mjs publish \
+            --tag "${{ needs.detect.outputs.target_tag }}" \
+            --repo "${{ github.repository }}" \
+            --sha "${{ github.sha }}"
+
+  # 桌面壳无变化时跳过重打：仅回填上次桌面版本的 latest*.yml（指向原 tag），
+  # 保持 version 不变，避免旧壳（github provider）404 或误报壳更新，同时不碰 desktop-latest。
+  carry-forward-desktop:
+    needs: detect
+    if: needs.detect.outputs.should_build == 'false' && needs.detect.outputs.target_tag != '' && needs.detect.outputs.base_tag != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.detect.outputs.target_tag }}
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install metadata helper dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Carry forward legacy desktop metadata
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          node scripts/sync-desktop-channel.mjs carry-forward \
+            --tag "${{ needs.detect.outputs.target_tag }}" \
+            --from "${{ needs.detect.outputs.base_tag }}" \
+            --repo "${{ github.repository }}"

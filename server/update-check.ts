@@ -5,6 +5,7 @@ import { pick, type ServerLang } from "./i18n.js";
 import { sdkCopies, type SdkCopy } from "./sdk-origin.js";
 
 const PI_CORE_PACKAGE = "@earendil-works/pi-coding-agent";
+export const WEBUI_PACKAGE = "keel-agent";
 
 export const NPM_DEFAULT_REGISTRY = "https://registry.npmjs.org";
 const FETCH_TIMEOUT_MS = 8_000;
@@ -563,17 +564,19 @@ export function collectTargets(
 	agentDir: string,
 	webuiVersion: string,
 	probePiCore: () => string | null = defaultProbePiCore,
-	opts?: { projectCwd?: string; extraTargets?: LocalPackage[] },
+	opts?: { projectCwd?: string; extraTargets?: LocalPackage[]; includePiCore?: boolean },
 ): LocalPackage[] {
-	const targets: LocalPackage[] = [{ name: "keel-agent", version: webuiVersion, kind: "webui" }];
-	const coreVersion = probePiCore() ?? readVendoredPiCore(agentDir);
-	// (e.g. unreadable global install) instead of silently dropping it — an
-	targets.push({
-		name: PI_CORE_PACKAGE,
-		version: coreVersion ?? "unknown",
-		kind: "pi-core",
-		...(coreVersion ? {} : { error: "pluginupdate.piCore.unknown" }),
-	});
+	const targets: LocalPackage[] = [{ name: WEBUI_PACKAGE, version: webuiVersion, kind: "webui" }];
+	if (opts?.includePiCore !== false) {
+		const coreVersion = probePiCore() ?? readVendoredPiCore(agentDir);
+		// (e.g. unreadable global install) instead of silently dropping it — an
+		targets.push({
+			name: PI_CORE_PACKAGE,
+			version: coreVersion ?? "unknown",
+			kind: "pi-core",
+			...(coreVersion ? {} : { error: "pluginupdate.piCore.unknown" }),
+		});
+	}
 	if (opts?.extraTargets && opts.extraTargets.length > 0) {
 		targets.push(...opts.extraTargets);
 	}

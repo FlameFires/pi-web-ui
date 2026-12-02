@@ -192,7 +192,7 @@ describe("device center hub: Real planOnly HTTP & approve-plan Pipeline", () => 
 			attemptId: planTask.attemptId,
 			plan: {
 				state: "ready" as const,
-				steps: [{ id: "1", title: "Survey API endpoints", status: "pending" as const }],
+				steps: [{ id: "1", content: "Survey API endpoints", status: "pending" as const }],
 			},
 		};
 		expect(await hub.acceptTaskPlanReady("wrong-device", readyFrame)).toBe(false);

@@ -12,6 +12,8 @@ import {
 	createMacSelfUpdaterAdapter,
 	escapeShSingleQuoted,
 	parseLatestMacYml,
+	readFeedUrlFromAppUpdate,
+	readGithubRepoFromAppUpdate,
 	resolveMacAppBundlePath,
 	validateMacSelfUpdateTarget,
 } from "../../desktop/mac-updater.js";
@@ -259,6 +261,64 @@ describe("desktop/mac-updater", () => {
 			const second = (await adapter.checkForUpdates()) as { updateInfo: { version: string } };
 			expect(second.updateInfo.version).toBe("0.126.0");
 			expect(hits).toBe(2);
+		} finally {
+			server.close();
+		}
+	});
+
+	it("readFeedUrlFromAppUpdate & readGithubRepoFromAppUpdate support generic desktop-latest and legacy github", () => {
+		const genericDir = makeTempDir("mac-updater-generic-");
+		writeFileSync(
+			join(genericDir, "app-update.yml"),
+			"provider: generic\nurl: https://github.com/xing-shuyin/keel/releases/download/desktop-latest/\n",
+			"utf8",
+		);
+		expect(readFeedUrlFromAppUpdate(genericDir)).toBe(
+			"https://github.com/xing-shuyin/keel/releases/download/desktop-latest",
+		);
+		expect(readGithubRepoFromAppUpdate(genericDir)).toBe("xing-shuyin/keel");
+
+		const legacyDir = makeTempDir("mac-updater-legacy-");
+		writeFileSync(join(legacyDir, "app-update.yml"), "provider: github\nowner: xing-shuyin\nrepo: pi-web-ui\n", "utf8");
+		expect(readFeedUrlFromAppUpdate(legacyDir)).toBe(
+			"https://github.com/xing-shuyin/pi-web-ui/releases/latest/download",
+		);
+		expect(readGithubRepoFromAppUpdate(legacyDir)).toBe("xing-shuyin/pi-web-ui");
+
+		expect(readFeedUrlFromAppUpdate(undefined)).toBeNull();
+	});
+
+	it("defaultFeedUrl participates in mirror fallback and resolves absolute zip URLs in latest-mac.yml", async () => {
+		const yml = [
+			"version: 0.129.0",
+			"files:",
+			"  - url: https://github.com/xing-shuyin/keel/releases/download/v0.129.0/keel-0.129.0-arm64-mac.zip",
+			"    sha512: abs==",
+		].join("\n");
+		const server = createServer((req, res) => {
+			if (req.url === "/latest-mac.yml") {
+				res.writeHead(200, { "content-type": "text/yaml" });
+				res.end(yml);
+				return;
+			}
+			res.writeHead(404);
+			res.end();
+		});
+		await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+		const port = (server.address() as { port: number }).port;
+		try {
+			const adapter = createMacSelfUpdaterAdapter({
+				currentVersion: "0.128.0",
+				defaultFeedUrl: "http://127.0.0.1:1/unreachable",
+				mirrorFeedUrls: [`http://127.0.0.1:${port}`],
+				arch: "arm64",
+				quitApp: () => {},
+			});
+			const res = (await adapter.checkForUpdates()) as { updateInfo: { version: string; file: { url: string } } };
+			expect(res.updateInfo.version).toBe("0.129.0");
+			expect(res.updateInfo.file.url).toBe(
+				"https://github.com/xing-shuyin/keel/releases/download/v0.129.0/keel-0.129.0-arm64-mac.zip",
+			);
 		} finally {
 			server.close();
 		}

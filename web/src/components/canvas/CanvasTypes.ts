@@ -47,6 +47,22 @@ export function getEngineMetas(t: Translate): Record<CanvasEngineId, EngineMeta>
 			bgColor: "color-mix(in srgb, var(--info-blue, #38bdf8) 15%, transparent)",
 			desc: t("settingsEngineAgyDesc"),
 		},
+		opencode: {
+			id: "opencode",
+			name: "OpenCode",
+			badge: "OPENCODE",
+			color: "var(--info-blue, #38bdf8)",
+			bgColor: "color-mix(in srgb, var(--info-blue, #38bdf8) 15%, transparent)",
+			desc: t("settingsEngineOpencodeDesc"),
+		},
+		dsh: {
+			id: "dsh",
+			name: t("canvas.metadata.engine.dsh.name"),
+			badge: t("canvas.metadata.engine.dsh.badge"),
+			color: "#6366f1",
+			bgColor: "color-mix(in srgb, #6366f1 15%, transparent)",
+			desc: t("canvas.metadata.engine.dsh.desc"),
+		},
 		durable: {
 			id: "durable",
 			name: t("canvas.metadata.engine.durable.name"),

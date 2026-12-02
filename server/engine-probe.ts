@@ -6,6 +6,8 @@ import type { EngineStatus } from "./protocol.js";
 import { probeClaudeCode } from "./universal/drivers/claude-code.js";
 import { probeCodex } from "./universal/drivers/codex.js";
 import { probeAgy } from "./universal/drivers/agy.js";
+import { probeOpenCode } from "./universal/drivers/opencode-acp-driver.js";
+import { probeDsh } from "./universal/drivers/dsh-acp-driver.js";
 import {
 	compareVersions,
 	defaultFetcher,
@@ -192,6 +194,22 @@ export async function probeEngine(
 			id: "agy",
 			installed: probe.available,
 			version: probe.version,
+		};
+	} else if (id === "opencode") {
+		const probe = await probeOpenCode(undefined, force);
+		result = {
+			id: "opencode",
+			installed: probe.available,
+			version: probe.version,
+			packageName: ENGINE_PACKAGES.opencode.packageName,
+		};
+	} else if (id === "dsh") {
+		const probe = await probeDsh(undefined, force);
+		result = {
+			id: "dsh",
+			installed: probe.available,
+			version: probe.version,
+			packageName: ENGINE_PACKAGES.dsh.packageName,
 		};
 	} else if (id === "durable") {
 		result = await probeDurable(force);

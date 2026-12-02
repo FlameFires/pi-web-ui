@@ -34,7 +34,7 @@ describe("GroupWorkspaceActions Component Integration", () => {
 			activeTaskId: "task-101",
 			planState: {
 				state: "ready",
-				steps: [{ id: "s1", title: "Survey API" }],
+				steps: [{ id: "s1", content: "Survey API" }],
 			},
 			onStartPlanExecution: startMock,
 		});
@@ -58,7 +58,7 @@ describe("GroupWorkspaceActions Component Integration", () => {
 			activeTaskId: "task-102",
 			planState: {
 				state: "draft",
-				steps: [{ id: "s1", title: "Still drafting" }],
+				steps: [{ id: "s1", content: "Still drafting" }],
 			},
 			onStartPlanExecution: startMock,
 		});

@@ -103,11 +103,17 @@ export class PlanManager {
 	setPlan(conversationId: string, steps: PlanStep[], activeStepId?: string | null, sessionId?: string): PlanState {
 		const normalizedSteps: PlanStep[] = (Array.isArray(steps) ? steps : []).map((s, idx) => {
 			const status = (VALID_STATUSES.has(s.status) ? s.status : "pending") as PlanStepStatus;
+			const raw = s as unknown as { content?: unknown; title?: unknown; description?: unknown };
+			const content =
+				typeof raw.content === "string"
+					? raw.content
+					: [raw.title, raw.description]
+							.filter((v): v is string => typeof v === "string" && v.trim().length > 0)
+							.join(" — ");
 			return {
 				id: String(s.id || `step-${idx + 1}`),
-				title: String(s.title || "").slice(0, 200),
+				content: content.slice(0, 1000),
 				status,
-				...(s.description ? { description: String(s.description).slice(0, 1000) } : {}),
 			};
 		});
 
@@ -154,11 +160,8 @@ export class PlanManager {
 			...currentStep,
 			...rest,
 			status: nextStatus,
-			title: String(rest.title ?? currentStep.title ?? "").slice(0, 200),
+			content: String(rest.content ?? currentStep.content ?? "").slice(0, 1000),
 		};
-		const description = String(rest.description ?? currentStep.description ?? "").slice(0, 1000);
-		if (description) nextStep.description = description;
-		else delete nextStep.description;
 
 		const nextSteps = [...current.steps];
 		nextSteps[idx] = nextStep;
@@ -221,11 +224,9 @@ export class PlanManager {
 
 		const normalized: PlanStep = {
 			id: String(step.id ?? `step-${Date.now()}`),
-			title: String(step.title ?? "").slice(0, 200),
+			content: String(step.content ?? "").slice(0, 1000),
 			status: step.status && VALID_STATUSES.has(step.status) ? step.status : "pending",
 		};
-		const description = String(step.description ?? "").slice(0, 1000);
-		if (description) normalized.description = description;
 
 		let nextSteps: PlanStep[];
 		if (afterStepId) {
@@ -282,10 +283,7 @@ export class PlanManager {
 			const icon =
 				s.status === "done" ? "[x]" : s.status === "in_progress" ? "[>]" : s.status === "failed" ? "[!]" : "[ ]";
 			const activeTag = s.id === plan.activeStepId ? " (current)" : "";
-			lines.push(`${icon} ${i + 1}. ${s.title}${activeTag}`);
-			if (s.description) {
-				lines.push(`     ${s.description}`);
-			}
+			lines.push(`${icon} ${i + 1}. ${s.content}${activeTag}`);
 		}
 
 		return lines.join("\n");

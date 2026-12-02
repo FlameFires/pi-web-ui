@@ -204,6 +204,8 @@
 		"settingsEngineCodexDesc": "Официальный агент OpenAI для программирования с локальной аутентификацией и конфигурацией Codex CLI",
 		"settingsEngineAgyTitle": "Antigravity",
 		"settingsEngineAgyDesc": "Google Antigravity coding agent using local agy CLI authentication and configuration",
+		"settingsEngineOpencodeTitle": "OpenCode",
+		"settingsEngineOpencodeDesc": "Open-source coding agent connected via opencode acp using local OpenCode CLI configuration",
 		"settingsEngineDurableTitle": "DURABLE",
 		"settingsEngineDurableDesc": "Событийный транзакционный движок durable-исполнения (SQLite/WAL) с устойчивостью к сбоям, нативными графами задач и управлением по ходу выполнения",
 		"engineTagUniversal": "Универсальный драйвер · Claude",

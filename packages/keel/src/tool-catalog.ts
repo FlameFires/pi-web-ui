@@ -438,7 +438,10 @@ export function applyAgentToolsGating(
 			names.delete(t.name);
 			if (exp === "deferred") hasDeferredMcp = true;
 		}
-		if (hasDeferredMcp && allNames.includes("tool_search") && !off.has("tool_search")) names.add("tool_search");
+		// 存在 deferred MCP 工具时自动启用 tool_search（tool_search 默认在 disabledAgentTools 里关闭以免无 deferred 时污染提示词）。
+		if (hasDeferredMcp && allNames.includes(toolNames.TOOL_SEARCH_TOOL_NAME)) {
+			names.add(toolNames.TOOL_SEARCH_TOOL_NAME);
+		}
 		const filtered = filterToolsByPreset(names, preset);
 		const active = new Set(filtered);
 		const baseline = new Set(allNames);

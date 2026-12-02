@@ -331,6 +331,15 @@ export function isProtocolSupportedByEngine(
 		return isLoopbackGatewayUrl(gatewayBaseUrl) && !CLAUDE_GATEWAY_UNSUPPORTED.has(protocol);
 	}
 
+	if (normEngine === "dsh" || normEngine === "opencode") {
+		return (
+			protocol === "openai-completions" ||
+			protocol === "openai-responses" ||
+			protocol === "anthropic-messages" ||
+			protocol === "google-generative-ai"
+		);
+	}
+
 	if (normEngine === "durable") {
 		return (
 			protocol === "openai-completions" ||

@@ -14,6 +14,13 @@ const QUERY_RE = /"(query|q|search|pattern)"\s*:\s*"((?:[^"\\\n]|\\.){0,400})"/;
 
 const TIMEOUT_MAX = 1e9;
 
+const SHELL_TOOL_NAMES = new Set(["bash", "exec_command", "commandExecution", "shell", "shell_command", "run_command"]);
+
+/** Whether `name` is a shell/command execution tool (Pi `bash` or Codex/ACP equivalents). */
+export function isShellToolName(name: string): boolean {
+	return SHELL_TOOL_NAMES.has(name);
+}
+
 export interface ToolArgHints {
 	path?: string;
 	timeout?: string;
@@ -23,6 +30,7 @@ export interface ToolArgHints {
 	codeLines?: number;
 	query?: string;
 	questionTitle?: string;
+	title?: string;
 }
 
 export interface ToolHeadline {
@@ -51,16 +59,43 @@ export function resolveToolHeadline(args: {
 	const hints = args.hints ?? toolArgHints(argumentsText);
 
 	switch (name) {
-		case "bash": {
-			if (!isCollapsed || !hints.command) return null;
-			const preview = formatCollapsedBashCommand(hints.command);
-			if (!preview) return null;
-			return {
-				text: preview,
-				title: hints.command,
-				prefix: "$ ",
-				className: "toolcall-cmd",
-			};
+		case "bash":
+		case "exec_command":
+		case "commandExecution":
+		case "shell":
+		case "shell_command":
+		case "run_command": {
+			if (hints.command) {
+				if (!isCollapsed) return null;
+				const preview = formatCollapsedBashCommand(hints.command);
+				if (!preview) return null;
+				return {
+					text: preview,
+					title: hints.command,
+					prefix: "$ ",
+					className: "toolcall-cmd",
+				};
+			}
+			if (hints.path) {
+				return {
+					text: shortenPath(hints.path),
+					title: hints.path,
+					className: "toolcall-path",
+				};
+			}
+			if (hints.title) {
+				return {
+					text: hints.title,
+					title: hints.title,
+					className: "toolcall-query",
+				};
+			}
+			return null;
+		}
+		case "write_stdin": {
+			const stdinHint = parseWriteStdinHeadline(argumentsText);
+			if (!stdinHint) return null;
+			return { text: stdinHint, title: stdinHint, className: "toolcall-cmd" };
 		}
 		case "read":
 		case "write":
@@ -152,6 +187,24 @@ export function resolveToolHeadline(args: {
 					className: "toolcall-query",
 				};
 			}
+			if (hints.command) {
+				const preview = formatCollapsedBashCommand(hints.command);
+				if (preview) {
+					return {
+						text: preview,
+						title: hints.command,
+						prefix: "$ ",
+						className: "toolcall-cmd",
+					};
+				}
+			}
+			if (hints.title) {
+				return {
+					text: hints.title,
+					title: hints.title,
+					className: "toolcall-query",
+				};
+			}
 			return null;
 		}
 	}
@@ -169,6 +222,7 @@ export function toolArgHints(argsText?: string): ToolArgHints {
 		codeLines: codeLinesHint(argsText),
 		query: queryHint(text),
 		questionTitle: questionnaireHint(text),
+		title: titleHint(argsText),
 	};
 }
 
@@ -264,12 +318,30 @@ function queryHint(text: string): string | undefined {
 function commandHint(argsText: string): string | undefined {
 	if (argsText.length > SCAN_LIMIT) return undefined;
 	try {
-		const parsed = JSON.parse(argsText) as { command?: unknown } | null;
+		const parsed = JSON.parse(argsText) as { command?: unknown; cmd?: unknown } | null;
 		if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
-		return typeof parsed.command === "string" && parsed.command.trim() ? parsed.command : undefined;
+		if (typeof parsed.command === "string" && parsed.command.trim()) return parsed.command;
+		if (typeof parsed.cmd === "string" && parsed.cmd.trim()) return parsed.cmd;
+		return undefined;
 	} catch {
 		return undefined;
 	}
+}
+
+function titleHint(argsText: string): string | undefined {
+	const o = safeJsonObj(argsText);
+	if (!o) return undefined;
+	return cleanShort(o.title, 80) ?? undefined;
+}
+
+function parseWriteStdinHeadline(argsText?: string): string | null {
+	const o = safeJsonObj(argsText);
+	if (!o) return null;
+	const chars = cleanShort(o.chars, 40);
+	if (chars) return chars;
+	const sid = o.session_id ?? o.sessionId;
+	if (typeof sid === "number" || typeof sid === "string") return `#${sid}`;
+	return null;
 }
 
 function decodeJsonString(raw: string): string {

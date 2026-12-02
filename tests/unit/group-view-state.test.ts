@@ -84,7 +84,7 @@ describe("group-view-state: GroupNotificationManager", () => {
 	});
 
 	it("prepareStartPlanExecution validates ready plan strictly", () => {
-		expect(prepareStartPlanExecution({ state: "draft", steps: [{ id: "1", title: "A" }] }).ok).toBe(false);
-		expect(prepareStartPlanExecution({ state: "ready", steps: [{ id: "1", title: "A" }] }).ok).toBe(true);
+		expect(prepareStartPlanExecution({ state: "draft", steps: [{ id: "1", content: "A" }] }).ok).toBe(false);
+		expect(prepareStartPlanExecution({ state: "ready", steps: [{ id: "1", content: "A" }] }).ok).toBe(true);
 	});
 });

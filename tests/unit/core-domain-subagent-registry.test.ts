@@ -211,6 +211,24 @@ describe("SubagentRegistry · 派发闸", () => {
 		spawn(open.registry, open.clock, "c", "b");
 		expect(() => open.registry.assertCanSpawn("c")).not.toThrow();
 	});
+
+	it("缺省 fanoutMax 动态遵循 KEEL_MAX_SUBAGENTS 环境变量 (#1067)", () => {
+		const prev = process.env.KEEL_MAX_SUBAGENTS;
+		try {
+			process.env.KEEL_MAX_SUBAGENTS = "2";
+			const { registry, clock } = makeRegistry();
+			spawn(registry, clock, "s1");
+			spawn(registry, clock, "s2");
+			expect(captureLimit(() => registry.assertCanSpawn("root"))).toMatchObject({
+				reason: "fanout_limit",
+				limit: 2,
+				observed: 2,
+			});
+		} finally {
+			if (prev === undefined) delete process.env.KEEL_MAX_SUBAGENTS;
+			else process.env.KEEL_MAX_SUBAGENTS = prev;
+		}
+	});
 });
 
 describe("SubagentRegistry · 结算等待", () => {

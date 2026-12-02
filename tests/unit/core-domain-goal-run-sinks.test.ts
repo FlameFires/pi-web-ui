@@ -114,7 +114,7 @@ describe("目标运行 sinks 与内核的组合", () => {
 		const child = h.sinks.openChild({ parentId: "c-1", title: "调研", cwd: "/work" });
 		h.sinks.flushSnapshot();
 		await h.sinks.setModel(child.id, "prov", "m1");
-		h.sinks.setPlan?.("c-1", [{ id: "a", title: "A", status: "pending" }]);
+		h.sinks.setPlan?.("c-1", [{ id: "a", content: "A", status: "pending" }]);
 		expect(h.flushCount()).toBe(1);
 		expect(h.planCalls).toEqual(["c-1"]);
 		// 会话被开出来才可能换模型（懒开的子对话在这里被 ensure）。

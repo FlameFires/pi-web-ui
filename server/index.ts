@@ -905,15 +905,19 @@ const EXPLICIT_ENGINE_ARG = cliFlag("--engine") ?? resolveConfigEnv("engine", "K
 let currentDefaultEngine: EngineId =
 	EXPLICIT_ENGINE_ARG === "agy"
 		? "agy"
-		: EXPLICIT_ENGINE_ARG === "codex"
-			? "codex"
-			: EXPLICIT_ENGINE_ARG === "durable"
-				? "durable"
-				: EXPLICIT_ENGINE_ARG === "claude"
-					? "claude"
-					: EXPLICIT_ENGINE_ARG === "pi"
-						? "pi"
-						: (sharedStateStore.getDefaultEngine() ?? "pi");
+		: EXPLICIT_ENGINE_ARG === "opencode"
+			? "opencode"
+			: EXPLICIT_ENGINE_ARG === "dsh"
+				? "dsh"
+				: EXPLICIT_ENGINE_ARG === "codex"
+					? "codex"
+					: EXPLICIT_ENGINE_ARG === "durable"
+						? "durable"
+						: EXPLICIT_ENGINE_ARG === "claude"
+							? "claude"
+							: EXPLICIT_ENGINE_ARG === "pi"
+								? "pi"
+								: (sharedStateStore.getDefaultEngine() ?? "pi");
 const clientEngines = new Map<string, EngineId>();
 
 function resolveClientEngine(clientId: string): EngineId {
@@ -1883,6 +1887,8 @@ import {
 	probeClaudeCode,
 	CodexAcpDriver,
 	AgyAcpDriver,
+	OpenCodeAcpDriver,
+	DshAcpDriver,
 	internalMcpRegistry,
 } from "./universal/index.js";
 import { MultiEngineBroker } from "./multi-engine.js";
@@ -1912,6 +1918,8 @@ let piServiceInstance: EngineService | null = null;
 let claudeServiceInstance: UniversalAgentService | null = null;
 let codexServiceInstance: UniversalAgentService | null = null;
 let agyServiceInstance: UniversalAgentService | null = null;
+let opencodeServiceInstance: UniversalAgentService | null = null;
+let dshServiceInstance: UniversalAgentService | null = null;
 
 function getInternalMcpUrl(): string | null {
 	const addr = httpServer.address();
@@ -1954,6 +1962,8 @@ function activeEngines(): EngineService[] {
 	if (claudeServiceInstance) list.push(claudeServiceInstance);
 	if (codexServiceInstance) list.push(codexServiceInstance);
 	if (agyServiceInstance) list.push(agyServiceInstance);
+	if (opencodeServiceInstance) list.push(opencodeServiceInstance);
+	if (dshServiceInstance) list.push(dshServiceInstance);
 	if (durableServiceInstance) list.push(durableServiceInstance);
 	return list;
 }
@@ -1976,6 +1986,42 @@ function skillCatalogFor(clientId: string, cwd: string): SkillCatalogEntry[] {
 }
 
 function ensureEngine(engine: EngineId): EngineService {
+	if (engine === "dsh") {
+		if (!dshServiceInstance) {
+			dshServiceInstance = new UniversalAgentService({
+				cwd: CWD,
+				dataDir: DATA_DIR,
+				agentDir: getAgentDir(),
+				stateStore: sharedStateStore,
+				engine: "dsh",
+				backgroundTasks,
+				internalMcpUrl: getInternalMcpUrl,
+				driverFactory: (cwd) => new DshAcpDriver(cwd, { agentDir: getAgentDir(), dataDir: DATA_DIR }),
+			});
+			for (let i = 0; i < sharedSocketCount; i++) dshServiceInstance.noteSocketOpen();
+			if (sharedQuiesced) dshServiceInstance.quiesce();
+			wireEngineHooks?.(dshServiceInstance);
+		}
+		return dshServiceInstance;
+	}
+	if (engine === "opencode") {
+		if (!opencodeServiceInstance) {
+			opencodeServiceInstance = new UniversalAgentService({
+				cwd: CWD,
+				dataDir: DATA_DIR,
+				agentDir: getAgentDir(),
+				stateStore: sharedStateStore,
+				engine: "opencode",
+				backgroundTasks,
+				internalMcpUrl: getInternalMcpUrl,
+				driverFactory: (cwd) => new OpenCodeAcpDriver(cwd, { agentDir: getAgentDir(), dataDir: DATA_DIR }),
+			});
+			for (let i = 0; i < sharedSocketCount; i++) opencodeServiceInstance.noteSocketOpen();
+			if (sharedQuiesced) opencodeServiceInstance.quiesce();
+			wireEngineHooks?.(opencodeServiceInstance);
+		}
+		return opencodeServiceInstance;
+	}
 	if (engine === "agy") {
 		if (!agyServiceInstance) {
 			agyServiceInstance = new UniversalAgentService({
@@ -2841,6 +2887,8 @@ pluginMgr.conversationProvider = (opts) => {
 		...(claudeServiceInstance ? ([["claude", claudeServiceInstance]] as Array<[EngineId, EngineService]>) : []),
 		...(codexServiceInstance ? ([["codex", codexServiceInstance]] as Array<[EngineId, EngineService]>) : []),
 		...(agyServiceInstance ? ([["agy", agyServiceInstance]] as Array<[EngineId, EngineService]>) : []),
+		...(opencodeServiceInstance ? ([["opencode", opencodeServiceInstance]] as Array<[EngineId, EngineService]>) : []),
+		...(dshServiceInstance ? ([["dsh", dshServiceInstance]] as Array<[EngineId, EngineService]>) : []),
 		...(durableServiceInstance ? ([["durable", durableServiceInstance]] as Array<[EngineId, EngineService]>) : []),
 	];
 	const snapshots = entries.map(([id, svc]) => {
@@ -3149,7 +3197,7 @@ wss.on("connection", (ws) => {
 			if (!snapshotRetryTimer) {
 				snapshotRetryTimer = setTimeout(() => {
 					snapshotRetryTimer = null;
-					const cs = service.get(clientId ?? "");
+					const cs = broker?.getActiveSession() ?? service.get(clientId ?? "");
 					if (!service.dispatchSharedConversationMessage?.(clientId ?? "", { type: "get_state" })) {
 						if (cs) respondState(cs, send, { force: true });
 					}
@@ -3236,21 +3284,25 @@ wss.on("connection", (ws) => {
 		const targetEngine: EngineId | null =
 			msg.engine === "agy"
 				? "agy"
-				: msg.engine === "codex"
-					? "codex"
-					: msg.engine === "durable"
-						? "durable"
-						: msg.engine === "claude"
-							? "claude"
-							: msg.engine === "pi"
-								? "pi"
-								: null;
+				: msg.engine === "opencode"
+					? "opencode"
+					: msg.engine === "dsh"
+						? "dsh"
+						: msg.engine === "codex"
+							? "codex"
+							: msg.engine === "durable"
+								? "durable"
+								: msg.engine === "claude"
+									? "claude"
+									: msg.engine === "pi"
+										? "pi"
+										: null;
 		if (!targetEngine) {
 			send({
 				type: "notice",
 				level: "error",
-				text: `无效的引擎类型：${String(msg.engine)}（仅支持 pi / codex / claude / agy / durable）`,
-				textEn: `Invalid engine "${String(msg.engine)}" (supported: pi, codex, claude, agy, durable)`,
+				text: `无效的引擎类型：${String(msg.engine)}（仅支持 pi / codex / claude / agy / opencode / dsh / durable）`,
+				textEn: `Invalid engine "${String(msg.engine)}" (supported: pi, codex, claude, agy, opencode, dsh, durable)`,
 			});
 			return;
 		}
@@ -3258,7 +3310,7 @@ wss.on("connection", (ws) => {
 
 		if (broker) {
 			const prevEngine = broker.getActiveEngine();
-			if (prevEngine === targetEngine) {
+			if (prevEngine === targetEngine && !broker.isCliOverlayActive()) {
 				setClientEngine(clientId, targetEngine);
 				return;
 			}
@@ -3368,6 +3420,18 @@ wss.on("connection", (ws) => {
 						"info",
 						"已热切换至 Antigravity 引擎（其他引擎后台会话保持运行，可随时切回）",
 						"Switched to Antigravity engine in-place (other background conversations keep running)",
+					);
+				} else if (targetEngine === "opencode") {
+					newCs.emitNotice(
+						"info",
+						"已热切换至 OpenCode 引擎（其他引擎后台会话保持运行，可随时切回）",
+						"Switched to OpenCode engine in-place (other background conversations keep running)",
+					);
+				} else if (targetEngine === "dsh") {
+					newCs.emitNotice(
+						"info",
+						"已热切换至 DSH 引擎（其他引擎后台会话保持运行，可随时切回）",
+						"Switched to DSH engine in-place (other background conversations keep running)",
 					);
 				} else if (targetEngine === "durable") {
 					newCs.emitNotice(
@@ -4170,7 +4234,7 @@ wss.on("connection", (ws) => {
 				broker = new MultiEngineBroker({
 					clientId: cid,
 					initialEngine: resolveClientEngine(cid),
-					allEngines: ["pi", "claude", "codex", "agy", "durable"],
+					allEngines: ["pi", "claude", "codex", "agy", "opencode", "dsh", "durable"],
 					ensureEngine,
 					probeEngine: (engine, force) => probeEngine(engine, force, { skipUpdateCheck: true }),
 					send,

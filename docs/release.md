@@ -65,14 +65,22 @@ NPM_OTP=123456 npm run release:npm     # 预检脏工作区/账号/tag + 构建 
 #    ⚠ 不要裸 npm publish：它会把工作区目录重新打一遍包，Windows 打包机上 bin 脚本的可执行位
 #      又回到 0644，全局安装后 pwu / pi-web-ui 会 `Permission denied`（issue #922）。
 
-# 8.5) 桌面安装包（自动，三平台并行，无需手写）
-#    同一个 tag 也触发 .github/workflows/desktop-release.yml，三个 job 同时跑
-#    （都是 npm run build + build:desktop + electron-builder）：
-#      windows-latest  --win            → *.exe (+ .blockmap) + latest.yml
+# 8.5) 桌面安装包（按壳变更自动判定，三平台并行，无需手写）
+#    同一个 tag 触发 .github/workflows/desktop-release.yml：
+#    - 先跑 `detect`（`scripts/check-desktop-changed.mjs`），对比上次实际构建桌面的 tag，
+#      检查桌面壳闭包（desktop/、browser/、shared/、electron-builder.yml 列出的 9 个 server/packages 文件、
+#      图标与打包脚本、以及 electron / shell-deps 依赖版本）是否有实质变化（忽略纯内核改动与 PROTOCOL_VERSION 常规 bump）。
+#    - 桌面壳有变化时：三平台并行构建并挂到该 tag 的 Release（--clobber），再由 `publish-desktop-channel`
+#      把 `latest*.yml`（改写为指向本 tag 的绝对下载 URL）与 `desktop-release.json` 同步到滚动 Release `desktop-latest`
+#      （`--latest=false`，不抢占仓库 Latest 徽章）。
+#      windows-latest  --win            → *.exe (+ .blockmap) + latest.yml + *-portable.zip
 #      macos-latest    --mac            → *.dmg + *.zip + latest-mac.yml
 #      ubuntu-latest   --linux AppImage → *.AppImage + latest-linux.yml
-#    三者都把产物附到该 tag 的 Release（--clobber，重推 tag 即整批重跑+覆盖资产；
-#    workflow_dispatch 只出 workflow artifact、不动 Release 资产）。
+#    - 桌面壳无变化时：跳过三平台构建，由 `carry-forward-desktop` 仅把上次桌面版的 `latest*.yml` 兼容元数据
+#      （保持原桌面版本号不变、产物路径指向原桌面 tag）与 `desktop-reused.json` 挂到本 Release，
+#      不触碰 `desktop-latest` —— 新旧桌面客户端都不会 404，也不会向用户推送空壳更新。
+#    - 需要强制出包（如补出便携版或重签）时，在 Actions 手动触发 workflow_dispatch（`force_build=true` + 可选 `tag=vX.Y.Z`）。
+#    - 本地预检本次发版会不会触发桌面构建：`npm run desktop:check-changed -- --base v<上次桌面版本> --head HEAD`。
 #    注意两点：
 #      - runner 默认出宿主架构：Windows/Linux 是 x64，macos-latest 是 arm64
 #        （Intel Mac 需另加 --mac --x64，一行事，当前没做）；

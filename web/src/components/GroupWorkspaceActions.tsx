@@ -157,7 +157,7 @@ export function GroupWorkspaceActions({
 							{planState.steps.map((s) => (
 								<li key={s.id} className={`step-item status-${s.status ?? "pending"}`}>
 									<FiClock className="step-icon" />
-									<span className="step-title">{s.title}</span>
+									<span className="step-title">{s.content}</span>
 								</li>
 							))}
 						</ul>

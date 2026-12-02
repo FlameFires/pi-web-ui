@@ -1,6 +1,6 @@
 {
 	"name": "keel-agent",
-	"version": "0.128.0",
+	"version": "0.129.0",
 	"description": "Just open your browser to get all your work done — browser cockpit for AI coding agents (chat, code, files, terminal, Git in one tab)",
 	"license": "MIT",
 	"author": {
@@ -125,6 +125,7 @@
 		"build:desktop-runtime": "node scripts/build-desktop-runtime.mjs",
 		"verify:desktop-runtime": "node scripts/verify-desktop-runtime.mjs",
 		"desktop:dev": "npm run build:desktop && electron dist/desktop/main.js",
+		"desktop:check-changed": "node scripts/check-desktop-changed.mjs",
 		"desktop:dist": "node scripts/gen-shell-deps.mjs && npm run build:desktop && node scripts/run-electron-builder.mjs -c desktop/electron-builder.yml",
 		"desktop:msi": "node scripts/gen-shell-deps.mjs && npm run build:desktop && node scripts/run-electron-builder.mjs -c desktop/electron-builder.yml --win msi --publish never",
 		"desktop:portable": "node scripts/ensure-latest-engine.mjs && npm run build && npm run build:desktop && node scripts/make-portable.mjs",

@@ -204,6 +204,8 @@
 		"settingsEngineCodexDesc": "OpenAI 官方编码智能体，使用本机 Codex CLI 登入与配置",
 		"settingsEngineAgyTitle": "Antigravity",
 		"settingsEngineAgyDesc": "Google Antigravity 编码智能体，使用本机 agy CLI 登入与配置",
+		"settingsEngineOpencodeTitle": "OpenCode",
+		"settingsEngineOpencodeDesc": "开源编码智能体，通过 opencode acp 接入本机 OpenCode CLI 与模型配置",
 		"settingsEngineDurableTitle": "DURABLE",
 		"settingsEngineDurableDesc": "基於事件溯源與事務化持久化（SQLite/WAL）的長任務自愈執行引擎，支持原生任務圖與插話糾錯",
 		"engineTagUniversal": "通用驅動 · Claude",

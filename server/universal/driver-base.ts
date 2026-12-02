@@ -118,6 +118,12 @@ export interface AgentEventSink {
 
 	onTurnComplete(meta?: AgentTurnMeta): void;
 
+	/** The engine emitted a structured plan update (e.g. ACP `sessionUpdate: "plan"` / `"plan_update"`). */
+	onPlanUpdate?(steps: import("../protocol.js").PlanStep[]): void;
+
+	/** The engine emitted or cleared a markdown plan (e.g. Claude Code `ExitPlanMode` `plan_update`). */
+	onPlanMarkdownUpdate?(markdown: string | null): void;
+
 	onError(err: Error | string): void;
 
 	/**

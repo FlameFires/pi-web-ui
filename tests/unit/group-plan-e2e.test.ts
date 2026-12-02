@@ -28,7 +28,7 @@ describe("group-plan-e2e: End-to-End Hard Guard & Lifecycle Pipeline", () => {
 		});
 
 		expect(capability.allowsToolRegistration("plan_update")).toBe(true);
-		expect(capability.allowsTool("plan_update", { steps: [{ id: "1", title: "Inspect", status: "pending" }] })).toBe(
+		expect(capability.allowsTool("plan_update", { steps: [{ id: "1", content: "Inspect", status: "pending" }] })).toBe(
 			true,
 		);
 
@@ -53,7 +53,7 @@ describe("group-plan-e2e: End-to-End Hard Guard & Lifecycle Pipeline", () => {
 	it("strictly enforces atomic plan approval state machine", () => {
 		const draftPlan = {
 			state: "draft" as const,
-			steps: [{ id: "1", title: "Survey API" }],
+			steps: [{ id: "1", content: "Survey API" }],
 		};
 
 		const draftAttempt = atomicApproveGroupPlan(draftPlan, "Alice");
@@ -61,7 +61,7 @@ describe("group-plan-e2e: End-to-End Hard Guard & Lifecycle Pipeline", () => {
 
 		const readyPlan = {
 			state: "ready" as const,
-			steps: [{ id: "1", title: "Survey API" }],
+			steps: [{ id: "1", content: "Survey API" }],
 			summary: "API survey ready",
 		};
 		const readyAttempt = atomicApproveGroupPlan(readyPlan, "Alice", 999999);

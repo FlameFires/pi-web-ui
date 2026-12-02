@@ -204,6 +204,8 @@
 		"settingsEngineCodexDesc": "Official OpenAI coding agent using local Codex CLI authentication and configuration",
 		"settingsEngineAgyTitle": "Antigravity",
 		"settingsEngineAgyDesc": "Google Antigravity coding agent using local agy CLI authentication and configuration",
+		"settingsEngineOpencodeTitle": "OpenCode",
+		"settingsEngineOpencodeDesc": "Open-source coding agent connected via opencode acp using local OpenCode CLI configuration",
 		"settingsEngineDurableTitle": "DURABLE",
 		"settingsEngineDurableDesc": "Event-sourced and transactional durable execution engine (SQLite/WAL) with crash-resilience, native task graphs, and mid-run steering",
 		"engineTagUniversal": "범용 드라이버 · Claude",

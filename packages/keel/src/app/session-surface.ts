@@ -22,11 +22,13 @@ import {
 	createSessionForks,
 	createSessionPins,
 	createSessionRollbacks,
+	makeRoomForConversation,
 	mergePinState,
 	type SessionEntityHandlers,
 	type SessionForkHandlers,
 	type SessionPinsHandlers,
 	type SessionRollbackHandlers,
+	type SlotEnv,
 } from "../domains/sessions/index.js";
 import { displacePrevious, rebindSession, type RebindFrames } from "../domains/sessions/rebind.js";
 import { createRetainOnDisplace } from "../domains/sessions/retain.js";
@@ -107,12 +109,10 @@ export interface SessionSurfaceOptions {
 	 * 缺项 = 不知道（按 false 处理，老口径同）。
 	 */
 	retainEvidence?(conversation: Conversation): Partial<DisplaceRetainFacts>;
-	/**
-	 * 消息已受理、这一轮还没真正开始（老 `conv.promptInFlight` 的内核对应）：
-	 * 运行时在 `feedTurn` 的 `ensure` 窗口里记住它。没有这一位，「刚点了发送就切对话」会把那条
-	 * 对话退役掉——在飞的消息随之丢失；老实现正是靠 `promptInFlight` 保留它的。
-	 */
+	/** 消息已受理、这一轮还没真正开始 */
 	turnInFlight?(conversationId: ConversationId): boolean;
+	/** 当前时钟（LRU 冷却期判断用）；缺省 `Date.now()`。 */
+	clock?(): number;
 }
 
 export interface SessionSurface {
@@ -130,6 +130,8 @@ export interface SessionSurface {
 	conversations(): SessionConversations;
 	/** 沙盒 7 个。 */
 	sandbox(): SandboxHandlers;
+	/** 为新打开的对话在本项目内腾出驻留名额（先按 LRU 收起空闲对话）；名额仍满时返回 `false`。 */
+	makeRoom(cwd: string, previous?: Conversation): boolean;
 	/**
 	 * 活动对话换了、且它的工作区与当前不同：把工作区跟过去（不重绑会话）。
 	 * 对应老 `switchConversation` 的 `applyCwdSideEffects`：根取存储、宿主收尾、项目/会话帧、重列文件。
@@ -252,6 +254,35 @@ export function createSessionSurface(options: SessionSurfaceOptions): SessionSur
 		return mergePinState(pinIndex.stateOf(conversationId), stored);
 	};
 
+	const slotEnv: SlotEnv = {
+		nativeCli: (conv) => options.nativeCliOf?.(conv.id) !== undefined,
+		hasActiveSubagentRun: (conv) => evidenceOf(conv).hasActiveSubagentRun,
+		hasPendingWake: (conv) => evidenceOf(conv).hasPendingWake,
+		hasRunningBackgroundTask: (conv) => evidenceOf(conv).hasRunningBackgroundTask,
+		openTerminals: (conv) => evidenceOf(conv).openTerminals,
+		reviewing: (conv) => evidenceOf(conv).reviewing,
+		wizardRunning: (conv) => evidenceOf(conv).wizardRunning,
+		promptInFlight: (conv) => evidenceOf(conv).promptInFlight ?? options.turnInFlight?.(conv.id),
+		streaming: (conv) => evidenceOf(conv).streaming,
+		compacting: (conv) => evidenceOf(conv).compacting,
+		keepsFinished: () => options.store?.()?.getSettingsSnapshot(options.clientId).retainFinishedConversations === true,
+		pinned: (conv) => stateOf(conv.id).pinned,
+		...(options.clock ? { now: options.clock } : {}),
+	};
+	const makeRoomFor = (cwd: string, needed = 1, activeWillBeFreed: boolean | (() => boolean) = false): boolean =>
+		makeRoomForConversation(
+			{
+				registry,
+				sessions: { close: (id) => options.sessions?.close(id) },
+				frames: options.frames,
+				notice: options.notice,
+				env: slotEnv,
+			},
+			cwd,
+			needed,
+			activeWillBeFreed,
+		);
+
 	const conversationFrame = (): ConversationsFrameInput => {
 		const list = registry.list();
 		// 退役 / 被换掉的对话不再占内存态（只保留磁盘钉子，重开时自动恢复）。
@@ -289,6 +320,7 @@ export function createSessionSurface(options: SessionSurfaceOptions): SessionSur
 		shouldRetainPrevious,
 		markListed,
 		markPrompted,
+		makeRoom: makeRoomFor,
 		notice: options.notice,
 		inFlight: inFlightOf,
 	});
@@ -345,6 +377,7 @@ export function createSessionSurface(options: SessionSurfaceOptions): SessionSur
 			shouldRetainPrevious,
 			markListed,
 			markPrompted,
+			makeRoom: makeRoomFor,
 			// 老 `setCwd` 的 `openRecent`（设置项缺省 true）。
 			openRecentSession: () => store.getSettingsSnapshot(options.clientId).openRecentSessionOnProjectSwitch === true,
 			// 会话目录布局只在装配层拼（与 `app/engine-elsewhere.ts` 同一口径）。
@@ -433,6 +466,11 @@ export function createSessionSurface(options: SessionSurfaceOptions): SessionSur
 			markPrompted,
 			isListed: (id: string) => pinIndex.isListed(id),
 		}),
+
+		makeRoom: (cwd: string, previous?: Conversation): boolean => {
+			const activeWillBeFreed = previous !== undefined && !shouldRetainPrevious(previous);
+			return makeRoomFor(cwd, 1, activeWillBeFreed);
+		},
 
 		/**
 		 * 跨项目切对话只跟工作区，**不**走重绑（目标会话已经开着，重绑会把它拆了）。
