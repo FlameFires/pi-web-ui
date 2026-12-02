@@ -36,6 +36,11 @@ function formatSince(since: number, t: ReturnType<typeof useT>): string {
 	return t("bgTaskDays", { n: Math.floor(hr / 24) });
 }
 
+/** 行类别：帧里没写 `kind` 的老行只能按 `taskId` 有无推断（端口行没有 taskId）。 */
+function kindOf(s: BgServer): NonNullable<BgServer["kind"]> {
+	return s.kind ?? (s.taskId ? "plugin" : "port");
+}
+
 export function BgTasksModal({
 	servers,
 	tasks = [],
@@ -56,12 +61,12 @@ export function BgTasksModal({
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, []);
 
-	const jobs = useMemo(() => servers.filter((s) => (s.kind ?? (s.taskId ? "plugin" : "port")) === "job"), [servers]);
+	const jobs = useMemo(() => servers.filter((s) => kindOf(s) === "job"), [servers]);
 	/** job 行的状态词（终态行也会留在面板上：回看「刚才跑完的是什么」）。 */
 	const jobStatusOf = (s: BgServer): BgTaskStatus =>
-		s.kind === "job" ? (normalizeBgTaskStatus(s.status) ?? "running") : "running";
+		kindOf(s) === "job" ? (normalizeBgTaskStatus(s.status) ?? "running") : "running";
 	const runningCount = useMemo(
-		() => servers.filter((s) => (s.kind === "job" ? jobStatusOf(s) === "running" : true)).length,
+		() => servers.filter((s) => (kindOf(s) === "job" ? jobStatusOf(s) === "running" : true)).length,
 		[servers],
 	);
 
@@ -74,6 +79,8 @@ export function BgTasksModal({
 	}, [plugins, locale, t]);
 
 	const [stopping, setStopping] = useState<Set<string>>(new Set());
+	/** 「全部关闭」的收尾窗口：一个都没停成也要给回执，不然按钮看起来是坏的。 */
+	const [stoppingAll, setStoppingAll] = useState(false);
 	const [liveLogTarget, setLiveLogTarget] = useState<{ rowKey: string; id: string; label: string } | null>(null);
 	const [liveLogText, setLiveLogText] = useState("");
 	const [liveLogStatus, setLiveLogStatus] = useState<string>("running");
@@ -207,7 +214,7 @@ export function BgTasksModal({
 	};
 	const stopServer = (s: BgServer) => {
 		const token = s.taskId ?? String(s.port);
-		const kind = s.kind ?? (s.taskId ? "plugin" : "port");
+		const kind = kindOf(s);
 		stopTask(token, () => {
 			if (kind === "plugin" || kind === "job") appSend({ type: "kill_background_server", taskId: s.taskId });
 			else appSend({ type: "kill_background_server", port: s.port });
@@ -215,9 +222,32 @@ export function BgTasksModal({
 	};
 
 	/** 终态行的「清除」：只是不再回看（走 `forget_bg_job`，不是停止）。 */
-	const clearRow = (s: BgServer) => {
+	const forgetRow = (s: BgServer) => {
 		if (s.taskId) appSend({ type: "forget_bg_job", taskId: s.taskId });
+	};
+	const clearRow = (s: BgServer) => {
+		forgetRow(s);
 		appSend({ type: "list_bg_servers" });
+	};
+
+	/**
+	 * 底部「全部关闭」的**唯一实现**：先停（`kill_background_servers` 把端口行与 job 行一起收），
+	 * 再把已经收场的 job 行 `forget` 掉——否则点完满屏还是那几行终态记录，按钮看起来像坏了
+	 * （全部都是终态时更是“点了什么也没发生”）。停不成的行由宿主发 notice 说明。
+	 */
+	const stopAll = () => {
+		setStoppingAll(true);
+		appSend({ type: "kill_background_servers" });
+		for (const s of servers) {
+			if (kindOf(s) === "job" && jobStatusOf(s) !== "running") forgetRow(s);
+		}
+		// 对话视角的终态任务（转录派生）也一起收，否则上半段还挂着“已完成”的行。
+		onClearFinished?.();
+		// 端口行要等进程真退出才会消失：立即 + 两次复查（与 `stopTask` 同一套节奏）。
+		appSend({ type: "list_bg_servers" });
+		setTimeout(() => appSend({ type: "list_bg_servers" }), 1500);
+		setTimeout(() => appSend({ type: "list_bg_servers" }), 4000);
+		setTimeout(() => setStoppingAll(false), 8000);
 	};
 
 	return (
@@ -368,7 +398,7 @@ export function BgTasksModal({
 				{servers.length > 0 && (
 					<div className="bg-task-running">
 						{servers.map((s) => {
-							const kind = s.kind ?? (s.taskId ? "plugin" : "port");
+							const kind = kindOf(s);
 							const isPlugin = kind === "plugin";
 							const isJob = kind === "job";
 							const jobStatus = jobStatusOf(s);
@@ -505,14 +535,15 @@ export function BgTasksModal({
 					</select>
 				</label>
 				<span className="sp" />
+				{/* 面板上任何一行都算“有事可做”：只看 `servers` 会让只有对话任务时按钮点不动。 */}
 				<button
 					type="button"
 					className="btn bg-task-btn ghost danger sm"
-					disabled={servers.length === 0}
+					disabled={stoppingAll || (servers.length === 0 && tasks.length === 0)}
 					title={t("bgTaskStopAll")}
-					onClick={() => appSend({ type: "kill_background_servers" })}
+					onClick={stopAll}
 				>
-					<FiSquare aria-hidden /> {t("bgTaskStopAll")}
+					<FiSquare aria-hidden /> {stoppingAll ? t("bgTaskStopping") : t("bgTaskStopAll")}
 				</button>
 			</div>
 		</Modal>

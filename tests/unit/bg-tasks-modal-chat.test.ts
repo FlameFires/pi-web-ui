@@ -69,6 +69,102 @@ function renderModal(over: { tasks?: BgTaskEntry[] } = {}) {
 	};
 }
 
+describe("后台任务面板的「全部关闭」", () => {
+	const TERMINAL_JOB = {
+		kind: "job" as const,
+		taskId: "job:c5d6e7f8",
+		id: "c5d6e7f8",
+		name: "run tests",
+		command: "npm test",
+		status: "failed" as const,
+		since: 1_500,
+	};
+
+	function renderWithServers(servers: Array<Record<string, unknown>>, over: { tasks?: BgTaskEntry[] } = {}) {
+		const container = document.createElement("div");
+		document.body.appendChild(container);
+		const root = createRoot(container);
+		const onClearFinished = vi.fn();
+		act(() => {
+			root.render(
+				createElement(
+					LanguageProvider,
+					null,
+					createElement(BgTasksModal, {
+						servers: servers as never,
+						tasks: over.tasks ?? TASKS,
+						onClearFinished,
+						onClose: () => {},
+					}),
+				),
+			);
+		});
+		return {
+			onClearFinished,
+			footer: () =>
+				[...document.body.querySelectorAll<HTMLButtonElement>(".bg-task-foot .btn")].find((b) =>
+					(b.textContent ?? "").includes("Stop all"),
+				)!,
+			cleanup: () => {
+				act(() => root.unmount());
+				container.remove();
+			},
+		};
+	}
+
+	it("只有对话任务（servers 为空）时按钮也能点，且回执是「正在停止」", () => {
+		const sent: Array<{ type: string; taskId?: string }> = [];
+		setAppSend((msg) => {
+			sent.push(msg as unknown as { type: string; taskId?: string });
+			return true;
+		});
+		const { footer, onClearFinished, cleanup } = renderWithServers([]);
+		try {
+			expect(footer().disabled).toBe(false);
+			act(() => footer().click());
+			expect(sent.filter((m) => m.type === "kill_background_servers")).toHaveLength(1);
+			expect(sent.some((m) => m.type === "list_bg_servers")).toBe(true);
+			expect(onClearFinished).toHaveBeenCalled();
+			// 一次点击只发一次 kill_background_servers（逐行再发一遍会让后端收到 N 份同义指令）。
+			expect(sent.filter((m) => m.type === "kill_background_server").length).toBe(0);
+		} finally {
+			cleanup();
+			setAppSend(null);
+		}
+	});
+
+	it("已经收场的 job 行在「全部关闭」里一起忘掉，否则点完满屏还是终态行", () => {
+		const sent: Array<{ type: string; taskId?: string }> = [];
+		setAppSend((msg) => {
+			sent.push(msg as unknown as { type: string; taskId?: string });
+			return true;
+		});
+		const { footer, cleanup } = renderWithServers([TERMINAL_JOB]);
+		try {
+			act(() => footer().click());
+			expect(sent.some((m) => m.type === "forget_bg_job" && m.taskId === "job:c5d6e7f8")).toBe(true);
+		} finally {
+			cleanup();
+			setAppSend(null);
+		}
+	});
+	it("运行中的 job 行不会被 forget（还在跑，只能停）", () => {
+		const sent: Array<{ type: string; taskId?: string }> = [];
+		setAppSend((msg) => {
+			sent.push(msg as unknown as { type: string; taskId?: string });
+			return true;
+		});
+		const { footer, cleanup } = renderWithServers([{ ...TERMINAL_JOB, status: "running" }]);
+		try {
+			act(() => footer().click());
+			expect(sent.some((m) => m.type === "forget_bg_job")).toBe(false);
+		} finally {
+			cleanup();
+			setAppSend(null);
+		}
+	});
+});
+
 describe("后台任务面板里的对话任务", () => {
 	it("运行中与终态同列表，状态/退出码/输出路径都看得见", () => {
 		const { scope, cleanup } = renderModal();
