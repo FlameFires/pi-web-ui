@@ -247,7 +247,7 @@ export function ProjectsSection({
 							}}
 						>
 							<FiPlus aria-hidden="true" />
-							<span>{t("newChatAction")}</span>
+							<span className="lp-new-chat-label">{t("newChatAction")}</span>
 							<EngineGlyph engine={engine} className="lp-new-chat-engine-glyph" />
 						</button>
 						<button
