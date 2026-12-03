@@ -640,6 +640,7 @@
 		"editAttachmentHint": "Allegati originali conservati — incolla/trascina immagini o file · ⌘/Ctrl+Invio per inviare · Esc per annullare",
 		"expandMsg": "Espandi",
 		"collapseMsg": "Comprimi",
+		"messageDuration": "Response time",
 		"toolCalls": "chiamate strumenti",
 		"bashRuns": "esecuzioni bash",
 		"images": "immagini",

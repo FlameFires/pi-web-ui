@@ -640,6 +640,7 @@
 		"editAttachmentHint": "Bisherige Anhänge bleiben erhalten, Sie können neue Bilder oder Dateien einfügen/ablegen · ⌘/Strg+Enter zum Senden · Esc zum Abbrechen",
 		"expandMsg": "Ausklappen",
 		"collapseMsg": "Einklappen",
+		"messageDuration": "Response time",
 		"toolCalls": "Tool-Aufrufe",
 		"bashRuns": "bash-Ausführungen",
 		"images": "Bilder",

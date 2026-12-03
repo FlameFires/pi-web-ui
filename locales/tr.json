@@ -640,6 +640,7 @@
 		"editAttachmentHint": "Özgün ekler korundu — yeni resim veya dosya yapıştır/sürükle bırak · ⌘/Ctrl+Enter gönderir · Esc iptal eder",
 		"expandMsg": "Genişlet",
 		"collapseMsg": "Daralt",
+		"messageDuration": "Response time",
 		"toolCalls": "araç çağrısı",
 		"bashRuns": "terminal çalıştırması",
 		"images": "resim",

@@ -640,6 +640,7 @@
 		"editAttachmentHint": "原附件已保留，可粘貼/拖入新圖片或文件 · ⌘/Ctrl+Enter 提交 · Esc 取消",
 		"expandMsg": "展開",
 		"collapseMsg": "收起",
+		"messageDuration": "回覆耗時",
 		"toolCalls": "工具調用",
 		"bashRuns": "終端運行",
 		"images": "圖片",

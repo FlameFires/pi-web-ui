@@ -175,6 +175,14 @@
 	margin-left: auto;
 }
 
+/* 本轮回复耗时：紧贴时间戳左侧，等宽字体保证多行消息之间数字对齐 */
+.msg-duration {
+	font-size: 11px;
+	color: var(--text-faint);
+	font-family: var(--mono);
+	white-space: nowrap;
+}
+
 .main.hide-model-row .msg-model {
 	display: none;
 }
@@ -189,7 +197,8 @@
 }
 
 .main.hide-model-row .msg-assistant .msg-meta .msg-role,
-.main.hide-model-row .msg-assistant .msg-meta .msg-time {
+.main.hide-model-row .msg-assistant .msg-meta .msg-time,
+.main.hide-model-row .msg-assistant .msg-meta .msg-duration {
 	display: none;
 }
 
