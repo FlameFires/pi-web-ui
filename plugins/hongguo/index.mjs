@@ -6,7 +6,7 @@
  */
 import { execFile } from "node:child_process";
 import { createReadStream, createWriteStream, existsSync } from "node:fs";
-import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
@@ -66,6 +66,77 @@ function playbackArgs(input, output, key) {
 	];
 }
 
+/** 只读文件头若干字节（不把整部片子读进内存）。 */
+async function headBytes(path, max = 1024 * 1024) {
+	try {
+		const handle = await open(path, "r");
+		try {
+			const buf = Buffer.alloc(max);
+			const { bytesRead } = await handle.read(buf, 0, max, 0);
+			return buf.subarray(0, bytesRead);
+		} finally {
+			await handle.close();
+		}
+	} catch {
+		return null;
+	}
+}
+
+/** 只读文件头若干字节，用于判断「下回来的到底是什么」（清单 / mp4 / 错误页）。 */
+async function headOf(path, bytes = 24) {
+	const head = await headBytes(path, bytes);
+	if (!head) return "?";
+	return `${head.toString("utf8").replace(/[^\x20-\x7e]/g, ".")}|${head.toString("hex")}`;
+}
+
+/**
+ * 这条线路 ffmpeg 到底能不能解？
+ *
+ * 上游按匿名设备下发不同线路：有的是明文 `hvc1`（ffmpeg 直接吃），有的把 HEVC 包进
+ * `encv`（CENC）并保留字节的私有 fourcc `bvc2` —— 这种文件里**连 hvcC extradata 都没有**，
+ * ffmpeg 只会报「Decoding requested, but no decoder found for: none」，`-decryption_key` 也救不了
+ * （没有 codec 参数就无从解码）。遇到它就别硬转，换一台匿名设备重新取流。
+ */
+async function undecodableSampleEntry(path) {
+	const head = await headBytes(path);
+	if (!head) return false;
+	const text = head.toString("latin1");
+	if (!text.includes("moov") || !text.includes("encv")) return false;
+	return !/(hvcC|avcC|av1C|vpcC)/.test(text);
+}
+
+/** 上游 CDN 主机名（只记主机，不记带签名的完整地址）。 */
+function hostOf(raw) {
+	try {
+		return new URL(String(raw ?? "")).hostname;
+	} catch {
+		return "?";
+	}
+}
+
+/** 日志脱敏：抹掉 URL 与超长内容（ffmpeg stderr 可能带签名地址）。 */
+function redact(text) {
+	return String(text ?? "")
+		.replace(/https?:\/\/\S+/g, "<url>")
+		.replace(/\s+/g, " ")
+		.trim()
+		.slice(0, 600);
+}
+
+/**
+ * 一行错误摘要（只进服务端日志，绝不进客户端响应）。
+ *
+ * SDK 的异常里可能带签名后的请求地址，所以日志里把 URL 抹成 `<url>`；长度也截断，
+ * 免得一条 ffmpeg stderr 把日志冲掉。
+ */
+function describeError(error) {
+	const name = error?.name ?? "Error";
+	const status = error?.status ? ` ${error.status}` : "";
+	const code = error?.code ? `/${String(error.code)}` : "";
+	const message = String(error?.message ?? error ?? "").replace(/https?:\/\/\S+/g, "<url>");
+	return `${name}${code}${status}: ${message.slice(0, 400)}`;
+}
+
 const ERROR_TEXT = {
 	ANONYMOUS_LIMITED: "匿名播放暂时受限，请稍后重试",
 	RATE_LIMITED: "请求太频繁，请稍后重试",
@@ -74,6 +145,7 @@ const ERROR_TEXT = {
 	DEVICE_REJECTED: "匿名设备暂时不可用，请稍后重试",
 	CHALLENGE_REQUIRED: "短剧服务要求人机校验，匿名播放暂时不可用",
 	FFMPEG_MISSING: "需要 FFmpeg 才能播放此视频，请安装后在插件设置中填写路径",
+	ENCRYPTED_STREAM: "上游只提供了加密线路，播放器暂时解码不了，请稍后重试",
 };
 
 function profileStore(path) {
@@ -144,10 +216,12 @@ export function createHongguo(host, overrides = {}) {
 				command,
 				args,
 				{ timeout, maxBuffer: 128 * 1024, windowsHide: true, signal: lifetime.signal },
-				(error, stdout) => {
+				(error, stdout, stderr) => {
 					processes.delete(child);
 					if (error) {
-						// FFmpeg stderr can include a signed URL or a content key. Keep it private.
+						// FFmpeg stderr can include a signed URL or a content key：只进服务端日志（URL 已抹掉），
+						// 不进客户端。没有这一行，「视频处理失败」永远定位不到是解码、密钥还是下载截断。
+						log(`滤镜/转码失败 (${error.code ?? error.signal ?? "?"}) — ${redact(stderr || error.message)}`);
 						reject(
 							Object.assign(
 								new Error(error.code === "ENOENT" ? ERROR_TEXT.FFMPEG_MISSING : "视频处理失败，请重试或选择其他剧集"),
@@ -304,8 +378,7 @@ export function createHongguo(host, overrides = {}) {
 				// Old caches contain decrypted HEVC. Convert them without another download or key.
 				const useLegacy = index === 0 && (await hasMedia(legacy));
 				if (!useLegacy) {
-					let model = playModels.get(`${id}:${index}`);
-					if (!model) {
+					const resolveModel = async () => {
 						const result = await resolvePlayback(id);
 						const files = (result.playback?.streams ?? []).filter(
 							(stream) => stream.url && !stream.hls && !stream.dash,
@@ -316,18 +389,34 @@ export function createHongguo(host, overrides = {}) {
 						});
 						playbackInfo.set(id, { files, duration: result.playback.duration_seconds });
 						const selected = files[Math.min(index, Math.max(0, files.length - 1))];
-						model = selected ? { source: selected, key: result.contentKey?.key } : null;
+						return selected ? { source: selected, key: result.contentKey?.key } : null;
+					};
+					let model = playModels.get(`${id}:${index}`) ?? (await resolveModel());
+					for (let attempt = 0; ; attempt++) {
+						if (!model?.source) throw new Error("未获取到可播放视频");
+						key = model.key;
+						const { response, limit } = await upstream(model.source.url);
+						if (!response.ok) {
+							await response.body?.cancel();
+							throw new Error("视频下载失败");
+						}
+						await pipeline(limited(response.body, limit), createWriteStream(downloaded, { mode: 0o600 }), {
+							signal: lifetime.signal,
+						});
+						// 只记主机/类型/大小/文件头：上游有时把 HLS 清单或 HTML 错误页当成「file 线路」返回，
+						// 到时候 ffmpeg 只会说「no decoder found」，看不出下回来的根本不是视频。
+						log(
+							`下载完成 host=${hostOf(model.source.url)} type=${response.headers.get("content-type") ?? "?"} key=${key ? "yes" : "no"} bytes=${(await stat(downloaded)).size} head=${await headOf(downloaded)}`,
+						);
+						if (!(await undecodableSampleEntry(downloaded))) break;
+						if (attempt >= 1) throw Object.assign(new Error(ERROR_TEXT.ENCRYPTED_STREAM), { code: "ENCRYPTED_STREAM" });
+						// 加密 bvc2 线路（见 undecodableSampleEntry）：换一台匿名设备重新取流，这台设备多半能拿到明文。
+						log(`线路是加密 bvc2（ffmpeg 解不了），换匿名设备重取：${id}`);
+						playModels.delete(`${id}:${index}`);
+						playbackInfo.delete(id);
+						await (await client()).resetDevice();
+						model = await resolveModel();
 					}
-					if (!model?.source) throw new Error("未获取到可播放视频");
-					key = model.key;
-					const { response, limit } = await upstream(model.source.url);
-					if (!response.ok) {
-						await response.body?.cancel();
-						throw new Error("视频下载失败");
-					}
-					await pipeline(limited(response.body, limit), createWriteStream(downloaded, { mode: 0o600 }), {
-						signal: lifetime.signal,
-					});
 					input = downloaded;
 				}
 				await run(ffmpegPath(), playbackArgs(input, partial, key), 300_000);
@@ -665,8 +754,9 @@ export function createHongguo(host, overrides = {}) {
 			if (res.headersSent) return res.end();
 			res.statusCode = error.status ?? 502;
 			const code = ERROR_TEXT[error.code] ? error.code : "UPSTREAM";
-			// The SDK can mention its signed request in an exception. Do not send it to clients.
-			log(`request ${path} failed (${code})`);
+			// 客户端只拿得到脱敏后的口径，但**服务端必须留下真因**：上游/CDN/ffmpeg 的失败在
+			// 客户端全塌缩成同一句「短剧服务暂时不可用」，没有这一行根本没法定位（issue 现场）。
+			log(`request ${path} failed (${code}) — ${describeError(error)}`);
 			json({
 				ok: false,
 				error: {

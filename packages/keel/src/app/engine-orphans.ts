@@ -2,6 +2,8 @@ import type { ClientRuntime } from "./client-runtime.js";
 import type { FrameSender } from "./core-engine.js";
 import { pickAdoptableOrphan, type OrphanCandidate } from "../orphan-manager.js";
 import { isOrphanAdoptionExcludedClientId } from "../client-id-utils.js";
+import { isDefaultConversationTitle } from "../conversation-rows.js";
+import { conversationHasContent } from "./conversation-content.js";
 import type { AskUserWaiter, createApprovalWaiter } from "../domains/interactions/index.js";
 
 function moveMapKey<V>(map: Map<string, V>, from: string, to: string): void {
@@ -63,7 +65,13 @@ export function findAdoptableOrphan(
 			for (const conv of runtime.registry.list()) {
 				if (conv.phase === "running") streaming++;
 				if (conv.meta.kind !== "subagent") {
-					if (conv.meta.sessionFile || conv.phase === "running" || conv.meta.title !== "新对话") {
+					// 有内容才值得认领：空白新对话也带着 `sessionFile`（开会话就落盘 model_change），
+					// 拿它当「有工作会话要恢复」会让新页面抢回一个空壳并弹一句假的「已恢复」提示。
+					if (
+						conv.phase === "running" ||
+						!isDefaultConversationTitle(conv.meta.title) ||
+						conversationHasContent(runtime.sessions, conv)
+					) {
 						adoptable = true;
 					}
 				}

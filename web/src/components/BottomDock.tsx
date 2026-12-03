@@ -8,6 +8,7 @@ import {
 } from "react";
 import { FiChevronDown, FiChevronLeft, FiChevronRight, FiChevronUp, FiX } from "react-icons/fi";
 import { useT } from "../i18n";
+import { useUiEntryMenu } from "../ui-entry-menu";
 import { saveTerminalDockPrefs, useTerminalDock, type TerminalDockSide } from "../terminal-dock";
 import { TerminalDockControls } from "./TerminalDockControls";
 
@@ -16,6 +17,8 @@ export interface BottomDockTab {
 	label: string;
 	hint?: string;
 	element: ReactNode;
+	/** 对应插槽条目（`bottomdock.tabs`）：右键标签即「隐藏」。 */
+	entry?: import("../ui-slots").UiSlotEntry;
 }
 
 const MIN_BOTTOM = 180;
@@ -51,6 +54,7 @@ export function BottomDock({
 	onSideChange?: (side: TerminalDockSide) => void;
 }) {
 	const t = useT();
+	const openEntryMenu = useUiEntryMenu();
 	const dockPrefs = useTerminalDock();
 	const side = sideProp ?? dockPrefs.side;
 	const size = dockPrefs.sizes[side];
@@ -149,19 +153,23 @@ export function BottomDock({
 			{multi && (
 				<div className="bd-head">
 					<div className="bd-tabs" role="tablist">
-						{tabs.map((tab) => (
-							<button
-								key={tab.id}
-								type="button"
-								role="tab"
-								className={`bd-tab${tab.id === active?.id ? " on" : ""}`}
-								aria-selected={tab.id === active?.id}
-								title={tab.hint ?? tab.label}
-								onClick={() => onSelectTab(tab.id)}
-							>
-								{tab.label}
-							</button>
-						))}
+						{tabs.map((tab) => {
+							const entry = tab.entry;
+							return (
+								<button
+									key={tab.id}
+									type="button"
+									role="tab"
+									className={`bd-tab${tab.id === active?.id ? " on" : ""}`}
+									aria-selected={tab.id === active?.id}
+									title={tab.hint ?? tab.label}
+									onClick={() => onSelectTab(tab.id)}
+									onContextMenu={entry ? (event) => openEntryMenu(event, entry) : undefined}
+								>
+									{tab.label}
+								</button>
+							);
+						})}
 					</div>
 					<div className="bd-acts">
 						{onSideChange && active?.id !== "host:bottom-terminal" && (

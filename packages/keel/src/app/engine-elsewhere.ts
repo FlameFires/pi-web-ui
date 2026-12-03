@@ -3,6 +3,8 @@ import type { ElsewhereRunning, ServerMessage } from "../protocol.js";
 import type { ClientRuntime } from "./client-runtime.js";
 import type { FrameSender } from "./core-engine.js";
 import { isOrphanAdoptionExcludedClientId, isPseudoClientId, isUnattendedClientId } from "../client-id-utils.js";
+import { isDefaultConversationTitle } from "../conversation-rows.js";
+import { conversationHasContent } from "./conversation-content.js";
 import { findMostRecentSessionFileFast } from "../session-parser.js";
 import { resolveWorkspaceSessionDir } from "../remote-workspace.js";
 
@@ -59,8 +61,14 @@ export function listExternalRunning(
 			if (isSubagent && (!conv.meta.parentId || !parentIds.has(conv.meta.parentId))) continue;
 
 			const hasQ = deps.hasQuestionOf ? deps.hasQuestionOf(clientId, conv.id) : false;
-			// 还没落盘且非流式、无问卷、默认标题的纯空白新对话不列入别处
-			if (!streaming && !hasQ && conv.meta.title === "新对话" && !conv.meta.sessionFile) {
+			// 空白对话（默认标题 + 一条消息都没有）不列入别处：`sessionFile` 只是开会话时预定的路径，
+			// 空白新对话也带着它（`model_change` 就落盘），拿它当「有内容」会让每个关掉的页面留一行幽灵行。
+			if (
+				!streaming &&
+				!hasQ &&
+				isDefaultConversationTitle(conv.meta.title) &&
+				!conversationHasContent(runtime.sessions, conv)
+			) {
 				continue;
 			}
 

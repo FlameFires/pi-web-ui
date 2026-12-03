@@ -176,28 +176,29 @@ export function previewablePresentKind(kind: PresentKind): boolean {
 	return kind !== "dir" && kind !== "missing";
 }
 
+/** 呈现项的图标：返回宿主图标词表名（`web/src/host-icon.tsx` 单源），由渲染层画成 SVG。 */
 export function presentKindIcon(kind: PresentKind): string {
 	switch (kind) {
 		case "image":
-			return "🖼";
+			return "image";
 		case "video":
-			return "🎬";
+			return "film";
 		case "audio":
-			return "🎵";
+			return "music";
 		case "markdown":
-			return "📝";
+			return "notebook";
 		case "html":
-			return "🌐";
+			return "browser";
 		case "pdf":
-			return "📕";
+			return "book";
 		case "text":
-			return "📄";
+			return "file";
 		case "dir":
-			return "📁";
+			return "folder";
 		case "missing":
-			return "⚠";
+			return "alert";
 		default:
-			return "📦";
+			return "package";
 	}
 }
 

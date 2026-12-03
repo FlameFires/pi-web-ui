@@ -6,6 +6,7 @@ import {
 	closeContextMenu,
 	clampMenuPosition,
 	contextMenuGlyph,
+	contextMenuIconName,
 	contextMenuItems,
 	contextMenuRows,
 	expandSelectEntries,
@@ -15,6 +16,7 @@ import {
 	useContextMenu,
 	type ContextMenuRequest,
 } from "../context-menu-state";
+import { HostIcon } from "../host-icon";
 import { useOverlayZIndex } from "../overlay-stack";
 import type { UiSlotEntry } from "../ui-slots";
 
@@ -218,7 +220,8 @@ export function ContextMenu({ onAction }: ContextMenuProps): JSX.Element | null 
 	const renderItem = (entry: UiSlotEntry, index: number, isRoot: boolean) => {
 		const disabled = isContextMenuEntryDisabled(entry, whenCtx);
 		const hasChildren = Boolean(entry.children?.length);
-		const glyph = contextMenuGlyph(entry.icon);
+		const iconName = contextMenuIconName(entry.icon);
+		const glyph = iconName ? "" : contextMenuGlyph(entry.icon);
 		const isActive = isRoot && active === index;
 		return (
 			<div className="ctx-menu-itemwrap" role="none" key={`${entry.id}#${index}`}>
@@ -244,7 +247,11 @@ export function ContextMenu({ onAction }: ContextMenuProps): JSX.Element | null 
 					}
 					onClick={() => (isRoot ? activate(index) : runChild(entry))}
 				>
-					{glyph ? (
+					{iconName ? (
+						<span className="ctx-menu-icon" aria-hidden="true">
+							<HostIcon name={iconName} />
+						</span>
+					) : glyph ? (
 						<span className="ctx-menu-icon" aria-hidden="true">
 							{glyph}
 						</span>

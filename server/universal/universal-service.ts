@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { PlanStore } from "../../packages/keel/src/domains/goals/plan-store.js";
 import type { EngineService, DispatchSession } from "../engine-service.js";
 import type {
+	ElsewhereRunning,
 	ServerMessage,
 	UiMessage,
 	UiServiceInfo,
@@ -17,6 +18,12 @@ import type {
 	PluginRunEvent,
 } from "../plugins.js";
 import { UniversalSessionStore } from "./session-store.js";
+import {
+	isSeatHeldByOther,
+	listSeatElsewhere,
+	takeOverSeatConversation,
+	type SeatTakeoverDeps,
+} from "./seat-takeover.js";
 import { UniversalSession } from "./universal-session.js";
 import type { BaseAgentDriver } from "./driver-base.js";
 import { MockAgentDriver } from "./drivers/mock-driver.js";
@@ -116,6 +123,8 @@ export class UniversalAgentService implements EngineService {
 				onQuit: () => this.onQuit?.() ?? false,
 				onRunEvent: (event) => this.onRunEvent?.(event),
 				onConversationChanged: () => this.onConversationChanged?.(),
+				elsewhere: () => listSeatElsewhere(this.sessions, clientId),
+				isHeldElsewhere: (convId) => isSeatHeldByOther(this.sessions, clientId, convId),
 				schedulerStore: () => this.schedulerStore,
 				claimStore: () => this.claimStore,
 			});
@@ -142,6 +151,14 @@ export class UniversalAgentService implements EngineService {
 	get(clientId: string): DispatchSession | undefined {
 		return this.sessions.get(clientId);
 	}
+	holdsConversation(clientId: string, convId: string): boolean {
+		return Boolean(
+			this.sessions
+				.get(clientId)
+				?.heldConversations()
+				.some((c) => c.id === convId),
+		);
+	}
 
 	readConversationForPlugins(opts?: PluginConversationQuery): PluginConversationSnapshot | null {
 		const targetId = opts?.clientId;
@@ -162,6 +179,27 @@ export class UniversalAgentService implements EngineService {
 	}
 
 	recordInterruptedRuns(): void {}
+
+	/** 引擎内部的跨页会话表：本引擎里别的席位还开着的对话（与 pi 的「另一处」行同一份语义）。 */
+	listExternalRunning(excludeClientId: string): ElsewhereRunning[] {
+		return listSeatElsewhere(this.sessions, excludeClientId);
+	}
+
+	/** 席位间过户：先让原席位放手，再由本席位接手（见 `seat-takeover.ts`）。 */
+	async takeOverConversation(targetId: string, ownerId: string, convId: string): Promise<boolean> {
+		return takeOverSeatConversation(this.seatTakeoverDeps(), targetId, ownerId, convId);
+	}
+
+	private seatTakeoverDeps(): SeatTakeoverDeps {
+		return {
+			sessions: this.sessions,
+			notifyChanged: (excludeClientId?: string) => {
+				for (const [clientId, session] of this.sessions) {
+					if (clientId !== excludeClientId) session.republishConversations();
+				}
+			},
+		};
+	}
 
 	noteSocketOpen(): void {
 		this.socketCount++;

@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { useT } from "../../i18n";
+import { HostIcon } from "../../host-icon";
 import { getAgentToolEntry } from "../../../../packages/keel/src/tool-catalog";
 import { applyFlowState } from "../../tool-inventory";
 import type { ToolBridgeSettingsPatch, UiBridgedToolInfo, UiToolBridgeConfig, UiToolBridgeState } from "../../types";
@@ -123,7 +124,9 @@ export function ToolBridgeSettings({
 			/>
 			<p className="set-catalog-hint">{t("toolBridgeExternalMcpNote")}</p>
 			<div className="toolflow-search">
-				<span>🔍</span>
+				<span>
+					<HostIcon name="search" />
+				</span>
 				<input
 					value={query}
 					onChange={(event) => setQuery(event.target.value)}

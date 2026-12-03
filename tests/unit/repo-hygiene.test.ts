@@ -101,9 +101,11 @@ const ROOT_ALLOWLIST = new Set([
 	"docker-compose.yml",
 	"package-lock.json",
 	"package.json",
+	"playwright.config.ts",
 	"tsconfig.extensions.json",
 	"tsconfig.server.json",
 	"tsconfig.tests.json",
+	"vitest.browser.config.ts",
 	"vitest.config.ts",
 	"vitest.integration.config.ts",
 ]);

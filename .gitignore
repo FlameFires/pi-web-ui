@@ -116,3 +116,6 @@ capsule-palettes.html
 /preview-*.html
 /*.apk
 /*.msi
+/.vitest/
+/playwright-report/
+/test-results/

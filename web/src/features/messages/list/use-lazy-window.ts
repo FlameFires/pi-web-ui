@@ -25,6 +25,7 @@ export interface UseLazyWindowParams {
 	searchOpen: boolean;
 	quietActive: boolean;
 	expanded: ReadonlySet<string>;
+	active?: boolean;
 }
 
 /**
@@ -44,7 +45,10 @@ export function useLazyWindow({
 	searchOpen,
 	quietActive,
 	expanded,
+	active = true,
 }: UseLazyWindowParams) {
+	const activeRef = useRef(active);
+	activeRef.current = active;
 	const [hidden, setHidden] = useState<Set<string>>(() => {
 		if (reversePagination || stateMessages.length <= VIRTUAL_MIN) return new Set();
 		const always = pickAlways(stateMessages, new Map(), Math.max(ALWAYS_BUDGET, keepRecentCount * 120));
@@ -170,7 +174,7 @@ export function useLazyWindow({
 
 		const mountObs = new IntersectionObserver(
 			(entries) => {
-				if (!virtualOnRef.current) return;
+				if (!virtualOnRef.current || !activeRef.current) return;
 				const show: string[] = [];
 				for (const entry of entries) {
 					if (!entry.isIntersecting) continue;
@@ -190,7 +194,7 @@ export function useLazyWindow({
 
 		const unmountObs = new IntersectionObserver(
 			(entries) => {
-				if (!virtualOnRef.current) return;
+				if (!virtualOnRef.current || !activeRef.current) return;
 				const hide: string[] = [];
 				for (const entry of entries) {
 					if (entry.isIntersecting) continue;

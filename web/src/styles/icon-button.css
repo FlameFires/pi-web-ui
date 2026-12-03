@@ -1,0 +1,25 @@
+/*
+ * 图标键里那颗图标的几何（全局单源）。
+ *
+ * 为什么不留在 styles.css：那边有行数棘轮（只许降不许涨），而这条规则讲的是「按钮里的 svg
+ * 怎么定尺寸」，跟样式巨文件里任何一段主题都不相干，切片出来反而更好找。
+ *
+ * 两条约束：
+ * 1) `flex-shrink: 0`：固定宽度的 flex 按钮里，svg 不许被压扁；
+ * 2) 1em 下限**只给 WebKit**：iOS 17 之前 WebKit 会把固定宽 flex 按钮里的内联 svg 压成 0 宽
+ *    （issue #399），`min-width: 1em` 是给它兜底的。全局生效就会变成「把所有显式写小的图标撑到
+ *    字号大小」——10px 的图标被撑成 13.33px 后，键盒里的左右/上下留白（例如 16px 键里的 3px）
+ *    就不再对称，看着就是「按钮对齐了、图标却没居中」。
+ */
+@layer base {
+	button > svg {
+		flex-shrink: 0;
+	}
+
+	@supports (-webkit-touch-callout: none) {
+		button > svg {
+			min-width: 1em;
+			min-height: 1em;
+		}
+	}
+}

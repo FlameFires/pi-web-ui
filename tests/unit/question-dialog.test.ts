@@ -110,6 +110,23 @@ describe("QuestionDialog rich rendering", () => {
 		click(container, ".question-option");
 		expect(container.querySelector(".question-preview strong")?.textContent).toBe("A");
 	});
+
+	it("选项条目带 title 全文（单行收着时悬浮可读全文）", () => {
+		const longLabel = "**全量** A / 很长很长的选项文案，超出一行就省略";
+		const longDesc = "说明也会单行收着，悬浮才显示完整内容";
+		const { container } = mount({
+			id: "q1",
+			questions: [
+				{
+					id: "c1",
+					question: "Which one?",
+					options: [{ label: longLabel, description: longDesc }],
+				},
+			],
+		});
+		expect(container.querySelector(".question-option .set-row-name")?.getAttribute("title")).toBe(longLabel);
+		expect(container.querySelector(".question-option .set-row-desc")?.getAttribute("title")).toBe(longDesc);
+	});
 });
 
 describe("QuestionDialog wizard", () => {

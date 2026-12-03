@@ -327,7 +327,8 @@ function computePromptSnapshot(
 function renderTurnPrompt(options: CoreSettingsAdapterOptions, input: PromptRenderInput): string | undefined {
 	const settings = options.stateStore.getSettings(options.clientId);
 	const botExecution = getBotExecution(input.clientId) ?? (input.botId ? getBotChatCapability(input.botId) : undefined);
-	if (!botExecution && !lazyEffectiveOf(settings)) return undefined;
+	const isRemote = isRemoteWorkspaceUri(restoreWorkspaceUriFromSessionDir(input.cwd));
+	if (!botExecution && !lazyEffectiveOf(settings) && !isRemote) return undefined;
 	const session = sessionOfConversation(options, input.conversationId);
 	if (!session) return undefined;
 	if (botExecution) {

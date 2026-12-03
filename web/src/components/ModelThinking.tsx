@@ -5,6 +5,7 @@ import { Dropdown, DropdownItem } from "./Dropdown";
 import { useT } from "../i18n";
 import { THINKING_VALUES, formatThinkingLevelText } from "../thinking-levels";
 import { appSend } from "../app-globals";
+import { HostIcon } from "../host-icon";
 import { UniversalModelPicker, toggleModelDefault } from "./UniversalModelPicker";
 
 interface Props {
@@ -203,7 +204,7 @@ export const ModelThinking = memo(function ModelThinking({
 			<div className="dd-header">{t("thinkingLevel")}</div>
 			{isFixedReasoning && (
 				<div className="dd-item-notice" style={{ padding: "4px 10px", fontSize: "11px", opacity: 0.7 }}>
-					🧠 {t("thinkingFixedNotice")}
+					<HostIcon name="brain" /> {t("thinkingFixedNotice")}
 				</div>
 			)}
 			{thinkingLevels
@@ -263,7 +264,7 @@ export const ModelThinking = memo(function ModelThinking({
 					<span className="chip-model">{model ? model.name : t("selectModel")}</span>
 					{!compact && model?.vision && (
 						<span className="chip-vision" title={t("vision")}>
-							🖼
+							<HostIcon name="image" />
 						</span>
 					)}
 					{!compact && model && <span className="chip-sub">{model.provider}</span>}
@@ -318,7 +319,7 @@ export const ModelThinking = memo(function ModelThinking({
 						<span className="capsule-model-name">{model ? model.name : t("selectModel")}</span>
 						{!compact && model?.vision && (
 							<span className="chip-vision" title={t("vision")}>
-								🖼
+								<HostIcon name="image" />
 							</span>
 						)}
 					</>

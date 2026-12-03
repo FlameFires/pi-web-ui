@@ -14,6 +14,7 @@
 - [工作树入口](#工作树入口)
 - [对话协作工具兼容](#对话协作工具兼容)
 - [消息操作](#消息操作)
+- [插槽条目右键隐藏（`web/src/ui-entry-menu.tsx`）](#插槽条目右键隐藏websrcui-entry-menutsx)
 - [底栏用量与上下文曲线](#底栏用量与上下文曲线)
 - [安静模式（issue #956）](#安静模式issue-956)
 - [后台任务（`pi-background-tasks` 通知与底栏管理）](#后台任务pi-background-tasks-通知与底栏管理issue-1061)
@@ -40,7 +41,7 @@ pi 引擎的 `steeringMode` 与 `followUpMode` 默认均为 `all`：在各自交
 
 React + Capacitor 手机客户端、Hub 账号隔离推送与设备切换见 [`mobile.md`](mobile.md)。手机通知由服务端 `onNotificationEvent` 权威事件触发，不依赖 WebSocket sinks；重试、压缩、人工等待与子任务依赖未收口时不得提前报告完成。
 
-通知点击携带实例、设备、session 与 owner / conversation 标识。跨客户端通过 `open_shared_conversation` 的 `readOnly: true` 查看原执行对象，快照的 `sharedConversation.readOnly` 驱动只读 UI；服务端只允许查询及已有问卷 / 单次审批答复，拒绝 prompt、终端、设置和工作区写操作。该模式可查看 independent / 子代理，但不放宽普通共享入口，也不搬迁 owner 或重新 load 会话。
+通知点击携带实例、设备、session 与 owner / conversation 标识。**只读共享视图（`open_shared_conversation` + `sharedConversation.readOnly`）目前没有任何引擎实现**（随老 `agent-service` 下线后未再落地）：跨客户端的入口一律走 `take_over_conversation`（接手打开，本页成为该对话的发送方），子代理行发父对话（随父一起搬），定时任务行走 `open_scheduled_conversation`；服务端对残余的 `open_shared_conversation` 同样降级为接手打开，`readOnly` 请求先回一条如实提示。详见 [`architecture-core.md`](architecture-core.md) 的「只读共享视图没有实现」一条。
 
 共享视图不抢左栏行操作：`dismiss / rename / pin / persist_conversation` 指向的不是当前共享会话时不算共享操作——本端会话交回本端分发，跨端 elsewhere 行由 `daemon.dismissConversation` 路由（`server/index.ts` 门面必须接线，否则 ✕ 静默无效）；只读共享仍只放行 viewer 自己持有的会话。行角标的分叉身份同理要跨重启：`forkFrom` 只在内存，客户端判角标必须同时看 `forked`（引擎从会话文件头 `parentSession` 推出）与历史行的 `parentSessionPath`，否则重开/别处运行的分叉会话会掉成普通行。
 
@@ -58,13 +59,13 @@ React + Capacitor 手机客户端、Hub 账号隔离推送与设备切换见 [`m
 
 界面 `appSend` 为 prompt 附带只在前端传递的 `userInitiated` 上下文；`useChat.send` 在 WebSocket 发送成功后更新顺序，插件直接调用发送器或显式关闭该上下文时不置顶，空白或未连接发送也不置顶。原生 CLI 只消费 `native_cli_prompt_submitted` 窄事件（Claude/Codex `UserPromptSubmit`、Pi `input(source=interactive)`），按 session 与 eventId 去重；终端输出、普通按键、粘贴和 working 状态都不能替代用户提交信号。
 
-会话 ID、sessionId 与文件路径关联到同一位置，保证活动/历史表示切换、重新打开或过户后保留顺序。子代理保持父子树（含工作树子代理），向子代理直接发送消息时整体提升所属父树。顺序只保存在页面内存，不写入存储；项目排位见「项目（工作区）排序」。
+会话 ID、sessionId 与文件路径关联到同一位置，保证活动/历史表示切换、重新打开或过户后保留顺序。子代理保持父子树（含工作树子代理），向子代理直接发送消息时整体提升所属父树。置顶顺序通过 `/api/conversation-order` 持久化到本地 `client-state.json`（`ClientStateStore.getConversationOrder` / `mergeConversationOrder`），页面内存与 `sessionStorage` 仅作辅助缓存；项目排位见「项目（工作区）排序」。
 
 **一份转录只允许一个持有者（issue #1040）**：`ConversationRegistry`（`packages/keel/src/kernel/conversation/registry.ts`★）的 `sessionFile → 对话 id` 索引是单槽映射，`add()` 遇到「同一份转录已由一条**活着**的对话（`acceptsTurns`）持有」时 fail-closed 抛错，不再静默摘掉旧对话的 `sessionFile` —— 那会留下「一行空壳 + 一行顶着默认标题的副本」，用户看到的就是一条对话裂成几条。要重开的路径先 `bySessionFile()` 复用：`switchSession` 的 `openTarget` 既查复用，又按转录路径记一份**在飞表**（查空 → 读 header 的 await 窗口里，第二个请求等第一个落定再复用）；连接期恢复最近会话同样先查。`bindSessionFile` 仍返回被顶掉的对话 id，`onSessionFile`（会话实体报回转录路径）据此发 warning，而不是无声无息。回归：`tests/unit/core-domain-sessions-open-inflight.test.ts`、`tests/unit/core-kernel-conversation.test.ts`。
 
 ## 导入其他引擎对话（#1053）
 
-**事实源**：扫描/解析/落盘单源 `server/conversation-import/index.ts`★（`scanImportCandidates` / `applyConversationImport`）、引擎适配器 `server/conversation-import/engines/{claude,codex,agy,opencode,dsh}.ts`★、正文清洗与消息收集 `server/conversation-import/messages.ts`★、HTTP 端点 `server/conversation-import-routes.ts`、入口与面板 `web/src/components/ImportConversationsModal.tsx`（按钮在 `web/src/features/sidebar/components/ProjectsSection.tsx` 顶栏）。
+**事实源**：扫描/解析/落盘单源 `server/conversation-import/index.ts`★（`scanImportCandidates` / `applyConversationImport`）、引擎适配器 `server/conversation-import/engines/{claude,codex,agy,opencode,dsh}.ts`★、正文清洗与消息收集 `server/conversation-import/messages.ts`★、HTTP 端点 `server/conversation-import-routes.ts`、入口与面板 `web/src/components/ImportConversationsModal.tsx`（入口在左栏「新建对话」右侧引擎下拉的底部，「新建自定义 CLI」下面，`web/src/features/sidebar/components/ProjectsSection.tsx`；不再占顶栏图标位）。
 
 - **只导入「本机另有一份转录」的引擎**：claude / codex / agy / opencode / dsh 各有一个适配器（`ImportSource`：`available` / `list` / `read`）。`pi` 与 `durable` 不在其中——它们的会话本来就落在 keel 自己的目录，导入等于复制自己。新增引擎只加一个适配器 + 在 `SOURCES` 注册一行，路由与面板自动跟上。
 - **落点由引擎自己决定**：导入写进 `dataDir/universal-sessions/<engine>/<cwd-hash>/<id>.json`，`cwd` 取自转录本身（agy 的 `workspace_uris`、claude 每条记录的 `cwd`、codex 的 `session_meta.cwd`、opencode 的 `session.directory`、dsh 的首行 `session.cwd`）。**不许**写到「当前打开的项目」：引擎原生 resume 靠「同目录 + 原生会话 ID」定位转录，写错目录等于断链。
@@ -72,6 +73,8 @@ React + Capacitor 手机客户端、Hub 账号隔离推送与设备切换见 [`m
 - **去重只认原生 ID**：同一引擎同目录下已有 `driverSessionId` 相同的对话 → `status: "same"`（不动）/ `"behind"`（引擎侧更晚，覆盖正文但沿用 id、标题、置顶）/ 无 → `"new"`（新建）。
 - **扫描要便宜**：`list` 只 peek（claude/codex/agy/dsh 读到首条用户文本就停；opencode/agy 直接查 SQLite 索引），整份解析只发生在 `read()`。`node:sqlite` 不可用或引擎正持写锁时该引擎显示「没有本地记录」，绝不写对方的库。
 - **只导人话**：`messages.ts` 统一筛掉 Codex 的 AGENTS.md/环境注入、DSH 的 `system-reminder`、agy 的 `<USER_REQUEST>` 信封外的元数据，以及 keel 自己的 Inline Markers 前导横幅；工具结果按 `role: "toolResult"` + `toolCallId` 落，单条输出截断到 4k 字。
+- **agy 有两条数据根，两根都扫**：桌面 App `~/.gemini/antigravity` 与 CLI `~/.gemini/antigravity-cli` 的 `conversation_summaries.db` / `brain/<id>/…/transcript_full.jsonl` 同名同构但内容不同——App 库是 CLI 库的超集，CLI 库里上百行只是 `app_data_dir = antigravity` 的索引缓存（正文在 App 根下）。只读 CLI 根会把 177 条候选压成 23 条。顺序即优先级（App 在前，同 `conversation_id` 先命中者胜）；`ANTIGRAVITY_HOME` / `ANTIGRAVITY_CLI_HOME` 任一显式指定时只认显式的那几个（测试与被收窄的部署不会顺手读到真实 HOME）。
+- **agy 的六种记录只导三种**：`USER_INPUT`（剥信封）、`PLANNER_RESPONSE`（thinking + text + `tool_calls` → `toolCall`，agy 不给调用 id，按「会话 id + 步序 + 序号」造稳定 id）、`GENERIC`（工具结果 → `toolResult`，按步序与上面的调用 FIFO 配对，先去 `Created At:/Completed At:` 记账行）。`SYSTEM_MESSAGE` / `CHECKPOINT` / `ERROR_MESSAGE` 跳过——不跳的话一次 API 失败能连出 8 条重试噪声。丢掉工具调用/结果就等于只导了用户说话 + 思考（252 步只落 46 条），这正是 issue 「导入的对话和反重力 App 完全不一样」的根因。
 - **刷新仍走既有路径**：导入是「服务端写盘」，面板完成后发一条普通 `list_sessions`（带 `path`）让各引擎按自己口径重读历史，左栏顺序/归属/身份判定不变。
 
 验证：`tests/unit/conversation-import.test.ts`（claude/codex/dsh 映射、正文清洗、`new → same → behind` 与原地刷新）、`tests/unit/conversation-import-sqlite.test.ts`（agy/opencode 的 SQLite 索引；无 `node:sqlite` 时整组跳过）。
@@ -143,6 +146,17 @@ pi 的 `schedule` 创建任务时单独持久化创建来源（稳定 SDK 会话
 
 验证：`tests/unit/quiet-mode-fold.test.ts`（turn 边界、协作信封、错误与流式保留、多轮独立折叠、轮末活动并入、计数与偏好归一化）、`tests/unit/quiet-mode-toggle.test.ts`（顶栏条目登记 + 两处渲染点接线 + 翻转落盘）。
 
+## 插槽条目右键隐藏（`web/src/ui-entry-menu.tsx`）
+
+**事实源**：菜单与动作单源 `web/src/ui-entry-menu.tsx`（`openUiEntryMenu()` 造菜单、`hideUiEntry()` 复用 `ui-layout-edit.ts` 的 `applyIconHide()`、`moveUiEntryToBar()` 换栏位、`UiEntryMenuProvider` + `useUiEntryMenu()` 注入会话 `uiLayout`、`UiEntryMenuAnchor` 给任意宿主节点接右键）。设置页那份清单仍是 `web/src/components/settings/LayoutTab.tsx`。
+
+- 语义：界面里渲染出来的插槽条目（顶 / 底 / 左右悬浮栏、输入框工具栏含截图按钮、左栏项目 / 群组 / 智能体分区标题、聊天头、终端 / SCM / goal 工具栏、提示条按钮、右栏与底部标签、消息操作栏）都能就地右键隐藏，写的就是布局页那一个字段 `uiLayout.hidden`——不另立客户端状态，也不新增「隐藏」存储。
+- 两条硬约束：必需项（`REQUIRED_TOPBAR_ITEM_IDS`：设置 / 历史 / 文件）与布局页不列出的分区（`HIDDEN_FROM_LAYOUT_ITEM_IDS`）不给「隐藏」，否则用户没有地方能恢复；「换栏位」只在栏位条目上提供（顶 / 底 / 左 / 右之间互搬，竖向栏位默认居中对齐）。
+- 锚点**不生成盒子**：`.ui-entry-anchor { display: contents }`（`web/src/styles/messages.css`），只把 `contextmenu` 转给菜单，父级 flex 布局与 `> *` 规则视同没有这一层；手机端输入框工具栏的那条 `> *` 缩格规则在 `web/src/styles/composer.css` 里对锚点子节点补了一份。输入框 / 下拉框 / contenteditable 上的右键一律让路（`web/src/editable-target.ts` 单源），兄弟面板共用同一份判定。
+- 恢复：菜单里的「恢复」走 `restoreUiItem()`；隐藏后要找回条目，回设置页「界面布局」的托盘即可。
+
+验证：`tests/unit/ui-entry-menu.test.ts`（准入、写入、换栏位、动作落 `set_settings`、单源守卫）、`tests/unit/composer-entry-menu.test.ts`（输入框宿主节点右键 → 隐藏）、`tests/unit/bar-item-unified.test.ts`（四栏条目右键菜单）。
+
 ## 底栏用量与上下文曲线
 
 **事实源**：`web/src/usage-series.ts`（差分 / 汇总 / 曲线口径，纯逻辑）、`web/src/usage-history.ts`（采样账本 + localStorage）、`web/src/components/UsagePanel.tsx`（面板）、`web/src/features/bar/BarStatusItems.tsx` 的 `BarCostItem`（入口）。样式在 `web/src/styles/statusbar.css` 的 `.usage-*`。
@@ -157,12 +171,12 @@ pi 的 `schedule` 创建任务时单独持久化创建来源（稳定 SDK 会话
 
 ## 后台任务（`pi-background-tasks` 通知与底栏管理，issue #1061）
 
-**事实源**：正文/快照解析单源 `web/src/bg-task-notification.ts`（纯函数）、对话任务派生单源 `web/src/bg-task-registry.ts`（`collectBgTasks` / `BG_TOOL_NAMES`）、清除状态单源 `web/src/bg-task-state.ts`（`useBgTasks`，localStorage）、条目形状 `web/src/bg-task-entry.ts`；渲染接入 `web/src/components/BgTaskNotificationCard.tsx`（聊天卡）、`web/src/components/BgTasksModal.tsx`（底栏面板）；样式在 `web/src/styles.css` 的 `.bgn-*` 与 `web/src/styles/topbar.css` 的 `.bg-task-chat`。
+**事实源**：载荷归一单源 `web/src/bg-task-notification.ts`（纯函数：正文解析 + 快照/ job 行投影 + **形状分派** `bgTaskEntriesFromDetails` / `bgTaskEntriesFromNotice`）、对话任务派生单源 `web/src/bg-task-registry.ts`（`collectBgTasks`，只决定哪份载荷进派生、不判形状）、清除状态单源 `web/src/bg-task-state.ts`（`useBgTasks`，localStorage）、条目形状 `web/src/bg-task-entry.ts`；渲染接入 `web/src/components/BgTaskNotificationCard.tsx`（聊天卡）、`web/src/components/BgTasksModal.tsx`（底栏面板）；样式在 `web/src/styles.css` 的 `.bgn-*` 与 `web/src/styles/topbar.css` 的 `.bg-task-chat`。
 
 - **数据只从转录来**：任务状态变化时宿主落一条 `customType: "background-task-notification"` 的 custom 消息（`display: true`，正文给人/模型看，`details.job` 是同一时刻的 **`BgJobRow`**），并把任务快照写进 `bash({background:true})` / `bg_task` 的工具结果 `details.job` / `details.jobs`。宿主不扫 `<dataDir>/bg-tasks` 自己另算：这两样就是可回放的唯一事实源，刷新/重连/重开对话后任务列表原样回来。
 - **运行中 / 终态都要能管**：运行中的行有**停止**键（发 `kill_background_server` + `job:<id>` token，仅当条目带了 `taskId`）；终态的行有**清除**键（`forget`，只隐藏不杀进程）。通知不是 notice 帧就能了事 —— notice 不会进转录，面板看不见。
 - **正文永不裸露**：`Message.tsx` 对该 customType 走专属分支，渲染成「任务名 + id + 状态 + 输出文件」卡片；`<task-id>`/`<guidance>` 之类标签一个都不进 DOM（展开才显示 `summary`/`guidance` 原文）。解析失败（缺 `task-id` 等）时返回 `null`，原文照旧显示——宁可难看，不可假装看懂。
-- **「一条消息 → 条目」只有一个入口**：`bg-task-registry.ts` 的 `bgTaskEntriesFromMessage()`（先按形状读 `details.job` / `details.jobs`，再退回老插件的 `details.task` 与正文解析）。聊天卡与面板/底栏必须都走它 —— 曾经聊天卡自己调 `bgTaskFromMessage()`（只认插件快照与 `<background-task-notification>` XML 正文），而 keel 自己的终态通知正文是 `[Background job …]` + `details.job`，两样都认不出 → 卡片不渲染、正文里的 `Last output:`（20 行日志尾巴）原样摊在对话里。教训：判据是**载荷形状**，而「哪条消息是任务通知」的归一也只能有一份。
+- **「一条消息 → 条目」只有一个入口**：`bg-task-registry.ts` 的 `bgTaskEntriesFromMessage()`（先按形状读 `details.job` / `details.jobs`，再退回老插件的 `details.task` 与正文解析）。聊天卡与面板/底栏必须都走它 —— 曾经聊天卡自己调 `bgTaskFromMessage()`（只认插件快照与 `<background-task-notification>` XML 正文），而 keel 自己的终态通知正文是 `[Background job …]` + `details.job`，两样都认不出 → 卡片不渲染、正文里的 `Last output:`（20 行日志尾巴）原样摊在对话里。教训：判据是**载荷形状**，而「哪条消息是任务通知」的归一也只能有一份。两层分工写死：**形状分派只在 `bg-task-notification.ts`**，`bg-task-registry.ts` 只决定哪份载荷/正文进入派生。守卫：`tests/unit/bg-task-notification-card.test.ts` 扫 `web/src` 全部源码 —— 除这两个模块外任何文件出现 `bgTaskEntriesFromDetails(` / `bgTaskEntriesFromNotice(` / `bgTaskFromJobRow(` / `bgTaskFromSnapshot(` / `parseBgTaskNotification(` 即红（等于又长出一套判据）。
 - **状态词表单源**：`bg-task-list.ts` 的 `normalizeBgTaskStatus` 同时认列表里的 `done`/`error`/`stopped` 与快照里的 `completed`/`failed`/`killed`；认不出的状态不当任务。
 - **底栏口径**：`host:tasks` 徽标 = 常驻服务（`bgServers`）+ 运行中的插件任务 + **未清除**的终态任务。运行中永远可见；终态要用户显式清除（逐条 × 或「清除已结束」）才从列表与徽标消失，与插件终端的 `/bg-clear` 同语义。清除记录按对话存在 `pi-web-ui:bg-tasks-cleared:<conversationId>`（单对话上限 200 条），不进服务端设置、不进协议。
 - **后到者赢**：同一 `task-id` 后发生的证据覆盖先发生的（`bg_run` 的 running → 终态通知），所以运行中到终态的状态切换不需要任何额外状态机。

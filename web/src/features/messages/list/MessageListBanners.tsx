@@ -6,6 +6,16 @@ import { openImageLightbox } from "../../../image-lightbox-bridge";
 import { openFilePreview } from "../../../file-preview-bridge";
 import { useT } from "../../../i18n";
 import { TextQuoteCard } from "../../../components/TextQuoteCard";
+import { HostIcon } from "../../../host-icon";
+
+/** 排队消息附件类型 → 图标词表名（数据层只写名字，渲染层统一走 `HostIcon`）。 */
+export function queuedAttIconName(type: string): string {
+	if (type === "image" || type === "vision-bridge") return "image";
+	if (type === "folder") return "folder";
+	if (type === "page") return "browser";
+	if (type === "conversation") return "message";
+	return "attachment";
+}
 
 export interface QueuedMessageParsed {
 	quotes: Parameters<typeof TextQuoteCard>[0]["quote"][];
@@ -47,7 +57,7 @@ export function QueuedMessage({
 							aria-label={t("queueRecallTip")}
 							onClick={() => onRecallQueued(kind, text, index, id)}
 						>
-							↩
+							<HostIcon name="undo" />
 						</button>
 					)}
 					{onRemoveQueued && (
@@ -58,7 +68,7 @@ export function QueuedMessage({
 							aria-label={t("queueRemoveTip")}
 							onClick={() => onRemoveQueued(kind, text, index, id)}
 						>
-							✕
+							<HostIcon name="x" />
 						</button>
 					)}
 				</div>
@@ -107,15 +117,7 @@ export function QueuedMessage({
 										}
 									>
 										<span className="queued-att-icon">
-											{att.type === "image" || att.type === "vision-bridge"
-												? "🖼️"
-												: att.type === "folder"
-													? "📁"
-													: att.type === "page"
-														? "🌐"
-														: att.type === "conversation"
-															? "💬"
-															: "📎"}
+											<HostIcon name={queuedAttIconName(att.type)} />
 										</span>
 										<span className="queued-att-name">{att.name}</span>
 									</span>

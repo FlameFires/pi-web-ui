@@ -279,6 +279,15 @@ export function isDepAvailable(pluginDir: string, spec: string): boolean {
 
 const depInstallLocks = new Map<string, Promise<boolean>>();
 
+/**
+ * 补装插件依赖时 npm 的固定开关（单源，守卫在 `tests/unit/plugin-deps-install.test.ts`）。
+ *
+ * `--no-save` 是硬要求：这是「替缺依赖的插件补装」，不是「替作者改依赖声明」。默认 save 会把
+ * 解析出的 range 写回插件 `package.json`（`~0.4.0` 被改写成 `^0.4.1`），宿主等于悄悄改了插件的
+ * 契约；用软链跑仓库里的插件时，还会污染工作树。
+ */
+export const PLUGIN_DEPS_INSTALL_FLAGS: readonly string[] = ["install", "--no-save", "--no-audit", "--no-fund"];
+
 export function ensurePluginDeps(
 	pluginDir: string,
 	specs: string[],
@@ -303,7 +312,7 @@ export function ensurePluginDeps(
 		const runNpmInstall = (extraFlags: string[]) =>
 			runProcess({
 				cmd: process.platform === "win32" ? "npm.cmd" : "npm",
-				args: ["install", "--no-audit", "--no-fund", ...extraFlags, ...missing],
+				args: [...PLUGIN_DEPS_INSTALL_FLAGS, ...extraFlags, ...missing],
 				cwd: pluginDir,
 				timeoutMs: DEP_TIMEOUT_MS,
 				// Windows 上 npm.cmd 是批处理包装器，必须经 cmd.exe /d /s /c 起。

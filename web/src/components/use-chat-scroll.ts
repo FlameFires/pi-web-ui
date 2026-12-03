@@ -35,6 +35,7 @@ export interface UseChatScrollOptions {
 	scrollRef?: React.RefObject<HTMLDivElement | null>;
 	stickRef?: React.MutableRefObject<boolean>;
 	escapedRef?: React.MutableRefObject<boolean>;
+	active?: boolean;
 }
 
 export interface UseChatScrollReturn {
@@ -70,7 +71,13 @@ export function useChatScroll(opts: UseChatScrollOptions): UseChatScrollReturn {
 		hasEarlier,
 		loadEarlier,
 		userPromptNonce,
+		active = true,
 	} = opts;
+
+	const activeRef = useRef(active);
+	activeRef.current = active;
+	const savedScrollTopRef = useRef(0);
+	const wasActiveRef = useRef(active);
 
 	const internalScrollRef = useRef<HTMLDivElement | null>(null);
 	const scrollRef = opts.scrollRef ?? internalScrollRef;
@@ -124,19 +131,20 @@ export function useChatScroll(opts: UseChatScrollOptions): UseChatScrollReturn {
 
 	const pinToBottom = useCallback(() => {
 		const el = scrollRef.current;
-		if (!el) return;
+		if (!el || !activeRef.current) return;
 		if (escapedRef.current || !stickRef.current || Date.now() - userUpwardGestureTimeRef.current < 500) {
 			return;
 		}
 		progUntilRef.current = Date.now() + PROGRAMMATIC_SCROLL_GRACE_MS;
 		el.scrollTop = el.scrollHeight;
 		prevStRef.current = el.scrollTop;
+		savedScrollTopRef.current = el.scrollTop;
 		prevScrollHeightRef.current = el.scrollHeight;
 	}, [scrollRef]);
 
 	const scrollToBottom = useCallback(() => {
 		const el = scrollRef.current;
-		if (!el) return;
+		if (!el || !activeRef.current) return;
 		clearScrollTimers();
 		userUpwardGestureTimeRef.current = 0;
 		stickRef.current = true;
@@ -249,6 +257,7 @@ export function useChatScroll(opts: UseChatScrollOptions): UseChatScrollReturn {
 			if (!e || (e as MouseEvent).button === 1) middleDownRef.current = false;
 		};
 		const onPointerDownGlobal = (e: MouseEvent | PointerEvent) => {
+			if (!activeRef.current) return;
 			if (e.button === 1) {
 				middleDownRef.current = true;
 				userUpwardGestureTimeRef.current = Date.now();
@@ -256,6 +265,7 @@ export function useChatScroll(opts: UseChatScrollOptions): UseChatScrollReturn {
 			}
 		};
 		const onKeyDown = (e: KeyboardEvent) => {
+			if (!activeRef.current) return;
 			const target = e.target as HTMLElement | null;
 			if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
 				return;
@@ -284,10 +294,11 @@ export function useChatScroll(opts: UseChatScrollOptions): UseChatScrollReturn {
 
 	const onScroll = useCallback(() => {
 		const el = scrollRef.current;
-		if (!el) return;
+		if (!el || !activeRef.current) return;
 		const dSt = el.scrollTop - prevStRef.current;
 		const dSh = el.scrollHeight - prevScrollHeightRef.current;
 		prevStRef.current = el.scrollTop;
+		savedScrollTopRef.current = el.scrollTop;
 		prevScrollHeightRef.current = el.scrollHeight;
 		const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 36;
 		const programmatic = Date.now() < progUntilRef.current;
@@ -398,8 +409,25 @@ export function useChatScroll(opts: UseChatScrollOptions): UseChatScrollReturn {
 	}, [userPromptNonce, scrollToBottom]);
 
 	useLayoutEffect(() => {
+		const wasActive = wasActiveRef.current;
+		wasActiveRef.current = active;
+		if (!active || wasActive) return;
 		const el = scrollRef.current;
 		if (!el) return;
+		progUntilRef.current = Date.now() + PROGRAMMATIC_SCROLL_GRACE_MS;
+		if (stickRef.current && !escapedRef.current) {
+			el.scrollTop = el.scrollHeight;
+		} else {
+			el.scrollTop = savedScrollTopRef.current;
+		}
+		prevStRef.current = el.scrollTop;
+		savedScrollTopRef.current = el.scrollTop;
+		prevScrollHeightRef.current = el.scrollHeight;
+	}, [active, scrollRef]);
+
+	useLayoutEffect(() => {
+		const el = scrollRef.current;
+		if (!el || !activeRef.current) return;
 		if (stickRef.current && !escapedRef.current) {
 			pinToBottom();
 		}
@@ -426,6 +454,7 @@ export function useChatScroll(opts: UseChatScrollOptions): UseChatScrollReturn {
 		if (!el || typeof ResizeObserver === "undefined") return;
 		let prevH = el.clientHeight;
 		const ro = new ResizeObserver(() => {
+			if (!activeRef.current) return;
 			const h = el.clientHeight;
 			const grew = h - prevH;
 			prevH = h;
@@ -440,12 +469,12 @@ export function useChatScroll(opts: UseChatScrollOptions): UseChatScrollReturn {
 		if (!el || typeof MutationObserver === "undefined") return;
 		let queued = false;
 		const mo = new MutationObserver(() => {
-			if (queued) return;
+			if (!activeRef.current || queued) return;
 			queued = true;
 			requestAnimationFrame(() => {
 				queued = false;
 				const el2 = scrollRef.current;
-				if (!el2) return;
+				if (!el2 || !activeRef.current) return;
 				if (
 					shouldPinOnDomMutation({
 						now: Date.now(),

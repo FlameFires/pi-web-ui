@@ -2,11 +2,13 @@ import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouse
 import { createPortal } from "react-dom";
 import { FiChevronDown, FiChevronUp, FiCpu, FiSettings, FiUsers } from "react-icons/fi";
 import { useFloatingPanel } from "../use-floating-panel";
+import { HostIcon } from "../host-icon";
 import { appSend, useEngineCapabilities } from "../app-globals";
 import { useT, type Translate } from "../i18n";
 import { DEVICE_GROUPS_CHANGED, deviceGroupRequest } from "./DeviceGroupSection";
 import { openBotChat, openBotManagement } from "../bot-chat";
 import { openContextMenu } from "../context-menu-state";
+import { useUiEntryMenu } from "../ui-entry-menu";
 import type { UiSlotEntry } from "../ui-slots";
 import { referenceBotInComposer } from "../bot-reference";
 import { requestBotAiDraftMode, requestBotCreate, subscribeBotCreateRequest } from "../bot-create";
@@ -72,8 +74,11 @@ export function AgentBotsSection({
 	cwd,
 	botDraftPrompt,
 	botDraftDefaultPrompt,
+	entry,
 }: {
 	active?: boolean;
+	/** 左栏插槽条目（`host:lp-agents`）：右键标题行用它隐藏整个分区。 */
+	entry?: UiSlotEntry;
 	/** 当前对话如果是某 Bot 的私聊，这里就是它的 id（私聊 = 普通对话 + Bot 身份）。 */
 	activeBotId?: string | null;
 	/** 当前项目（工作区）：新建 Bot 默认落在它下面，而不是服务端默认目录。 */
@@ -84,6 +89,7 @@ export function AgentBotsSection({
 	botDraftDefaultPrompt?: string;
 }) {
 	const t = useT();
+	const openEntryMenu = useUiEntryMenu();
 	const capabilities = useEngineCapabilities();
 	const [bots, setBots] = useState<BotRow[] | null>(null);
 	const [memoryBot, setMemoryBot] = useState<BotRow | null>(null);
@@ -202,7 +208,11 @@ export function AgentBotsSection({
 
 	return (
 		<section className="lp-bots-section" aria-label={t("agentBotsTitle")} aria-busy={!bots && !error}>
-			<div className="lp-bots-header">
+			<div
+				className="lp-bots-header"
+				// 右键标题行 = 隐藏整个「智能体」分区（设置页里对应 host:lp-agents 条目）。
+				onContextMenu={entry ? (event) => openEntryMenu(event, entry) : undefined}
+			>
 				<button
 					type="button"
 					className="lp-bots-toggle"
@@ -336,7 +346,7 @@ export function AgentBotsSection({
 										aria-label={t("agentBotsMemory")}
 										onClick={() => setMemoryBot(bot)}
 									>
-										🧠
+										<HostIcon name="brain" />
 									</button>
 								</div>
 							);

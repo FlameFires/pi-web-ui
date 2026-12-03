@@ -588,18 +588,16 @@ export function createPluginHostApi(deps: PluginHostDeps): PluginHostApi {
 					const arrived = await waitFor(() => deps.getCwd() === info.cwd);
 					if (!arrived) return { ok: false, error: `切换工作目录失败或超时：${info.cwd}` };
 				}
-				const before = deps.getConversationId();
+				const before = deps.getConversationId() ?? "";
 				if (info.kind === "elsewhere" && info.owner) {
-					deps.send({
-						type: info.independent === false ? "open_shared_conversation" : "take_over_conversation",
-						owner: info.owner,
-						id: info.conversationId ?? info.id,
+					const target = info.conversationId ?? info.id;
+					// 别处开启的对话一律「接手打开」（只读共享视图本仓没有实现）：接手后本页就是它的发送方。
+					// 撞号时服务端会给它重新编号，所以等「id 命中或活动对话换了」而不是死等原 id。
+					deps.send({ type: "take_over_conversation", owner: info.owner, id: target });
+					const switched = await waitFor(() => {
+						const current = deps.getConversationId() ?? "";
+						return current === target || (current !== "" && current !== before);
 					});
-					const switched = await waitFor(
-						() =>
-							deps.getConversationId() === (info.conversationId ?? info.id) &&
-							(info.independent !== false || deps.getConversationOwner?.() === info.owner),
-					);
 					if (!switched) return { ok: false, error: `打开并接入会话超时：${info.title}` };
 					return { ok: true, sessionId: deps.getConversationId() ?? undefined };
 				}

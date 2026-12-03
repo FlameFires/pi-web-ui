@@ -20,6 +20,7 @@ import type {
 	SessionSummary,
 } from "../../../types";
 import type { UiSlotEntry } from "../../../ui-slots";
+import { UiEntryMenuAnchor } from "../../../ui-entry-menu";
 import { useFloatingPanel } from "../../../use-floating-panel";
 import {
 	DEFAULT_LP_WEIGHTS,
@@ -286,7 +287,9 @@ export function useSidebarLayout({
 				className={`lp-section lp-section-plugin ${collapsed ? "collapsed" : ""}`}
 				style={!collapsed ? { flex: `${effFlex(key)} 1 0px` } : undefined}
 			>
-				{sectionHeader(entry.label, collapsed, () => togglePluginCollapsed(key))}
+				<UiEntryMenuAnchor entry={entry}>
+					{sectionHeader(entry.label, collapsed, () => togglePluginCollapsed(key))}
+				</UiEntryMenuAnchor>
 				{!collapsed && (
 					<div className="lp-section-body lp-plugin-section-body">{renderPluginSectionBody?.(entry) ?? null}</div>
 				)}

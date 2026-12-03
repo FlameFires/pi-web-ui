@@ -330,7 +330,8 @@ export function useAppNotificationsAndTts({
 			let url = "";
 			for (const b of m.content ?? []) {
 				if ((b as { type?: string }).type !== "text") continue;
-				const hit = /🔗 已自动在浏览器打开\]\((\/(?!\/)[^)\s]+)\)/.exec((b as { text?: string }).text ?? "");
+				// 只认「本地绝对路径的 markdown 链接」，不绑死文案（插件换措辞/加图标不该让自动预览失效）。
+				const hit = /\]\((\/(?!\/)[^)\s]+)\)/.exec((b as { text?: string }).text ?? "");
 				if (hit?.[1]) {
 					url = hit[1];
 					break;

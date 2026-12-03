@@ -921,38 +921,40 @@
 	user-select: none;
 }
 
+/* 问卷条目单行收着：不换行 + 省略号，全文靠 title 悬浮看 */
 .question-option .set-row-name {
 	flex: 0 1 auto;
-	display: inline-flex;
-	align-items: center;
-	flex-wrap: wrap;
-	gap: 6px;
 	min-width: 0;
 	max-width: 100%;
 	font-weight: 500;
 	color: var(--text);
-	white-space: normal;
-	overflow: visible;
-	overflow-wrap: anywhere;
-	word-break: break-word;
 	line-height: 1.4;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 
-.question-option .set-row-name .md {
+.question-option .set-row-name .md,
+.question-option .set-row-name .md > * {
 	flex: 0 1 auto;
 	min-width: 0;
 	max-width: 100%;
-	overflow-wrap: anywhere;
-	word-break: break-word;
+	margin: 0;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 
 .question-option .set-row-desc {
+	flex: 0 1 auto;
+	min-width: 0;
+	max-width: 100%;
 	font-size: 12px;
 	line-height: 1.4;
 	color: var(--text-dim);
-	white-space: normal;
-	overflow: visible;
-	text-overflow: clip;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
 	text-align: left;
 }
 

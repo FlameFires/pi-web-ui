@@ -456,7 +456,7 @@ describe("SchedulerStore", () => {
 		expect(runBCount).toBe(1);
 
 		finishA();
-		await new Promise((r) => setTimeout(r, 20));
+		await flushDisk(() => !s.list().find((t) => t.id === "task-a")!.running);
 		expect(s.list().find((t) => t.id === "task-a")!.running).toBe(false);
 	});
 

@@ -64,9 +64,10 @@ describe("resolveUpdateCenter", () => {
 			updatesSdk: null,
 		});
 
-		expect(center.axes.map((axis) => axis.id)).toEqual(["shell", "runtime", "core"]);
-		expect(center.components.map((item) => item.name)).toEqual(["@xing/qq"]);
-		expect(center.components.some((item) => item.kind === "webui")).toBe(false);
+		expect(center.axes.map((axis) => axis.id)).toEqual(["shell", "runtime"]);
+		// pi 引擎不再是单独的轴，而是组件里的一行（和 claude / codex 引擎同一条队伍）。
+		expect(center.components.map((row) => row.item.name)).toEqual(["@xing/qq", "@earendil-works/pi-coding-agent"]);
+		expect(center.components.some((row) => row.item.kind === "webui")).toBe(false);
 		// 壳 + 运行时 + 1 个插件 = 3
 		expect(center.pendingCount).toBe(3);
 		expect(center.titleKey).toBe("updatesVerdictAvailable");
@@ -83,7 +84,7 @@ describe("resolveUpdateCenter", () => {
 
 		expect(center.axes.map((axis) => axis.id)).toEqual(["webui"]);
 		expect(center.axes[0]).toMatchObject({ current: "0.121.3", target: "0.122.0", action: "npm" });
-		expect(center.components.map((item) => item.name)).toEqual(["@xing/qq"]);
+		expect(center.components.map((row) => row.item.name)).toEqual(["@xing/qq"]);
 		expect(center.titleVars).toEqual({ n: 2 });
 	});
 
@@ -217,14 +218,69 @@ describe("resolveUpdateCenter", () => {
 
 		expect(center.tone).toBe("err");
 		expect(center.titleKey).toBe("updatesVerdictError");
-		expect(componentActionable(center.components[0]!)).toBe(false);
+		expect(componentActionable(center.components[0]!.item)).toBe(false);
+		expect(center.components[0]!.button).toBeNull();
 	});
 });
 
 describe("isComponentItem", () => {
-	it("webui 与 pi-core 归轴，不算组件", () => {
+	it("只有 webui 归轴；pi 引擎和 claude 引擎一样算组件", () => {
 		expect(isComponentItem(WEBUI_ROW)).toBe(false);
-		expect(isComponentItem(CORE_ROW)).toBe(false);
+		expect(isComponentItem(CORE_ROW)).toBe(true);
 		expect(isComponentItem(PLUGIN_ROW)).toBe(true);
+	});
+});
+
+describe("pi 引擎行（组件里的一行，不是第二条通道）", () => {
+	it("清单里有新版 → 行内给 npm 按钮，且计入 pendingCount", () => {
+		const center = resolveUpdateCenter({
+			inDesktopShell: false,
+			desktop: null,
+			update: null,
+			updatesAll: [comp("@earendil-works/pi-coding-agent", "pi-core", { current: "1.5.2", latest: "1.7.0" })],
+			updatesSdk: { running: "1.5.2", bundledInUse: false, newerInstalled: null },
+		});
+
+		const row = center.components.find((entry) => entry.item.kind === "pi-core")!;
+		expect(row.button).toBe("npm");
+		expect(row.hints).toEqual([]);
+		expect(center.pendingCount).toBe(1);
+		// 引擎不再是轴：没有壳 / Web 界面时这里就不该有轴。
+		expect(center.axes).toEqual([]);
+	});
+
+	it("装了更新的全局 pi（服务还没重启）→ 只提示，不变成按钮", () => {
+		const center = resolveUpdateCenter({
+			inDesktopShell: false,
+			desktop: null,
+			update: null,
+			updatesAll: [
+				comp("@earendil-works/pi-coding-agent", "pi-core", { current: "1.6.0", latest: null, upToDate: true }),
+			],
+			updatesSdk: { running: "1.5.2", bundledInUse: true, newerInstalled: "1.7.0" },
+		});
+
+		const row = center.components.find((entry) => entry.item.kind === "pi-core")!;
+		expect(row.button).toBeNull();
+		expect(row.hints.map((hint) => hint.key)).toEqual(["piCoreSplitRun", "piSdkSplitNote"]);
+		expect(row.hints[1]!.vars).toMatchObject({ running: "1.5.2", installed: "1.7.0" });
+		expect(center.pendingCount).toBe(0);
+	});
+
+	it("清单里没有这条但服务在用随包自带的那份 → 合成一行，给「安装全局引擎」", () => {
+		const center = resolveUpdateCenter({
+			inDesktopShell: false,
+			desktop: null,
+			update: null,
+			updatesAll: [comp("steady", "plugin", { current: "1.0.0", latest: "1.0.0", upToDate: true })],
+			updatesSdk: { running: "0.87.1", bundledInUse: true, newerInstalled: null },
+		});
+
+		const row = center.components.find((entry) => entry.item.kind === "pi-core")!;
+		expect(row.item).toMatchObject({ name: "@earendil-works/pi-coding-agent", current: "0.87.1" });
+		expect(row.button).toBe("install-global");
+		expect(row.hints.map((hint) => hint.key)).toEqual(["piSdkBundledNote"]);
+		// 安装入口不是「待处理更新」，不计入 badge。
+		expect(center.pendingCount).toBe(0);
 	});
 });

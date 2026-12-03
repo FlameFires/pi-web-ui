@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { PlanStore } from "../../packages/keel/src/domains/goals/plan-store.js";
 import type { EngineService, DispatchSession } from "../engine-service.js";
-import type { ServerMessage, UiServiceInfo } from "../protocol.js";
+import type { ElsewhereRunning, ServerMessage, UiServiceInfo } from "../protocol.js";
 import type { ClientStateStore } from "../client-state.js";
 import type {
 	PluginCommandDef,
@@ -11,6 +11,12 @@ import type {
 	PluginRunEvent,
 } from "../plugins.js";
 import { UniversalSessionStore } from "../universal/session-store.js";
+import {
+	isSeatHeldByOther,
+	listSeatElsewhere,
+	takeOverSeatConversation,
+	type SeatTakeoverDeps,
+} from "../universal/seat-takeover.js";
 import { UniversalSession } from "../universal/universal-session.js";
 import { DurableAgentDriver } from "./durable-driver.js";
 import { getAppVersion } from "../pkg-info.js";
@@ -97,6 +103,8 @@ export class DurableAgentService implements EngineService {
 				onQuit: () => this.onQuit?.() ?? false,
 				onRunEvent: (event) => this.onRunEvent?.(event),
 				onConversationChanged: () => this.onConversationChanged?.(),
+				elsewhere: () => listSeatElsewhere(this.sessions, clientId),
+				isHeldElsewhere: (convId) => isSeatHeldByOther(this.sessions, clientId, convId),
 				schedulerStore: () => this.schedulerStore,
 				claimStore: () => this.claimStore,
 			});
@@ -118,6 +126,14 @@ export class DurableAgentService implements EngineService {
 	get(clientId: string): DispatchSession | undefined {
 		return this.sessions.get(clientId);
 	}
+	holdsConversation(clientId: string, convId: string): boolean {
+		return Boolean(
+			this.sessions
+				.get(clientId)
+				?.heldConversations()
+				.some((c) => c.id === convId),
+		);
+	}
 
 	readConversationForPlugins(opts?: PluginConversationQuery): PluginConversationSnapshot | null {
 		const targetId = opts?.clientId;
@@ -138,6 +154,26 @@ export class DurableAgentService implements EngineService {
 	}
 
 	recordInterruptedRuns(): void {}
+
+	/** 引擎内部的跨页会话表（与 universal 引擎共用 `seat-takeover` 那一份实现）。 */
+	listExternalRunning(excludeClientId: string): ElsewhereRunning[] {
+		return listSeatElsewhere(this.sessions, excludeClientId);
+	}
+
+	async takeOverConversation(targetId: string, ownerId: string, convId: string): Promise<boolean> {
+		return takeOverSeatConversation(this.seatTakeoverDeps(), targetId, ownerId, convId);
+	}
+
+	private seatTakeoverDeps(): SeatTakeoverDeps {
+		return {
+			sessions: this.sessions,
+			notifyChanged: (excludeClientId?: string) => {
+				for (const [clientId, session] of this.sessions) {
+					if (clientId !== excludeClientId) session.republishConversations();
+				}
+			},
+		};
+	}
 
 	noteSocketOpen(): void {
 		this.socketCount++;

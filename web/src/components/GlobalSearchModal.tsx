@@ -9,6 +9,7 @@ import {
 	type ReactNode,
 } from "react";
 import { FiFileText, FiFolder, FiMessageSquare, FiPackage, FiSearch, FiX } from "react-icons/fi";
+import { HostIcon } from "../host-icon";
 import type { FileSearchResult, MessageAnchor, ProjectSummary, SessionSearchResult } from "../types";
 import { isZhLocale, useT, useI18n, type Translate } from "../i18n";
 import { getPluginSearchProvider, listPluginSearchProviders, triggerPluginUiAction } from "../plugin-host";
@@ -693,7 +694,7 @@ export function GlobalSearchModal({
 													});
 												}}
 											>
-												💬 {t("quoteConversationShort")}
+												<HostIcon name="message" /> {t("quoteConversationShort")}
 											</button>
 										)}
 									</div>

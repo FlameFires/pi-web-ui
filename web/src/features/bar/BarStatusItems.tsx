@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 
 import { FiCpu, FiDatabase } from "react-icons/fi";
 import { LuMessagesSquare } from "react-icons/lu";
 import { appSend } from "../../app-globals";
+import { HostIcon } from "../../host-icon";
 import { cacheMetrics, estimateStreamTokens, streamRate, trimRateSamples, type RateSample } from "../../cache-stats";
 import { ContextUsage } from "../../components/ContextUsage";
 import { FooterSlotPopover } from "../../components/FooterSlotPopover";
@@ -394,7 +395,7 @@ export function BarDelegateItem({
 			onContextMenu={onContextMenu}
 			data-bar-item={id}
 		>
-			<span className="bar-item-icon">🔎</span>
+			<HostIcon name="search" className="bar-item-icon" />
 			<span className="bar-item-text">{named(t("delegateModeBadge"))}</span>
 			{state.delegateConvId ? (
 				<button
@@ -403,7 +404,7 @@ export function BarDelegateItem({
 					title={t("delegateModeOpenTip")}
 					onClick={() => appSend({ type: "switch_conversation", id: state.delegateConvId as string })}
 				>
-					↗
+					<HostIcon name="open" />
 				</button>
 			) : null}
 		</span>

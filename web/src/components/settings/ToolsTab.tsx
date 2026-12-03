@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { FiShield, FiSliders, FiTool } from "react-icons/fi";
 import { appSend } from "../../app-globals";
 import { isZhLocale, useI18n, useT } from "../../i18n";
+import { HostIcon } from "../../host-icon";
 import { isWindowsPlatform } from "../../notify";
 import { useEscapeKey } from "../../shortcut-stack";
 import {
@@ -462,7 +463,9 @@ export function ToolsTab({
 					<HintTip text={t("toolOnDemandToolsDesc")} />
 				</div>
 				<div className="toolflow-search">
-					<span>🔍</span>
+					<span>
+						<HostIcon name="search" />
+					</span>
 					<input
 						value={toolFlowQuery}
 						onChange={(e) => setToolFlowQuery(e.target.value)}

@@ -16,6 +16,8 @@
 	},
 	"include": [
 		"tests/unit/**/*.ts",
+		"tests/browser/**/*.ts",
+		"tests/e2e-pw/**/*.ts",
 		"server/**/*.ts",
 		"shared/**/*.ts",
 		"web/src/skill-block.ts",

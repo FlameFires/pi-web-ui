@@ -329,7 +329,7 @@ export function groupConversationState(
 		} else if (task.status === "queued") {
 			const queueLabel = isSubagentTask ? t("deviceGroupSubagentQueued") : t("deviceGroupTaskQueued");
 			body = [
-				`⏱️ **${queueLabel}**${isSubagentTask ? ` · \`@${bot?.name ?? task.botId}\`` : ""}`,
+				`**${queueLabel}**${isSubagentTask ? ` · \`@${bot?.name ?? task.botId}\`` : ""}`,
 				t("deviceGroupInstructionLine", {
 					label: isSubagentTask ? t("deviceGroupInstructionAssigned") : t("deviceGroupInstructionGoal"),
 					text: taskText,

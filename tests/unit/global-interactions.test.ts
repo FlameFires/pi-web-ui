@@ -45,7 +45,7 @@ function click(selector: string) {
 	expect(el).not.toBeNull();
 	act(() => el!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
 }
-it("renders local c1 and both shared c1 owners, activates only the viewed owner and opens directly", () => {
+it("renders local c1 and both shared c1 owners, activates only the viewed owner, and takes over after confirming", () => {
 	const sent: ClientMessage[] = [];
 	setAppGlobals({ ready: true, status: "open", cwd: "/workspace" });
 	const props = {
@@ -72,8 +72,12 @@ it("renders local c1 and both shared c1 owners, activates only the viewed owner 
 	expect(shared).toHaveLength(2);
 	expect(document.querySelectorAll(".session-item.active")).toHaveLength(1);
 	expect(shared[1].classList.contains("active")).toBe(true);
+	const before = sent.length;
+	// 只读共享视图已下线：这些行就是普通「另一处」行 —— 第一次点击只做接管确认，第二次才真发。
 	act(() => shared[0].dispatchEvent(new MouseEvent("click", { bubbles: true })));
-	expect(sent).toContainEqual({ type: "open_shared_conversation", owner: "bot-a", id: "c1" });
+	expect(sent).toHaveLength(before);
+	act(() => document.querySelectorAll(".elsewhere-item")[0].dispatchEvent(new MouseEvent("click", { bubbles: true })));
+	expect(sent).toContainEqual({ type: "take_over_conversation", owner: "bot-a", id: "c1" });
 });
 
 it("keeps owner-scoped queues across local full/delta snapshots and replaces them on reconnect replay", () => {

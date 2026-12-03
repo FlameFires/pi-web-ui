@@ -1,3 +1,4 @@
+import { HostIcon } from "../../host-icon";
 import { useState } from "react";
 import { FiCheck, FiCode, FiCopy, FiMaximize2, FiMinimize2, FiSquare, FiTerminal, FiX } from "react-icons/fi";
 import { useCopyFeedback } from "../../use-copy-feedback";
@@ -136,7 +137,7 @@ export function BashInspectorDialog({
 						</span>
 						{exitHint && <span className="file-diff-lang">{exitHint}</span>}
 						<span className={`file-diff-status-pill ${statusMeta.badgeClass}`}>
-							{statusMeta.statusIcon} {statusMeta.badgeText}
+							<HostIcon name={statusMeta.statusIcon} /> {statusMeta.badgeText}
 						</span>
 					</div>
 
@@ -247,7 +248,7 @@ export function BashInspectorDialog({
 				<div className="file-diff-inspector-footer">
 					<div className={`file-diff-footer-status ${statusMeta.badgeClass}`}>
 						<span className={`file-diff-status-icon${statusMeta.isRunning ? " spin" : ""}`}>
-							{statusMeta.statusIcon}
+							<HostIcon name={statusMeta.statusIcon} />
 						</span>
 						<span className="file-diff-status-text">
 							{statusMeta.footerText} · {t("toolInspectorOutputStats", { lines, chars: output.length })}

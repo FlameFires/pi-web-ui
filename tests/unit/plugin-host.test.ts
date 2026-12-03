@@ -216,11 +216,11 @@ describe("shared conversation identity", () => {
 		owner = null;
 		expect(await result).toEqual({ ok: true, sessionId: "c1" });
 	});
-	it("opens the selected owner and waits for shared ownership even when local c1 already exists", async () => {
-		let owner: string | null = null;
+	it("opens the selected owner by taking the conversation over and waits until it is active", async () => {
+		// 只读共享视图本仓没有实现：别处开启的对话一律「接手打开」，接手后本页就是它的发送方。
+		let current: string | null = null;
 		const h = harness({
-			getConversationId: () => "c1",
-			getConversationOwner: () => owner,
+			getConversationId: () => current,
 			listSessions: () => [
 				{
 					id: JSON.stringify(["bot-b", "c1"]),
@@ -240,8 +240,8 @@ describe("shared conversation identity", () => {
 		});
 		await new Promise((resolve) => setTimeout(resolve, 10));
 		expect(completed).toBe(false);
-		expect(h.sent).toEqual([{ type: "open_shared_conversation", owner: "bot-b", id: "c1" }]);
-		owner = "bot-b";
+		expect(h.sent).toEqual([{ type: "take_over_conversation", owner: "bot-b", id: "c1" }]);
+		current = "c1";
 		expect(await result).toEqual({ ok: true, sessionId: "c1" });
 	});
 });

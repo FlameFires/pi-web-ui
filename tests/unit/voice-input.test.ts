@@ -40,7 +40,7 @@ const manifest = JSON.parse(readFileSync(join(pluginDir, "manifest.json"), "utf8
 describe("voice-input manifest", () => {
 	it("无独立视图 + 严格模式能力声明齐全", () => {
 		expect(manifest.id).toBe("voice-input");
-		expect(manifest.version).toBe("0.5.0");
+		expect(manifest.version).toBe("0.5.1");
 		expect(manifest.alwaysOn).toBe(true);
 		expect(manifest.view).toBe(false);
 		expect(manifest.apiVersion).toBe(2);

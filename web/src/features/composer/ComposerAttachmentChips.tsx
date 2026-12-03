@@ -4,6 +4,7 @@ import { appResourceCrossOrigin } from "../../base-url";
 import { attachmentKey } from "../../composer-gate";
 import { TextQuoteCard } from "../../components/TextQuoteCard";
 import { openFilePreview } from "../../file-preview-bridge";
+import { HostIcon } from "../../host-icon";
 import { useT } from "../../i18n";
 import { openImageLightbox } from "../../image-lightbox-bridge";
 import type { TextQuote } from "../../types";
@@ -24,6 +25,18 @@ export interface ComposerAttachmentItem {
 	fileData?: string;
 	size?: number;
 	key?: string;
+}
+
+/** 附件 → 图标词表名（数据层只写名字，渲染层统一走 `HostIcon`）。 */
+function attachIconName(a: ComposerAttachmentItem): string {
+	if (a.fileData) return "file";
+	if (a.isDir) return "folder";
+	if (a.mode === "page") return "browser";
+	if (a.mode === "canvas") return "share";
+	if (a.mode === "terminal") return "desktop";
+	if (a.mode === "conversation") return "message";
+	if (a.mode === "reference") return "link";
+	return "attachment";
 }
 
 export interface ComposerAttachmentChipsProps {
@@ -59,7 +72,7 @@ export function ComposerAttachmentChips({
 						aria-label={t("agentBotsCreateCancel")}
 						onClick={onCancelBotDraft}
 					>
-						×
+						<HostIcon name="x" />
 					</button>
 				</span>
 			)}
@@ -139,22 +152,8 @@ export function ComposerAttachmentChips({
 					>
 						{imgSrc ? (
 							<img crossOrigin={appResourceCrossOrigin(imgSrc)} src={imgSrc} alt={a.name} className="attach-thumb" />
-						) : a.fileData ? (
-							"📄"
-						) : a.isDir ? (
-							"📁"
-						) : a.mode === "page" ? (
-							"🌐"
-						) : a.mode === "canvas" ? (
-							"◇"
-						) : a.mode === "terminal" ? (
-							"🖥"
-						) : a.mode === "conversation" ? (
-							"💬"
-						) : a.mode === "reference" ? (
-							"🔗"
 						) : (
-							"📎"
+							<HostIcon name={attachIconName(a)} />
 						)}
 						<span className="attach-label" title={a.name}>
 							{a.name}
@@ -173,7 +172,7 @@ export function ComposerAttachmentChips({
 								onRemoveAttachment(attachmentKey(a));
 							}}
 						>
-							×
+							<HostIcon name="x" />
 						</button>
 					</span>
 				);

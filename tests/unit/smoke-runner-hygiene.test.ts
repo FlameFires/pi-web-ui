@@ -16,30 +16,18 @@ const read = (rel: string): string => readFileSync(join(repoRoot, rel), "utf8");
  * 守的是**现役**跑器 `tests/e2e-ui/run.mjs`：老套件（`tests/run-smoke.mjs` + `tests/*-test.mjs`）已退役，
  * 再守它就只是白跑一遍断言。
  */
-describe("E2E 跑器的进程卫生", () => {
-	it("中断（Ctrl-C / SIGTERM）时杀整棵进程树", () => {
-		const src = read("tests/e2e-ui/run.mjs");
+describe("E2E 夹具的进程卫生", () => {
+	it("异常退出与 teardown 时杀整棵进程树并释放端口", () => {
+		const src = read("tests/e2e-pw/fixtures.ts");
 		expect(src).toContain('from "../lib/process-cleanup.mjs"');
-		for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) expect(src).toContain(`"${signal}"`);
-		expect(src).toContain("killLiveChildren()");
-		// 只杀直接子进程不够：旅程自己还起了 server 与浏览器，必须按树杀
-		expect(src).toContain("killTree(child.pid)");
-		// 跑完要从在跑集合里摘掉，否则 exit 时会对已退出的 pid 再杀一次（Windows 上会撞 PID 复用）
-		expect(src).toContain("liveChildren.delete(child)");
+		expect(src).toContain("killTree(server.pid)");
+		expect(src).toContain("freePort(port)");
 	});
 
-	it("单条旅程卡死时有看门狗（可调，不会是无限等）", () => {
-		const src = read("tests/e2e-ui/run.mjs");
-		expect(src).toContain("--timeout=");
-		expect(src).toContain("SPEC_TIMEOUT_MS");
-		expect(src).toContain("killTree(child.pid);");
-	});
-
-	it("跑器本身不构建、也不引用旧套件", () => {
-		const src = read("tests/e2e-ui/run.mjs");
-		// 只做产物存在性闸门：并行下自己重建 dist 会把别的旅程正在起的 server 换成半成品
+	it("夹具本身不构建、也不引用旧套件", () => {
+		const src = read("tests/e2e-pw/fixtures.ts");
 		expect(src).not.toContain("execSync(");
-		expect(src).toContain("先跑 npm run build"); // 缺产物给的是人话指引
+		expect(src).toContain("先跑 npm run build");
 		expect(src).not.toContain("run-smoke");
 		expect(read("package.json")).not.toContain("run-smoke");
 	});

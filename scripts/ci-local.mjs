@@ -111,25 +111,25 @@ const STEPS = [
 	},
 	{ id: "unit", title: "单测（vitest 默认池）", cmd: "npx vitest run", timeout: 3600, tier: ["pr", "full"] },
 	{
+		id: "browser",
+		title: "浏览器组件/沙盒测试（Vitest Browser Mode）",
+		cmd: "npm run test:browser",
+		timeout: 600,
+		tier: ["pr", "full"],
+	},
+	{
+		id: "e2e",
+		title: "Playwright 全栈 E2E（Mock LLM + 真实旅程）",
+		cmd: "npm run test:e2e",
+		timeout: 1800,
+		tier: ["pr", "full"],
+	},
+	{
 		id: "integration",
 		title: "集成测试（真 git / 真子进程 / 真 Hub）",
 		cmd: "npm run test:integration",
 		timeout: 3600,
 		tier: ["pr", "full"],
-	},
-	{
-		id: "smoke:core",
-		title: "UI E2E 快检（登录 + 设置，PR 门禁）",
-		cmd: "node tests/e2e-ui/run.mjs 01-auth-and-boot 05-settings-and-extensions",
-		timeout: 1800,
-		tier: ["pr"],
-	},
-	{
-		id: "smoke:full",
-		title: "UI E2E 全量（push main 才跑，本地最容易漏的一步）",
-		cmd: "node tests/e2e-ui/run.mjs",
-		timeout: 3600,
-		tier: ["full"],
 	},
 ];
 

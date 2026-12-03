@@ -14,6 +14,7 @@ import {
 import { presetShowsSkillCatalog } from "../../../../server/tool-manager.js";
 import { appSend } from "../../app-globals";
 import { isZhLocale, useI18n, useT } from "../../i18n";
+import { HostIcon } from "../../host-icon";
 import { useEscapeKey } from "../../shortcut-stack";
 import { SKILL_MARKETS, type SkillMarketCategory } from "../../skill-catalog";
 import type { UiSettingsState, UiSkillInfo } from "../../types";
@@ -467,7 +468,9 @@ export function SkillsTab({
 					<div className="modal-dialog skill-inspect-dialog" onClick={(e) => e.stopPropagation()}>
 						<div className="modal-header">
 							<div className="modal-title" style={{ display: "flex", alignItems: "center", gap: 8 }}>
-								<span>📦</span>
+								<span>
+									<HostIcon name="package" />
+								</span>
 								<span>{t("skillInspectModalTitle", { name: inspectingSkill.name })}</span>
 							</div>
 							<button

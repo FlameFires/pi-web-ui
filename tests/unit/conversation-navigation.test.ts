@@ -59,9 +59,12 @@ describe("conversation navigation from group view", () => {
 			conversationId: "c1",
 		};
 
+		const currentChat = { cachedStates: {} };
+
 		runInNewContext(transitionLogic, {
 			msg: { type: "switch_session", sessionId: "0191a07a-32d0-7208-b133-cf7870ab850e" },
 			curState,
+			currentChat,
 			dispatch,
 		});
 		expect(dispatch).not.toHaveBeenCalled();
@@ -69,6 +72,7 @@ describe("conversation navigation from group view", () => {
 		runInNewContext(transitionLogic, {
 			msg: { type: "switch_session", sessionId: "1a07a-32d0-7208-b133-cf7870ab850e" },
 			curState,
+			currentChat,
 			dispatch,
 		});
 		expect(dispatch).not.toHaveBeenCalled();
@@ -76,6 +80,7 @@ describe("conversation navigation from group view", () => {
 		runInNewContext(transitionLogic, {
 			msg: { type: "switch_session", sessionId: "other-session-uuid" },
 			curState,
+			currentChat,
 			dispatch,
 		});
 		expect(dispatch).toHaveBeenCalledWith(

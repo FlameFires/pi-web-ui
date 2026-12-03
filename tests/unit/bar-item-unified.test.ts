@@ -6,7 +6,7 @@ import { act } from "react-dom/test-utils";
 import { BarItem } from "../../web/src/components/BarItem.js";
 import { LanguageProvider } from "../../web/src/i18n.js";
 import { getContextMenu, resetContextMenu } from "../../web/src/context-menu-state.js";
-import type { UiSlotEntry } from "../../web/src/ui-slots.js";
+import { BUILTIN_UI_ITEMS, type UiSlotEntry } from "../../web/src/ui-slots.js";
 import type { ChatState } from "../../web/src/use-chat.js";
 import { readStylesCss } from "./helpers/styles-css.js";
 
@@ -142,8 +142,8 @@ describe("上下左右四栏通用 BarItem 渲染测试", () => {
 			state.worktree = original;
 		}
 	});
-	it("「新对话」与「CLI」彻底分开为两个独立按钮，各自在四栏独立渲染", () => {
-		const onCreateCli = vi.fn();
+	it("「新对话」是顶栏唯一的开新会话入口：CLI 只从侧栏进，不散落在四栏", () => {
+		expect(BUILTIN_UI_ITEMS.some((item) => item.id === "host:new-cli")).toBe(false);
 		const newChatEntry: UiSlotEntry = {
 			id: "host:new-chat",
 			slot: "topbar.primary",
@@ -156,45 +156,18 @@ describe("上下左右四栏通用 BarItem 渲染测试", () => {
 			userOverrides: [],
 			arrangedBy: [],
 		};
-		const newCliEntry: UiSlotEntry = {
-			id: "host:new-cli",
-			slot: "topbar.primary",
-			source: "host",
-			label: "新建 CLI 对话",
-			kind: "action",
-			order: 96.2,
-			align: "end",
-			hidden: false,
-			userOverrides: [],
-			arrangedBy: [],
-		};
 		for (const bar of ["top", "bottom", "left", "right"] as const) {
-			const chatBar = renderBarItem(newChatEntry, bar, undefined, { onCreateCli });
+			const chatBar = renderBarItem(newChatEntry, bar);
 			try {
 				const button = chatBar.container.querySelector<HTMLButtonElement>('[data-bar-item="host:new-chat"]')!;
 				expect(button).not.toBeNull();
 				expect(button.querySelector(".bar-item-text")?.textContent).toBe("新对话");
-				expect(chatBar.container.querySelector(".native-cli-create-entry")).toBeNull();
-				expect(chatBar.container.querySelector(".native-cli-inline-button")).toBeNull();
-				expect(chatBar.container.querySelector(".native-cli-create-hover")).toBeNull();
+				expect(chatBar.container.querySelectorAll("button")).toHaveLength(1);
 			} finally {
 				act(() => chatBar.root.unmount());
 				chatBar.container.remove();
 			}
-
-			const cliBar = renderBarItem(newCliEntry, bar, undefined, { onCreateCli });
-			try {
-				const cli = cliBar.container.querySelector<HTMLButtonElement>('[data-bar-item="host:new-cli"]')!;
-				expect(cli).not.toBeNull();
-				expect(cli.querySelector(".bar-item-text")?.textContent).toBe("CLI");
-				expect(cli.closest(".native-cli-create-entry")).toBeNull();
-				act(() => cli.click());
-			} finally {
-				act(() => cliBar.root.unmount());
-				cliBar.container.remove();
-			}
 		}
-		expect(onCreateCli).toHaveBeenCalledTimes(4);
 	});
 	it.each(["top", "bottom", "left", "right"] as const)("设备中心在 %s 栏显示图标和名称", (bar) => {
 		const entry: UiSlotEntry = {
@@ -430,6 +403,48 @@ describe("上下左右四栏通用 BarItem 渲染测试", () => {
 		expect(container.textContent).toContain("笔记");
 		act(() => root.unmount());
 		container.remove();
+	});
+
+	it("栏位图标是单元素：`bar-item-icon` 就长在图标元素自己身上，不再套一层 span", () => {
+		// 守卫「藏文字只留图标」的口径（`.chip > span:not(.plugin-icon-svg):not(.plugin-icon-glyph)`、
+		// `.topbar.no-labels .chip > span:not(...)`）：这些规则藏掉的是**非图标**的直系 span。
+		// 一旦有人给图标再包一层，外层那层就被当成文字 span 藏掉 —— 图标在 DOM 里、屏上却没有。
+		const cases: { icon: string; iconSvg?: string }[] = [
+			{ icon: "📺", iconSvg: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/></svg>' },
+			{ icon: "📺" },
+			{ icon: "tv" },
+		];
+		for (const [index, iconCase] of cases.entries()) {
+			const entry: UiSlotEntry = {
+				id: `hongguo:case-${index}`,
+				slot: "topbar.primary",
+				source: "plugin:hongguo",
+				label: "hongguo",
+				...iconCase,
+				kind: "action",
+				order: 44,
+				align: "end",
+				hidden: false,
+				userOverrides: [],
+				arrangedBy: [],
+			};
+			const { container, root } = renderBarItem(entry, "top");
+			try {
+				const button = container.querySelector(`[data-bar-item="hongguo:case-${index}"]`)!;
+				const icons = button.querySelectorAll(".bar-item-icon");
+				expect(icons).toHaveLength(1);
+				const icon = icons[0]!;
+				// 图标元素 = 文字之外那一个直系节点；里面不许再套一个带图标类的壳。
+				expect(icon.parentElement).toBe(button);
+				expect(icon.querySelector(".bar-item-icon")).toBeNull();
+				expect(icon.matches("svg") || icon.matches(".plugin-icon-svg") || icon.matches(".plugin-icon-glyph")).toBe(
+					true,
+				);
+			} finally {
+				act(() => root.unmount());
+				container.remove();
+			}
+		}
 	});
 
 	it("历史会话抽屉 host:history 带有 panel-toggle 类名，受桌面端隐藏规则保护", () => {

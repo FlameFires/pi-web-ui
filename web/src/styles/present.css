@@ -47,8 +47,13 @@
 	min-height: 30px;
 }
 .present-item-icon {
-	font-size: 14px;
-	line-height: 1;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 15px;
+	height: 15px;
+	flex: none;
+	color: var(--text-dim);
 }
 .present-item-name {
 	font-family: var(--mono);

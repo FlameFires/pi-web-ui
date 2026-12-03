@@ -115,6 +115,27 @@ describe("Hongguo player lifecycle", () => {
 		expect(document.querySelector(".hg-root")).toBeNull();
 		expect(video.getAttribute("src")).toBeNull();
 	});
+	it("自动播放被浏览器拦下时给真正的播放按钮：点一下就播，不再只有一行提示", async () => {
+		const play = HTMLMediaElement.prototype.play as unknown as { mockRejectedValueOnce: (e: unknown) => void };
+		play.mockRejectedValueOnce(Object.assign(new Error("blocked"), { name: "NotAllowedError" }));
+		setup();
+		await watch();
+		await vi.waitFor(() => expect(document.querySelector(".hg-gate-btn")).toBeTruthy());
+		expect(document.querySelector(".hg-status")?.textContent).toBe("点击视频播放按钮开始观看");
+		const gate = document.querySelector<HTMLButtonElement>(".hg-gate-btn")!;
+		gate.click();
+		await vi.waitFor(() => expect(document.querySelector(".hg-gate-btn")).toBeNull());
+	});
+
+	it("媒体真出不来时如实报「视频加载失败」，不把故障说成「点一下播放」", async () => {
+		const play = HTMLMediaElement.prototype.play as unknown as { mockRejectedValueOnce: (e: unknown) => void };
+		play.mockRejectedValueOnce(Object.assign(new Error("cannot decode"), { name: "NotSupportedError" }));
+		setup();
+		await watch();
+		await vi.waitFor(() => expect(document.querySelector(".hg-status")?.textContent).toContain("视频加载失败"));
+		expect(document.querySelector(".hg-gate-btn")).toBeNull();
+	});
+
 	it("resizes from the left edge, captures the pointer across video and releases it on cancel", async () => {
 		setup();
 		await watch();

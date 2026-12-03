@@ -1,7 +1,8 @@
 import type { CSSProperties } from "react";
+import { HostIcon } from "../../host-icon";
 
 /**
- * 输入框右上角的「模式徽标」：📋 计划模式 / 群组计划模式，点 ✕ 退出。
+ * 输入框右上角的「模式徽标」：计划模式 / 群组计划模式，点关闭按钮退出。
  *
  * 两个徽标原本是 `ChatInput.tsx` 里两段一模一样的内联样式（各 15 行 style 对象），
  * 加一个就要复制一遍。行数棘轮只许降（`tests/unit/frontend-arch-guard.test.ts`），
@@ -43,7 +44,10 @@ export function ComposerModeChips({ chips }: { chips: ReadonlyArray<ComposerMode
 						onClick={chip.onDismiss}
 						title={chip.title}
 					>
-						📋 {chip.label} <span style={{ marginLeft: 2, opacity: 0.7 }}>✕</span>
+						<HostIcon name="clipboard" /> {chip.label}{" "}
+						<span style={{ marginLeft: 2, opacity: 0.7 }}>
+							<HostIcon name="x" />
+						</span>
 					</button>
 				) : null,
 			)}

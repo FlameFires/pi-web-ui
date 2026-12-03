@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { FiCheck, FiCopy, FiCpu, FiMaximize2, FiMinimize2, FiX } from "react-icons/fi";
 import { useCopyFeedback } from "../../use-copy-feedback";
+import { HostIcon } from "../../host-icon";
 import { useT } from "../../i18n";
 import { closeToolInspector, type ToolInspectorState } from "../../tool-inspector-state";
 import { Markdown } from "../../components/Markdown";
@@ -47,7 +48,9 @@ export function ThinkingInspectorDialog({
 				<div className="file-diff-inspector-header" onDoubleClick={onToggleMaximize}>
 					<div className="file-diff-inspector-title-group">
 						<FiCpu className="file-diff-file-icon" />
-						<span className="file-diff-path">{t("toolInspectorThinkingSection").replace(/^💭\s*/, "")}</span>
+						<span className="file-diff-path">
+							{t("toolInspectorThinkingSection").replace(/^\p{Extended_Pictographic}\s*/u, "")}
+						</span>
 						<span className="file-diff-lang">{t("toolInspectorStats", { chars, lines })}</span>
 						<span className={`file-diff-status-pill ${state.streaming ? "run" : "ok"}`}>
 							{state.streaming ? t("toolInspectorThinkingStatusRunning") : t("toolInspectorThinkingStatusDone")}
@@ -120,7 +123,9 @@ export function ThinkingInspectorDialog({
 
 				<div className="file-diff-inspector-footer">
 					<div className="file-diff-footer-status">
-						<span className="file-diff-status-icon">💭</span>
+						<span className="file-diff-status-icon">
+							<HostIcon name="brain" />
+						</span>
 						<span className="file-diff-status-text">
 							{state.streaming
 								? t("toolInspectorThinkingFooterRunning")

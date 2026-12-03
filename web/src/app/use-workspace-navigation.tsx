@@ -538,6 +538,7 @@ export function useWorkspaceNavigation({
 					id: entry.id,
 					label: entry.labelExplicit ? entry.label : host.label,
 					element: host.element,
+					entry,
 				});
 			continue;
 		}
@@ -548,6 +549,7 @@ export function useWorkspaceNavigation({
 			label: entry.label || plugin.name,
 			hint: entry.hint || entry.label || plugin.name,
 			element: <PluginPage plugin={plugin} epoch={chat.pluginsEpoch} send={send} />,
+			entry,
 		});
 	}
 
@@ -591,9 +593,7 @@ export function useWorkspaceNavigation({
 		onOpenSandboxModal: openSandboxCreateModal,
 		onOpenProjectPicker: openProjectPicker,
 		isProjectPickerOpen: projectPickerOpen,
-		onCreateCli: openNativeCliCreate,
 		onUiAction,
-		uiContextEntries: uiSlots["contextmenu.topbar"],
 		zenMode,
 		onToggleZenMode: toggleZenMode,
 		dropdownProps: {

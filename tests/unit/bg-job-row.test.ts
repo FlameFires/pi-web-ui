@@ -9,8 +9,8 @@ import { describe, expect, it } from "vitest";
 import { bgJobRow, bgJobStatusOf } from "../../packages/keel/src/bg-job-row.js";
 import { jobExitNotice } from "../../packages/keel/src/bg-job-notice.js";
 import { JOB_TASK_PREFIX } from "../../packages/keel/src/protocol.js";
-import { bgTaskFromJobRow } from "../../web/src/bg-task-notification.js";
-import { bgTaskEntriesFromDetails, bgTaskEntriesFromToolResult } from "../../web/src/bg-task-registry.js";
+import { bgTaskEntriesFromDetails, bgTaskFromJobRow } from "../../web/src/bg-task-notification.js";
+import { bgTaskEntriesFromToolResult } from "../../web/src/bg-task-registry.js";
 import { backgroundJobRow } from "../../server/background-task-service.js";
 
 const base = {

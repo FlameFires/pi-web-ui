@@ -115,13 +115,29 @@ export function sendClientMessage(deps: SendMessageDeps, msg: ClientMessage, con
 			(curSid && (curSid.includes(tgt) || tgt.includes(curSid))) ||
 			(cur && (cur.includes(tgt) || tgt.includes(cur)));
 		if (tgt && !matchesCurrent) {
-			dispatch({
-				type: "transition_start",
-				kind: "session",
-				target: msg.path || msg.sessionId || "",
-				progress: 14,
-				textKey: "transitionStreamingSession",
+			const cachedHit = Object.values(currentChat.cachedStates ?? {}).find((c) => {
+				const f = norm(c.sessionFile);
+				const sid = norm(c.sessionId);
+				const cid = norm(c.conversationId);
+				return (
+					tgt === f ||
+					tgt === sid ||
+					tgt === cid ||
+					(sid && (sid.includes(tgt) || tgt.includes(sid))) ||
+					(f && (f.includes(tgt) || tgt.includes(f)))
+				);
 			});
+			if (cachedHit) {
+				dispatch({ type: "switch_cached_state", conversationId: cachedHit.conversationId });
+			} else {
+				dispatch({
+					type: "transition_start",
+					kind: "session",
+					target: msg.path || msg.sessionId || "",
+					progress: 14,
+					textKey: "transitionStreamingSession",
+				});
+			}
 		}
 	} else if (msg.type === "new_chat" || msg.type === "new_cli_chat") {
 		if (msg.cwd) unmarkProjectRemoved(msg.cwd);
@@ -140,13 +156,17 @@ export function sendClientMessage(deps: SendMessageDeps, msg: ClientMessage, con
 		}
 	} else if (msg.type === "switch_conversation" && msg.id) {
 		if (curState && msg.id !== curState.conversationId) {
-			dispatch({
-				type: "transition_start",
-				kind: "conversation",
-				target: msg.id,
-				progress: 35,
-				textKey: "transitionSwitchConversation",
-			});
+			if (currentChat.cachedStates?.[msg.id]) {
+				dispatch({ type: "switch_cached_state", conversationId: msg.id });
+			} else {
+				dispatch({
+					type: "transition_start",
+					kind: "conversation",
+					target: msg.id,
+					progress: 35,
+					textKey: "transitionSwitchConversation",
+				});
+			}
 		}
 	} else if (msg.type === "make_dir" && msg.setAsCwd && msg.path) {
 		unmarkProjectRemoved(msg.path);
