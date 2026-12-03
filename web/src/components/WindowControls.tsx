@@ -56,13 +56,15 @@ export function WindowControls() {
 	}, []);
 
 	if (!mounted || !isDesktopShell() || browserMode === "split") return null;
-	const platform = getDesktopPlatform();
-	if (platform === "darwin") return null;
 
 	const bridge = getDesktopWindowBridge();
 	if (!bridge) return null;
 	// 能力探测而不是版本判断：老壳没有置顶 IPC，就只是少一颗按钮，界面照常可用。
 	const pinSupported = typeof bridge.toggleAlwaysOnTop === "function" && typeof bridge.isAlwaysOnTop === "function";
+	// macOS 的最小化 / 最大化 / 关闭由系统红绿灯承担，自绘一份只是重复；
+	// 但「置顶」系统那边没有任何控件，再跟着一起不渲染就无从触发——所以这一颗必须单独留。
+	const macTrafficLights = getDesktopPlatform() === "darwin";
+	if (macTrafficLights && !pinSupported) return null;
 
 	return (
 		<div className="window-controls" aria-label={t("windowControls")}>
@@ -90,50 +92,54 @@ export function WindowControls() {
 					</svg>
 				</button>
 			)}
-			<button
-				type="button"
-				className="win-ctrl-btn"
-				onClick={() => void bridge.minimize()}
-				title={t("windowMinimize")}
-				aria-label={t("windowMinimize")}
-			>
-				<svg width="11" height="11" viewBox="0 0 11 11" fill="none">
-					<path d="M1.5 5.5H9.5" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
-				</svg>
-			</button>
-			<button
-				type="button"
-				className="win-ctrl-btn"
-				onClick={() => void bridge.toggleMaximize()}
-				title={isMaximized ? t("windowRestore") : t("windowMaximize")}
-				aria-label={isMaximized ? t("windowRestore") : t("windowMaximize")}
-			>
-				{isMaximized ? (
-					<svg width="11" height="11" viewBox="0 0 11 11" fill="none">
-						<path
-							d="M3 3V1.5C3 1.22 3.22 1 3.5 1H9.5C9.78 1 10 1.22 10 1.5V7.5C10 7.78 9.78 8 9.5 8H8"
-							stroke="currentColor"
-							strokeWidth="1.1"
-						/>
-						<rect x="1" y="3" width="7" height="7" rx="0.5" stroke="currentColor" strokeWidth="1.1" />
-					</svg>
-				) : (
-					<svg width="11" height="11" viewBox="0 0 11 11" fill="none">
-						<rect x="1.5" y="1.5" width="8" height="8" rx="0.5" stroke="currentColor" strokeWidth="1.1" />
-					</svg>
-				)}
-			</button>
-			<button
-				type="button"
-				className="win-ctrl-btn win-ctrl-close"
-				onClick={() => void bridge.close()}
-				title={t("close")}
-				aria-label={t("close")}
-			>
-				<svg width="11" height="11" viewBox="0 0 11 11" fill="none">
-					<path d="M2 2L9 9M9 2L2 9" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
-				</svg>
-			</button>
+			{!macTrafficLights && (
+				<>
+					<button
+						type="button"
+						className="win-ctrl-btn"
+						onClick={() => void bridge.minimize()}
+						title={t("windowMinimize")}
+						aria-label={t("windowMinimize")}
+					>
+						<svg width="11" height="11" viewBox="0 0 11 11" fill="none">
+							<path d="M1.5 5.5H9.5" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+						</svg>
+					</button>
+					<button
+						type="button"
+						className="win-ctrl-btn"
+						onClick={() => void bridge.toggleMaximize()}
+						title={isMaximized ? t("windowRestore") : t("windowMaximize")}
+						aria-label={isMaximized ? t("windowRestore") : t("windowMaximize")}
+					>
+						{isMaximized ? (
+							<svg width="11" height="11" viewBox="0 0 11 11" fill="none">
+								<path
+									d="M3 3V1.5C3 1.22 3.22 1 3.5 1H9.5C9.78 1 10 1.22 10 1.5V7.5C10 7.78 9.78 8 9.5 8H8"
+									stroke="currentColor"
+									strokeWidth="1.1"
+								/>
+								<rect x="1" y="3" width="7" height="7" rx="0.5" stroke="currentColor" strokeWidth="1.1" />
+							</svg>
+						) : (
+							<svg width="11" height="11" viewBox="0 0 11 11" fill="none">
+								<rect x="1.5" y="1.5" width="8" height="8" rx="0.5" stroke="currentColor" strokeWidth="1.1" />
+							</svg>
+						)}
+					</button>
+					<button
+						type="button"
+						className="win-ctrl-btn win-ctrl-close"
+						onClick={() => void bridge.close()}
+						title={t("close")}
+						aria-label={t("close")}
+					>
+						<svg width="11" height="11" viewBox="0 0 11 11" fill="none">
+							<path d="M2 2L9 9M9 2L2 9" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+						</svg>
+					</button>
+				</>
+			)}
 		</div>
 	);
 }

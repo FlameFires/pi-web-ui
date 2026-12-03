@@ -298,15 +298,20 @@ pinBtn.addEventListener("click", () => {
 	void desktopWindow?.toggleAlwaysOnTop?.().catch(() => {});
 });
 
-if (window.piDesktop?.platform === "darwin") {
+// macOS 的最小化 / 最大化 / 关闭由系统红绿灯承担，自绘一份只是重复；
+// 但「置顶」系统那边没有任何控件 —— 跟着一起隐藏就彻底无从触发。
+const macTrafficLights = window.piDesktop?.platform === "darwin";
+if (macTrafficLights) {
 	document.body.classList.add("pb-mac");
-	controls.style.display = "none";
 	desktopWindow?.onFullScreenChange?.((isFullScreen: boolean) => {
 		document.body.classList.toggle("pb-fullscreen", isFullScreen);
 	});
 }
 
-controls.append(...(pinSupported ? [pinBtn] : []), minBtn, maxBtn, closeBtn);
+if (pinSupported) controls.append(pinBtn);
+if (!macTrafficLights) controls.append(minBtn, maxBtn, closeBtn);
+// 两颗都没有（老壳 + macOS）就整组不占位
+if (!controls.childElementCount) controls.style.display = "none";
 
 // 扩展动作：Electron 不渲染 chrome.action 的图标/badge，electron-chrome-extensions 的
 // <browser-action-list> 把它们变成工具栏上真实的按钮（点击就是 Chrome 的 popup / onClicked）。
