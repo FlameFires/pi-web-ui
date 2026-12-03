@@ -20,19 +20,38 @@ import {
 /** 更新中心的整体缓存窗口（与 `ClientSession.UPDATE_ALL_CACHE_MS` 同口径）。 */
 export const UPDATE_ALL_CACHE_MS = 30 * 60_000;
 
-export interface UpdateCheckerOptions {
+interface UpdateCheckerBaseOptions {
 	agentDir: string;
 	/** 插件根目录解析基准；空串时跳过插件更新检查。 */
 	dataDir: string;
-	getVersion(): string;
+	/**
+	 * **keel 自身（运行时）版本**：`update_status.current` 与 webui 行的 `current`。
+	 * npm `latest` 比的是它，所以这里绝不能再塞 pi SDK 的版本（issue #1095：两者混用后
+	 * `1.7.0 >= 0.129.0` 恒成立，0.x 的后续更新永远不提示）。
+	 */
+	getAppVersion(): string;
 	getCwd(): string;
 	getLang(): ServerLang;
 	emit(msg: ServerMessage): void;
-	/** pi 引擎检测 `pi-core` 通道与 `piSdk` 拆分；非 pi 引擎（claude / codex / agy）传 `false`。 */
-	includePiCore?: boolean;
 	fetcher?: Fetcher;
 	now?: () => number;
 }
+
+/**
+ * 通道与版本源的绑定：`pi-core` 通道（组件更新）与 `piSdk` 拆分读的是**pi SDK 运行版本**，
+ * 与 webui 行的 keel 版本是两个维度。开 `includePiCore` 就必须显式交 `getSdkVersion`，
+ * 类型上不给「拿 keel 版本顶替 SDK 版本」的机会。
+ */
+type UpdateCheckerChannelOptions =
+	| {
+			/** pi 引擎检测 `pi-core` 通道与 `piSdk` 拆分；非 pi 引擎（claude / codex / agy）传 `false`。 */
+			includePiCore: true;
+			/** **pi SDK 运行版本**（`piSdk.running` / 捆绑判定 / 版本拆分），不是 keel 版本。 */
+			getSdkVersion(): string;
+	  }
+	| { includePiCore?: false; getSdkVersion?(): string };
+
+export type UpdateCheckerOptions = UpdateCheckerBaseOptions & UpdateCheckerChannelOptions;
 
 export interface UpdateChecker {
 	checkPluginUpdates(manual?: boolean): Promise<void>;
@@ -152,7 +171,7 @@ export function createUpdateChecker(options: UpdateCheckerOptions): UpdateChecke
 		},
 
 		async checkUpdate(): Promise<void> {
-			const current = options.getVersion();
+			const current = options.getAppVersion();
 			try {
 				const { registry, authHeader } = resolveNpmRegistry(options.agentDir);
 				const { latest, latestPublishedAt } = await fetchLatest(fetcher, WEBUI_PACKAGE, registry, authHeader);
@@ -171,13 +190,17 @@ export function createUpdateChecker(options: UpdateCheckerOptions): UpdateChecke
 		},
 
 		async checkUpdatesAll(force = false): Promise<void> {
-			const current = options.getVersion();
-			const piSdk = includePiCore
-				? {
-						running: current,
-						bundledInUse: isBundledInUse(sdkCopies(), current),
-						newerInstalled: detectPiSdkSplit(current)?.installed ?? null,
-					}
+			// webui 行比的是 keel 自身版本；`piSdk` 那三格比的是 pi SDK 运行版本（issue #1095）。
+			const current = options.getAppVersion();
+			const piSdk = options.includePiCore
+				? (() => {
+						const running = options.getSdkVersion();
+						return {
+							running,
+							bundledInUse: isBundledInUse(sdkCopies(), running),
+							newerInstalled: detectPiSdkSplit(running)?.installed ?? null,
+						};
+					})()
 				: undefined;
 			if (!force && updatesAllCache && now() - updatesAllCache.at < UPDATE_ALL_CACHE_MS) {
 				options.emit({ type: "update_status_all", items: updatesAllCache.items, ...(piSdk ? { piSdk } : {}) });

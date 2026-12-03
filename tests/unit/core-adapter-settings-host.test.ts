@@ -71,7 +71,7 @@ describe("宿主设置适配器（core-settings-adapter）", () => {
 		return createCorePlugins({
 			agentDir: join(dir, "agent"),
 			dataDir: join(dir, "data"),
-			version: "9.9.9",
+			piSdkVersion: "9.9.9",
 			emit: emitFrame,
 			isDisposed: () => false,
 			getCwd: () => cwd,
