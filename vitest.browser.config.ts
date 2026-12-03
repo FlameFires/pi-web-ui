@@ -19,12 +19,14 @@ export default defineConfig({
 	},
 	test: {
 		include: ["tests/browser/**/*.browser.test.ts"],
+		setupFiles: ["tests/browser/setup-locale.ts"],
 		testTimeout: 30_000,
 		hookTimeout: 30_000,
 		browser: {
 			enabled: true,
 			provider: playwright({
 				launchOptions: CHROME_PATH ? { executablePath: CHROME_PATH } : undefined,
+				contextOptions: { locale: "zh-CN" },
 			}),
 			headless: true,
 			instances: [{ browser: "chromium" }],

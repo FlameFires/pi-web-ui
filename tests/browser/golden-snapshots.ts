@@ -17,6 +17,7 @@ export function makeUiState(overrides: Partial<UiState> = {}): UiState {
 		model: { id: "mock-model", name: "Mock Model", provider: "mock", vision: false },
 		thinkingLevel: "off",
 		availableThinkingLevels: ["off", "low", "medium", "high"],
+		tools: [],
 		queue: { steering: [], followUp: [] },
 		...overrides,
 	};
