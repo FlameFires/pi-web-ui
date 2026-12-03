@@ -565,7 +565,8 @@ export class UniversalSession implements DispatchSession {
 		this.updater = createUpdateChecker({
 			agentDir: this.agentDir,
 			dataDir: this.dataDir,
-			getVersion: () => getAppVersion(),
+			// 与 pi 引擎同口径：webui 行比 keel 自身版本（非 pi 引擎传 `includePiCore: false`）。
+			getAppVersion: () => getAppVersion(),
 			getCwd: () => this.cwd,
 			getLang: () => this.lang,
 			emit: (msg) => {

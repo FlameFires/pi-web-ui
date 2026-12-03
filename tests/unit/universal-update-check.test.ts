@@ -52,7 +52,7 @@ describe("collectTargets & createUpdateChecker (#1062)", () => {
 		const checker = createUpdateChecker({
 			agentDir,
 			dataDir,
-			getVersion: () => "0.128.0",
+			getAppVersion: () => "0.128.0",
 			getCwd: () => dataDir,
 			getLang: () => "zh",
 			emit: (m) => void sent.push(m),

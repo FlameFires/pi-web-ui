@@ -2131,7 +2131,9 @@ function ensureEngine(engine: EngineId): EngineService {
 		// 启动时就落一行：哪个编排层在跑、能不能接客户端（排查「我用的到底是哪版」的第一现场）。
 		console.log(`[engine] pi → keel (packages/keel)${resolvePiEngineAttach() ? "" : " · attach off"}`);
 		piServiceInstance = new CoreEngine(CWD, {
-			version: VERSION,
+			// `serviceStatus().version`（`keel server status` 的「版本」行）= keel 自身版本，
+			// 与通用引擎（`UniversalService` 的 `getAppVersion()`）同一语义；SDK 版本另有 `piVersion`。
+			version: appVersion(),
 			agentDir: getAgentDir(),
 			// 设置/项目/模型记忆的唯一写者：进程里共用这一份（两套实例写同一个文件会互相覆盖）。
 			stateStore: sharedStateStore,
@@ -2181,7 +2183,8 @@ function ensureEngine(engine: EngineId): EngineService {
 					...sinks,
 					agentDir: getAgentDir(),
 					dataDir: DATA_DIR,
-					version: VERSION,
+					// 只交 SDK 版本：webui 行的 keel 自身版本由适配器自己取（issue #1095）。
+					piSdkVersion: VERSION,
 					mcpProjects: () => mcpProjects,
 				}),
 			mcpProjects: () => mcpProjects,

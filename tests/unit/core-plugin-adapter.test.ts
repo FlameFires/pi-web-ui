@@ -23,7 +23,7 @@ function makeAdapter(overrides: Partial<Parameters<typeof createCorePlugins>[0]>
 	const adapter = createCorePlugins({
 		agentDir: dirs.agentDir,
 		dataDir: dirs.dataDir,
-		version: "9.9.9",
+		piSdkVersion: "9.9.9",
 		emit: (msg) => void sent.push(msg),
 		isDisposed: () => false,
 		getCwd: () => dirs.cwd,
