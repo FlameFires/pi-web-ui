@@ -828,20 +828,10 @@ window.addEventListener("keydown", (event) => {
 		return;
 	}
 	if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+	// 窗口级快捷键（Ctrl+L/K 地址栏、Ctrl+T 新标签、Ctrl+W 关标签、Ctrl+R 刷新）一律归主进程的
+	// `desktop/window-shortcuts.ts`：主进程先 `preventDefault`，此处同名分支永远收不到（曾是死代码）。
+	// 壳页面只留主进程不管的那几条。
 	const key = event.key.toLowerCase();
-	if (key === "l" || key === "k") {
-		event.preventDefault();
-		if (searchOpen) void hideSearch();
-		else void openSearch();
-	}
-	if (key === "t") {
-		event.preventDefault();
-		void browserAction("tabs.create").catch(reportError);
-	}
-	if (key === "w" && state?.activeTabId) {
-		event.preventDefault();
-		void call("tabs.close", { id: state.activeTabId }).catch(reportError);
-	}
 	if (key === "d") {
 		event.preventDefault();
 		void addCurrentBookmark().catch(reportError);

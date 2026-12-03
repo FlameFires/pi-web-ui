@@ -98,6 +98,8 @@ import {
 	MAX_SPLIT_RATIO,
 } from "./browser-policy.js";
 import { parseTranslateBridgeRequest, translateTexts } from "../browser/runtime/translate-engines.js";
+// 窗口级快捷键的判定只有一份（壳/标签页/Agent 视图共用），见 desktop/window-shortcuts.ts
+import { clampZoomLevel, matchWindowShortcut, type WindowShortcut } from "./window-shortcuts.js";
 
 const TEXT_EXTENSIONS = new Set([
 	".txt",
@@ -126,11 +128,6 @@ const text = (value: unknown): string => (typeof value === "string" ? value : ""
 
 /** 引用选段的上限：再长就不是「引用」而是「搬正文」了，剩下的让 Agent 自己去页面读。 */
 const QUOTE_MAX_CHARS = 6000;
-/** 缩放档位（zoomLevel）：与 Chromium 菜单角色的 0.5 步长一致，两端限在 0.5x–3x 附近。 */
-const ZOOM_LEVEL_MIN = -2;
-const ZOOM_LEVEL_MAX = 6;
-const clampZoomLevel = (level: number): number =>
-	Math.min(ZOOM_LEVEL_MAX, Math.max(ZOOM_LEVEL_MIN, Number(level.toFixed(2))));
 
 /**
  * 页面级动作的脚本：翻译开关必须在站点自己的文档里点（`translate.js` 注入的 `__PI_TRANSLATE__`），
@@ -1201,6 +1198,37 @@ export class DesktopBrowserHost {
 		return false;
 	}
 
+	/** 窗口级快捷键的执行端（判定在 `desktop/window-shortcuts.ts`）。 */
+	private runWindowShortcut(action: WindowShortcut, contents: WebContents): void {
+		switch (action.action) {
+			case "reload":
+				if (contents === this.agent?.webContents) contents.reload();
+				else this.browser.reload();
+				return;
+			case "zoom":
+				contents.setZoomLevel(clampZoomLevel(action.delta === 0 ? 0 : contents.getZoomLevel() + action.delta));
+				return;
+			case "swallow":
+				return;
+			case "focus-address":
+				this.window.webContents.focus();
+				this.window.webContents.send("pi-browser:focus-address");
+				return;
+			case "new-tab":
+				this.browser.createTab();
+				this.setMode("browser");
+				return;
+			case "close-tab": {
+				const id = this.browser.getActiveTabId();
+				if (id) this.browser.closeTab(id);
+				return;
+			}
+			case "mode":
+				this.setMode(action.mode);
+				return;
+		}
+	}
+
 	forwardAgentShortcut(input: Input): boolean {
 		if (
 			input.type !== "keyDown" ||
@@ -1243,59 +1271,21 @@ export class DesktopBrowserHost {
 		if (this.shortcutContents.has(contents)) return;
 		this.shortcutContents.add(contents);
 		contents.on("before-input-event", (event, input) => {
-			if (input.type !== "keyDown") return;
-			// 刷新：F5 / Ctrl+R / Cmd+R。必须比下面的修饰键门槛更早——F5 本身不带修饰键。
-			// 判据只看「发键的是哪个 webContents」：Agent 视图刷自己，其余（浏览器标签、外壳页）
-			// 刷当前标签。壳页面里那份 Ctrl+R 实现已删，窗口级快捷键只住在这里。
-			if (
-				input.key === "F5" ||
-				((input.control || input.meta) && !input.alt && !input.shift && input.key.toLowerCase() === "r")
-			) {
+			// 判定只有一份（`matchWindowShortcut`），这里只负责执行：哪个视图、做什么。
+			// 壳渲染层不再自己接窗口级按键——main 先 preventDefault，渲染层那份永远收不到。
+			const action = matchWindowShortcut(input, {
+				agentView: contents === this.agent?.webContents,
+				shellView: contents === this.window.webContents,
+				mode: this.mode,
+			});
+			if (action) {
 				event.preventDefault();
-				if (contents === this.agent?.webContents) contents.reload();
-				else this.browser.reload();
+				this.runWindowShortcut(action, contents);
 				return;
 			}
-			if (!(input.control || input.meta)) return;
-			const key = input.key.toLowerCase();
-			if (contents === this.agent?.webContents && this.forwardAgentShortcut(input)) {
-				event.preventDefault();
-				return;
-			}
-			// 缩放：Chromium 隐藏菜单的放大加速键（CmdOrCtrl+Plus）在美式键盘上匹配不到主行
-			// Ctrl+=（那个 + 本身就是 Shift+=），于是 Ctrl+- 能用、Ctrl+= 失灵。这里在
-			// 「发键的那个 webContents」上单点接管，键位与浏览器一致。
-			if (key === "=" || key === "+" || key === "add") {
-				event.preventDefault();
-				contents.setZoomLevel(clampZoomLevel(contents.getZoomLevel() + 0.5));
-				return;
-			}
-			if (key === "-" || key === "_" || key === "subtract") {
-				event.preventDefault();
-				contents.setZoomLevel(clampZoomLevel(contents.getZoomLevel() - 0.5));
-				return;
-			}
-			if (key === "0" && !input.shift) {
-				event.preventDefault();
-				contents.setZoomLevel(0);
-				return;
-			}
-			if (key === "l" || key === "k") {
-				event.preventDefault();
-				this.window.webContents.focus();
-				this.window.webContents.send("pi-browser:focus-address");
-			} else if (key === "t" && !input.shift) {
-				event.preventDefault();
-				this.browser.createTab();
-				this.setMode("browser");
-			} else if (key === "w" && this.mode !== "agent") {
-				event.preventDefault();
-				const id = this.browser.getActiveTabId();
-				if (id) this.browser.closeTab(id);
-			} else if (input.shift && ["1", "2", "3"].includes(key)) {
-				event.preventDefault();
-				this.setMode(({ "1": "browser", "2": "agent", "3": "split" } as const)[key as "1" | "2" | "3"]);
-			}
+			// 其余带修饰键的键位（Ctrl+J / Ctrl+W / PageUp/Down…）在有 Agent 视图时转给内核界面，
+			// 由它自己决定含义（关对话 / 翻页），窗口不抢。
+			if (contents === this.agent?.webContents && this.forwardAgentShortcut(input)) event.preventDefault();
 		});
 	}
 

@@ -6,6 +6,7 @@
 
 - [模块与边界](#模块与边界)
 - [窗口、模式与生命周期](#窗口模式与生命周期)
+- [窗口级快捷键与窗口状态（只有一个真相）](#窗口级快捷键与窗口状态只有一个真相)
 - [本地与远端 Web Agent](#本地与远端-web-agent)
 - [权限与数据](#权限与数据)
 - [书签导入（其他浏览器 → 内置浏览器）](#书签导入其他浏览器--内置浏览器)
@@ -63,6 +64,21 @@ Agent 可通过 `piDesktop.browser` 与宿主同步模式与标签状态。
 窗口拖拽区（`-webkit-app-region`）不能挂在会消失的布局产物上：Agent 顶栏原先只靠 `.tb-spacer` 供拖拽，而窄分栏进手机视图后媒体查询把 spacer 收成 `display: contents`（无盒子＝无拖拽区），整个头部就再也拖不动窗口。现在 `body.is-desktop .topbar-flow` 自身声明 `drag`，交互条目逐条 `no-drag`，与 spacer 是否存在无关；回归守卫见 `tests/unit/desktop-agent-input-regions.test.ts`。
 
 拖拽区还必须覆盖**整个顶栏盒子**：只给 `.topbar-flow`（控件行）供拖拽时，`.topbar` 自己的 `padding: 10px 16px` 是 `no-drag`，窗口最顶端那 4~6px 又被 Windows 原生 resize 边框（无边框窗口保留的可调大小边）吃掉，两条叠起来就是一条按下去毫无反应的死带——用户从窗口上沿按下拖不动，必须往下挪一点。现在 `body.is-desktop .topbar` 是 `drag`，顶栏里非按钮的直接子节点（`.plugin-topbar-more` / `.plugin-topbar-menu`）一并补进 `no-drag` 清单。窗口最顶端那几像素的 resize 边框属于 Electron/Windows 原生行为，CSS 改不了。
+
+## 窗口级快捷键与窗口状态（只有一个真相）
+
+键盘事件只到「发键的那个 webContents」，所以窗口级快捷键必须在主进程**逐视图**挂载（`attachShortcuts()`：壳页面、每个标签页、Agent 视图各一份）。挂载点有三处，**判定只能有一处**：`desktop/window-shortcuts.ts` 的 `matchWindowShortcut()` 是纯函数（输入一条 `before-input-event` + 上下文，输出动作或 null），`browser-host.ts` 只负责执行。行为由 `tests/unit/window-shortcuts.test.ts` 钉住，加/改键位只改表 + 用例。
+
+为什么不能各写各的：主进程先 `preventDefault`，渲染层的 `keydown` 永远收不到——`browser/renderer/shell.ts` 里曾经并存的 `Ctrl+R/T/W/L/K` 分支全是死代码（`r` 已删，#1089；其余四条同批收口）。壳页面只保留主进程不接管的几条（书签 `Ctrl+D`、`F12`、`Alt+←/→`、`Ctrl+Alt+M` 换模式）。
+
+顺序即优先级，四条容易踩的：
+
+- **`F5` 不带修饰键**，必须排在「必须带 Ctrl/Cmd」的门槛之前，否则永远进不来。
+- **缩放键位自己接管**：Chromium 隐藏菜单里放大是 `CmdOrCtrl+Plus`，而美式键盘上 `+` 本身就是 `Shift+=`，主行的 `Ctrl+=` 匹配不到 → 只有缩小能用。现在 `Ctrl+=` / `Ctrl++` / `Ctrl+-` / `Ctrl+_` / `Ctrl+0` 全部走判定层，档位夹在 `-2 ~ 6`（≈0.69x~2.99x，1.2^level）。
+- **壳自绘窗框不缩放**：标签栏 / 地址栏放大而页面不动是 Chromium 里不存在的状态，缩放键落在壳页面上时只吞键（顺带压掉菜单加速键，否则 `Ctrl+-` 会从另一条路把窗框缩小）。
+- **缩放是「当前视图 + 当前会话」**：`webContents.setZoomLevel` 按视图各存一份，重开窗口回到 100%。刻意不落 settings——真要做成全局偏好，那是「应用级 zoom」，得同时决定壳窗框、面板、各标签页的口径，不是加个字段就完事。
+
+**窗口置顶（`alwaysOnTop`）** 同样只有一个真相：状态住在窗口上，两个绘制者（壳自绘窗框 / 内核界面的 `WindowControls`）都只是视图。因此 `desktop/main.ts` 在 `always-on-top-changed` 上 `broadcastDesktop()` 一条 `pi-desktop:window-always-on-top-change`，两侧都**订阅广播**而不是「挂载时查一次」——否则在 A 里切换、切到 B 仍显示旧状态（`maximize` 一直是这个口径）。IPC 走 `assertTrustedDesktopRequest`，桥方法在两侧都是**可选 + 能力探测**：壳与内核前端各自独立更新，老壳没有这两个方法时只是少一颗图钉，不能整块窗框跟着抛错。macOS 用系统红绿灯、窗框整组隐藏，置顶目前只有 Windows / Linux 有入口。
 
 ## 本地与远端 Web Agent
 
