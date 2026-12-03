@@ -1397,6 +1397,11 @@ async function createWindow(): Promise<void> {
 	mainWin.on("unmaximize", () => {
 		broadcastDesktop("pi-desktop:window-maximized-change", false);
 	});
+	// 窗口置顶的两个绘制者（壳自绘框 / 内核界面标题栏）都只能「挂载时查一次」，没有事件就必然
+	// 一真一假：在 A 里切换、切到 B 仍显示旧状态。Electron 自带这个事件，照 maximize 一样广播即可。
+	mainWin.on("always-on-top-changed", (_event, onTop) => {
+		broadcastDesktop("pi-desktop:window-always-on-top-change", onTop);
+	});
 	mainWin.on("closed", () => {
 		browserHost?.dispose();
 		browserHost = null;
@@ -1524,6 +1529,7 @@ function wireWindowControls(): void {
 	ipcMain.handle("pi-desktop:window-toggle-always-on-top", (event) => {
 		assertTrustedDesktopRequest(event);
 		if (mainWin && !mainWin.isDestroyed()) {
+			// 状态变化一律由 `always-on-top-changed` 广播（壳窗框 + 内核界面各一枚图钉，两份界面同看一份真相）
 			mainWin.setAlwaysOnTop(!mainWin.isAlwaysOnTop());
 			return mainWin.isAlwaysOnTop();
 		}

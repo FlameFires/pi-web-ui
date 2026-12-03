@@ -18,11 +18,16 @@ export function WindowControls() {
 		// 壳比前端旧时这两个方法不存在（壳与前端的更新节奏相互独立）：
 		// 探测不到就不亮这颗按钮，也不要让整个界面跟着抛错。
 		if (bridge.isAlwaysOnTop) void bridge.isAlwaysOnTop().then(setAlwaysOnTop);
+		// 置顶的真相在窗口（main）：壳自绘窗框那边也能切，所以必须订阅广播而不是只播一次
+		const stopAlwaysOnTop = bridge.onAlwaysOnTopChange?.((onTop) => setAlwaysOnTop(onTop));
 
 		const cleanup = bridge.onMaximizedChange((max) => {
 			setIsMaximized(max);
 		});
-		return () => cleanup();
+		return () => {
+			cleanup();
+			stopAlwaysOnTop?.();
+		};
 	}, []);
 
 	useEffect(() => {
@@ -66,9 +71,8 @@ export function WindowControls() {
 					type="button"
 					className={`win-ctrl-btn win-ctrl-pin${alwaysOnTop ? " is-on" : ""}`}
 					onClick={() =>
-						void bridge.toggleAlwaysOnTop?.().then((pinned) => {
-							setAlwaysOnTop(pinned);
-						})
+						// 只发请求，不信返回值：状态由 `onAlwaysOnTopChange` 广播回填（窗口是唯一真相）
+						void bridge.toggleAlwaysOnTop?.().catch(() => {})
 					}
 					title={alwaysOnTop ? t("windowUnpin") : t("windowPin")}
 					aria-label={alwaysOnTop ? t("windowUnpin") : t("windowPin")}

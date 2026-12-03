@@ -86,6 +86,11 @@ contextBridge.exposeInMainWorld("piDesktop", {
 			ipcRenderer.on("pi-desktop:window-maximized-change", listener);
 			return () => ipcRenderer.removeListener("pi-desktop:window-maximized-change", listener);
 		},
+		onAlwaysOnTopChange: (cb: (onTop: boolean) => void) => {
+			const listener = (_event: IpcRendererEvent, onTop: boolean) => cb(onTop);
+			ipcRenderer.on("pi-desktop:window-always-on-top-change", listener);
+			return () => ipcRenderer.removeListener("pi-desktop:window-always-on-top-change", listener);
+		},
 	},
 	updater: {
 		getState: (): Promise<DesktopUpdaterState | null> => ipcRenderer.invoke("pi-desktop-updater:state"),

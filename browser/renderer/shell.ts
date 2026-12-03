@@ -290,11 +290,12 @@ void desktopWindow
 	?.isAlwaysOnTop?.()
 	.then(updatePinBtn)
 	.catch(() => {});
+// 置顶的真相在窗口：内核界面标题栏那边也能切，不订阅广播就会出现「一真一假」
+// （在 Agent 模式置顶，切回来壳的图钉还亮着旧状态）。
+desktopWindow?.onAlwaysOnTopChange?.(updatePinBtn);
 pinBtn.addEventListener("click", () => {
-	void desktopWindow
-		?.toggleAlwaysOnTop?.()
-		.then(updatePinBtn)
-		.catch(() => {});
+	// 只发请求，不信返回值：状态由广播回填
+	void desktopWindow?.toggleAlwaysOnTop?.().catch(() => {});
 });
 
 if (window.piDesktop?.platform === "darwin") {

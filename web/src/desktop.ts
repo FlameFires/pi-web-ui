@@ -11,6 +11,11 @@ export interface DesktopWindowBridge {
 	 */
 	toggleAlwaysOnTop?: () => Promise<boolean>;
 	isAlwaysOnTop?: () => Promise<boolean>;
+	/**
+	 * 置顶状态变化的广播（窗口是唯一真相，两份界面都该订阅）。
+	 * 可选：与上面两个方法同理，老壳没有就退回「挂载时查一次」。
+	 */
+	onAlwaysOnTopChange?: (cb: (onTop: boolean) => void) => (() => void) | void;
 	onMaximizedChange: (cb: (maximized: boolean) => void) => () => void;
 }
 

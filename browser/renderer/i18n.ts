@@ -322,7 +322,7 @@ const messages = {
 		restore: "Restore",
 		closeWindow: "Close window",
 		pinWindow: "Always on top",
-		unpinWindow: "Stop keeping on top",
+		unpinWindow: "Unpin from top",
 		close: "Close",
 		cancel: "Cancel",
 		save: "Save",

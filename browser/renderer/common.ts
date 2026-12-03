@@ -61,6 +61,8 @@ declare global {
 				/** 置顶 IPC：壳比前端旧时可能没有，调用方必须先探测（与 web/src/desktop.ts 同一约定）。 */
 				toggleAlwaysOnTop?(): Promise<boolean>;
 				isAlwaysOnTop?(): Promise<boolean>;
+				/** 置顶状态广播：窗口是唯一真相，两份窗框都订阅同一份（非可选则老壳无方法时报错，故可选）。 */
+				onAlwaysOnTopChange?(callback: (onTop: boolean) => void): (() => void) | void;
 				onFullScreenChange?(callback: (isFullScreen: boolean) => void): (() => void) | void;
 			};
 		};
