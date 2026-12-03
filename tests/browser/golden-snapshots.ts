@@ -19,6 +19,14 @@ export function makeUiState(overrides: Partial<UiState> = {}): UiState {
 		thinkingLevel: "off",
 		availableThinkingLevels: ["off", "low", "medium", "high"],
 		tools: [],
+		piConfigured: true,
+		piAgentInstalled: true,
+		stats: {
+			totalMessages: 0,
+			tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+			cost: 0,
+			contextUsage: { tokens: 0, contextWindow: 128_000, percent: 0 },
+		},
 		queue: { steering: [], followUp: [] },
 		...overrides,
 	};
