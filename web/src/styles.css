@@ -6055,6 +6055,12 @@
 	min-width: 0;
 	display: flex;
 	align-items: stretch;
+	container-type: inline-size;
+}
+@container (max-width: 112px) {
+	.lp-new-chat-primary > .lp-new-chat-label {
+		display: none;
+	}
 }
 .lp-new-chat-split .lp-new-chat-primary {
 	border-top-right-radius: 0;
