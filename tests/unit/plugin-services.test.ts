@@ -22,7 +22,7 @@ beforeEach(() => {
 
 afterEach(async () => {
 	await mgr.dispose();
-	rmSync(dir, { recursive: true, force: true });
+	rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 	delete (globalThis as unknown as { __hosts?: Record<string, PluginHost> }).__hosts;
 });
 
