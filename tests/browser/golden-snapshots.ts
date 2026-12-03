@@ -10,6 +10,7 @@ export function makeUiState(overrides: Partial<UiState> = {}): UiState {
 		cwd: "/Volumes/P/project/pi-web-ui",
 		sessionId: "sess-browser-1",
 		conversationId: "conv-browser-1",
+		version: 1,
 		rev: 1,
 		messages: [],
 		streamingMessage: null,
