@@ -2897,6 +2897,8 @@
 	"planUpdateOffHint": "Disabled: AI can no longer update the structured plan board",
 	"compactContextEnabledDesc": "Proactively compact context: the model writes the compacted context itself (no extra summarization request), keeps recent messages verbatim, and applies it after the turn settles.",
 	"compactContextOffHint": "Disabled: AI cannot proactively invoke context compaction (you can still use /compact or trigger auto-compaction)",
+	"obsRecallEnabledDesc": "Read back a tool output that a context-packing layer replaced with a compact placeholder (uses the obs_ id shown in the placeholder, no re-run needed).",
+	"obsRecallOffHint": "Disabled: placeholders can no longer be expanded, so the model has to re-run the original command",
 	"mcpManageEnabledDesc": "MCP server inspection and installation (list / check / install / remove / reload): allows AI to check whether an MCP server is installed and conveniently install/configure npm or remote MCP servers with live hot-reload.",
 	"mcpManageOffHint": "Disabled: AI cannot invoke mcp_manage to check or install MCP servers",
 	"evalEnabledDesc": "Execute Python or JavaScript/TypeScript code in an isolated sandbox with persistent variables; ideal for calculations, data analysis, and algorithm verification (default-off to prevent tool crowding-out).",

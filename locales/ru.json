@@ -2901,6 +2901,8 @@
 		"planUpdateOffHint": "Отключено: ИИ больше не может обновлять структурную доску плана",
 		"compactContextEnabledDesc": "Проактивное сжатие контекста по текущей задаче: ИИ сам задаёт фокус сжатия, сохраняет контекст основной задачи, отбрасывает нерелевантную историю и управляет охватом.",
 		"compactContextOffHint": "Отключено: ИИ не может сам вызывать сжатие контекста (можно использовать /compact или автосжатие)",
+		"obsRecallEnabledDesc": "Read back a tool output that a context-packing layer replaced with a compact placeholder (uses the obs_ id shown in the placeholder, no re-run needed).",
+		"obsRecallOffHint": "Disabled: placeholders can no longer be expanded, so the model has to re-run the original command",
 		"mcpManageEnabledDesc": "Просмотр и установка серверов MCP (list / check / install / remove / reload): ИИ проверяет, установлен ли сервер MCP, и удобно ставит и настраивает npm или удалённые серверы MCP с горячей перезагрузкой.",
 		"mcpManageOffHint": "Отключено: ИИ не может вызывать mcp_manage для проверки или установки серверов MCP",
 		"evalEnabledDesc": "Выполнение кода Python или JavaScript/TypeScript в изолированной песочнице с постоянными переменными; идеально подходит для вычислений, анализа данных и проверки алгоритмов (по умолчанию отключено).",

@@ -399,6 +399,36 @@ describe("快照状态 · 沙盒 / 工作树是全貌字段（协议 UiState 已
 	});
 });
 
+describe("快照状态 · 建议操作按钮必须进快照（`[[action:suggest:…]]`）", () => {
+	const CONV = {
+		conversationId: "c1",
+		sessionId: "s1",
+		messages: [],
+		streamingMessage: null,
+		isStreaming: false,
+		model: null,
+		thinkingLevel: "off",
+		availableThinkingLevels: [],
+		tools: [],
+		steering: [],
+		followUp: [],
+	};
+
+	it("有建议时出键（值原样）", () => {
+		const actionSuggestions = [
+			{ id: "act-1", label: "继续", prompt: "继续" },
+			{ id: "act-2", label: "换个思路", prompt: "重新来一遍" },
+		];
+		const state = buildSnapshotState(1, ENV, { ...CONV, actionSuggestions } as never);
+		expect(state.actionSuggestions).toEqual(actionSuggestions);
+	});
+
+	it("没有建议时不出键（旧帧形状不变）", () => {
+		const state = buildSnapshotState(1, ENV, { ...CONV } as never);
+		expect("actionSuggestions" in state).toBe(false);
+	});
+});
+
 describe("快照状态 · 计划看板必须进快照（不能只靠 plan_updated 帧）", () => {
 	const CONV = {
 		conversationId: "c1",

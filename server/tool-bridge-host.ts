@@ -24,6 +24,7 @@ import { makePhoneTool } from "./phone-tool.js";
 import { makeDelegateTaskTool } from "./delegate-task.js";
 import type { SubagentToolHost } from "./subagents.js";
 import type { PhoneCallFn } from "../packages/keel/src/contracts/phone.js";
+import { makeObsRecallTool } from "./obs-recall-tool.js";
 
 export interface KeelHostToolsOptions {
 	cwd: string;
@@ -41,6 +42,8 @@ export interface KeelHostToolsOptions {
 	skills?: () => SkillCatalogEntry[];
 	/** 并行认领表（全局单源，与标准引擎共用）；缺省 = 不注册 `claim_files`。 */
 	claimFiles?: { store: () => ClaimStore | undefined; title?: (conversationId?: string) => string };
+	/** 取回被上下文打包层外置的工具输出（`sessionsDir` = agentDir/sessions）；缺省 = 不注册 `obs_recall`。 */
+	obsRecall?: { sessionsDir: string; sessionFile?: () => string | undefined };
 	/** 画布流水线编辑（只读 dataDir）；缺省 = 不注册 `canvas`。 */
 	canvas?: { dataDir: string };
 	/** Git 工作树（切工作树 = 换工作区，由本引擎会话落地）；缺省 = 不注册 `worktree`。 */
@@ -73,6 +76,7 @@ export function buildKeelHostTools(options: KeelHostToolsOptions): ToolDefinitio
 		makeBrowserPageTool(pageClient, options.conversationId),
 		makeBrowserScriptTool(pageClient, options.conversationId),
 		makeBrowserDesignTool(pageClient, options.conversationId),
+		...(options.obsRecall ? [makeObsRecallTool(options.obsRecall)] : []),
 		makePresentFilesTool(options.cwd, { getLang: options.getLang }),
 		...(options.skills ? [makeSkillTool({ listSkills: options.skills }, options.getLang)] : []),
 		makeLspTool({ cwd: options.cwd, ownerId: options.ownerId, lang: options.getLang }),

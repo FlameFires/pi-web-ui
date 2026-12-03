@@ -167,6 +167,7 @@ import { runWorkspaceCommand } from "./workspace-queue.js";
 import { makeBrowserScriptTool } from "./browser-script-tool.js";
 import { makeBrowserDesignTool } from "./browser-design-tool.js";
 import { makeClaimFilesTool } from "./claim-files-tool.js";
+import { makeObsRecallTool } from "./obs-recall-tool.js";
 import { ClaimStore } from "./claim-store.js";
 import { makeCanvasTool } from "./canvas/canvas-agent-tool.js";
 import { buildCompactionInstructions, makeCompactContextTool } from "./compact-context-tool.js";
@@ -2156,6 +2157,41 @@ function ensureEngine(engine: EngineId): EngineService {
 		}
 		return claudeServiceInstance;
 	}
+	// 行内暗号的执行端：一个客户端一份，设置帧（存开关 / 出说明）与回合收口（真执行）共用。
+	// 之前这里是 `renameConversation: () => {}` 的空壳：提示词教模型写暗号，执行端什么都不做。
+	const markerServices = new Map<string, MarkerService>();
+	const markerServiceFor = (
+		clientId: string,
+		sinks: { emit: (msg: ServerMessage) => void; isDisposed: () => boolean; lang: () => ServerLang },
+	): MarkerService => {
+		const existing = markerServices.get(clientId);
+		if (existing) return existing;
+		const service = new MarkerService({
+			clientId,
+			stateStore: sharedStateStore,
+			emit: sinks.emit,
+			isDisposed: sinks.isDisposed,
+			getActiveConversationId: () => piServiceInstance?.get(clientId)?.activeConversationId?.() ?? "",
+			// action/suggest 的 overlay 要读状态快照：pi→keel 路径还没有这一层，传 undefined
+			// （`markers/store.ts` 对此是允许的），并用下面 capabilities 声明「别教也别执行」。
+			getSessionManager: () => undefined,
+			renameConversation: (conversationId, title) => {
+				const engine = piServiceInstance?.get(clientId);
+				if (!engine) return;
+				void engine.renameConversation(conversationId, title);
+				engine.flushSnapshot();
+			},
+			refreshMarkers: () => piServiceInstance?.get(clientId)?.flushSnapshot(),
+			// action/suggest 改的是快照里的 `actionSuggestions`：变了就得立刻出一帧。
+			onActionsChange: () => piServiceInstance?.get(clientId)?.flushSnapshot(),
+			lang: sinks.lang,
+			// rename / notify / action 三条都通了（建议按钮的投影在 `client-assembly` 的 `viewOf`）。
+			capabilities: () => ({ actions: true }),
+		});
+		markerServices.set(clientId, service);
+		return service;
+	};
+
 	if (!piServiceInstance) {
 		// 启动时就落一行：哪个编排层在跑、能不能接客户端（排查「我用的到底是哪版」的第一现场）。
 		console.log(`[engine] pi → keel (packages/keel)${resolvePiEngineAttach() ? "" : " · attach off"}`);
@@ -2180,18 +2216,25 @@ function ensureEngine(engine: EngineId): EngineService {
 				createCoreSettingsAdapter({
 					...sinks,
 					stateStore: sharedStateStore,
-					markers: new MarkerService({
-						clientId: sinks.clientId,
-						stateStore: sharedStateStore,
+					// 与回合收口共用同一份（否则「教」和「执行」各持一份状态，开关改了不生效）。
+					markers: markerServiceFor(sinks.clientId, {
 						emit: sinks.emit,
 						isDisposed: sinks.isDisposed,
-						getActiveConversationId: () => "",
-						getSessionManager: () => undefined,
-						renameConversation: () => {},
-						refreshMarkers: () => {},
 						lang: () => sinks.lang.get(),
 					}),
 				}),
+			// 行内暗号执行端：回合收口递最后一轮 assistant 原文，`conv:rename` / `notify` 真正落地。
+			markers: (sinks) => {
+				const service = markerServiceFor(sinks.clientId, sinks);
+				return {
+					onTurnSettled: (conversationId, textOf) => {
+						const text = textOf();
+						if (!text || !text.includes("[[")) return;
+						void service.handleAssistantText(conversationId, text);
+					},
+					actionsOf: (conversationId) => service.getActionSuggestions(conversationId) ?? null,
+				};
+			},
 			slashCommands: (sinks) => createCoreSlashCommands(sinks),
 			// 附件：解析 / 落盘 / `<file>` 旁注全在宿主 `server/attachments.ts`，内核只交端口。
 			attachments: () => createCoreAttachments(),
@@ -2314,6 +2357,9 @@ function ensureEngine(engine: EngineId): EngineService {
 						{ cwd: () => cwd, self: () => ({ convId: conversationId, title }), store: () => claimStore },
 						lang as () => ServerLang,
 					),
+				// 取回被上下文打包层外置的工具输出：objects 目录在 agentDir/sessions 下，路径只有宿主知道。
+				obsRecall: ({ sessionFile }) =>
+					makeObsRecallTool({ sessionsDir: join(getAgentDir(), "sessions"), sessionFile }),
 				// 模型主动压缩：指令文本归宿主（压缩保留规范也在这里），排队与执行归内核。
 				compactContext: ({ conversationId, lang }, sink) =>
 					makeCompactContextTool(

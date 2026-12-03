@@ -28,6 +28,12 @@ export interface MarkerHost {
 	refreshMarkers: () => void;
 	onActionsChange?: (conversationId: string) => void;
 	lang?: () => ServerLang;
+	/**
+	 * 这条运行态到底能执行哪些标记。缺省（宿主不声明）= 只认 `conv` / `notify`：
+	 * `action` / `suggest` 需要 conversation 投影里的 `actionSuggestions`，没有那一层就既不教也不执行，
+	 * 免得模型写了一串按钮、用户屏幕上什么都没有。
+	 */
+	capabilities?: () => { actions: boolean };
 }
 
 export class MarkerService {
@@ -80,6 +86,13 @@ export class MarkerService {
 		return this.isNameEnabled(name) && this.isGlobalEnabled();
 	}
 
+	/** `action` / `suggest` 是否可执行（需要 `actionSuggestions` 投影）。 */
+	private actionsSupported(): boolean {
+		// 没声明 = 沿用旧口径（可执行）：只有明确说「这条路径没有 overlay 投影」才收窄。
+		const caps = this.host.capabilities?.();
+		return caps ? caps.actions === true : true;
+	}
+
 	private lang(): ServerLang {
 		return this.host.lang?.() ?? "en";
 	}
@@ -87,6 +100,11 @@ export class MarkerService {
 	buildGuidance(): string {
 		if (!this.isGlobalEnabled()) return "";
 		const disabled = new Set(this.settings.disabledMarkers);
+		// 不支持的标记连说明都不发：教了却执行不了，模型只会写一段没人执行的空气。
+		if (!this.actionsSupported()) {
+			disabled.add(ACTION_NAMESPACE);
+			disabled.add("suggest");
+		}
 		const lines = collectGuidance(disabled, "en");
 		if (lines.length === 0) return "";
 		const linesText = lines.join("\n");
@@ -185,6 +203,12 @@ export class MarkerService {
 	private async processAssistantText(conversationId: string, text: string): Promise<void> {
 		if (!text || !this.isGlobalEnabled()) return;
 		const tokens = parseMarkers(text);
+		// 建议按钮属于「这一轮回复」：本轮没写 action/suggest 就把上一轮的清掉。
+		// 否则按钮会一直挂在输入框上方（`clearActions` 在此之前没有任何调用者，
+		// 只能等模型自己写 `[[action:clear:all]]` —— 实际上没人会写）。
+		if (!tokens.some((t) => t.tool === ACTION_NAMESPACE || t.tool === "suggest")) {
+			this.clearActions(conversationId);
+		}
 		if (tokens.length === 0) return;
 
 		const disabled = new Set(this.settings.disabledMarkers);
@@ -206,6 +230,7 @@ export class MarkerService {
 
 		for (const token of tokens) {
 			if (disabled.has(token.tool)) continue;
+			if (!this.actionsSupported() && (token.tool === ACTION_NAMESPACE || token.tool === "suggest")) continue;
 			const marker = getMarker(token.tool);
 			if (!marker) continue;
 			const state = getOrInit(token.tool) as never;

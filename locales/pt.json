@@ -2901,6 +2901,8 @@
 		"planUpdateOffHint": "Desativado: a IA não pode mais atualizar o quadro do plano estruturado",
 		"compactContextEnabledDesc": "Compacta o contexto proativamente conforme o assunto em pauta: permite à IA definir sozinha o foco da compactação, reter o contexto central da tarefa, descartar histórico irrelevante e controlar o escopo retido.",
 		"compactContextOffHint": "Desativado: a IA não pode invocar a compactação de contexto por conta própria (você ainda pode usar /compact ou acionar a compactação automática)",
+		"obsRecallEnabledDesc": "Read back a tool output that a context-packing layer replaced with a compact placeholder (uses the obs_ id shown in the placeholder, no re-run needed).",
+		"obsRecallOffHint": "Disabled: placeholders can no longer be expanded, so the model has to re-run the original command",
 		"mcpManageEnabledDesc": "Inspeção e instalação de servidores MCP (list / check / install / remove / reload): permite à IA verificar se um servidor MCP está instalado e instalar/configurar pacotes npm ou servidores MCP remotos com recarregamento a quente.",
 		"mcpManageOffHint": "Desativado: a IA não pode invocar mcp_manage para verificar ou instalar servidores MCP",
 		"evalEnabledDesc": "Execute código Python ou JavaScript/TypeScript em um sandbox isolado com variáveis persistentes; ideal para cálculos, análise de dados e verificação de algoritmos (desativado por padrão).",

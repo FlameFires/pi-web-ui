@@ -49,6 +49,8 @@ export const PRESENT_FILES_TOOL_NAME = "present_files";
 export const CLAIM_FILES_TOOL_NAME = "claim_files";
 export const PLAN_UPDATE_TOOL_NAME = "plan_update";
 export const COMPACT_CONTEXT_TOOL_NAME = "compact_context";
+/** 取回被上下文打包层外置的工具输出原文（占位符里给的 `obs_…` id）。 */
+export const OBS_RECALL_TOOL_NAME = "obs_recall";
 export const PATCH_TOOL_NAME = "patch";
 export const LSP_TOOL_NAME = "lsp";
 export const MCP_MANAGE_TOOL_NAME = "mcp_manage";

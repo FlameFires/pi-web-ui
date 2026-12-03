@@ -33,6 +33,7 @@ import {
 	COMMUNICATE_TOOL_NAME,
 	TERMINAL_TOOL_NAMES,
 	TOOL_SEARCH_TOOL_NAME,
+	OBS_RECALL_TOOL_NAME,
 } from "../../server/tool-manager.js";
 
 it("merges transcript inspection into the conversation catalog entry", () => {
@@ -93,6 +94,7 @@ const FACTORY_TOOLS: Record<string, string[]> = {
 	makeBotMemoryTool: [BOT_MEMORY_TOOL_NAME],
 	makeAgentBotTool: [AGENT_BOT_TOOL_NAME],
 	makeCanvasTool: [CANVAS_TOOL_NAME],
+	makeObsRecallTool: [OBS_RECALL_TOOL_NAME],
 	makeLoadToolsTool: [LOAD_TOOLS_TOOL_NAME],
 	createCodemodeExtension: [CODEMODE_TOOL_NAME],
 	createToolSearchExtension: [TOOL_SEARCH_TOOL_NAME],
@@ -153,6 +155,7 @@ const PI_GAPS: Record<string, string> = {};
 /** 经端口间接挂载（不是工厂直调），按工具名登记。 */
 const PI_INDIRECT: Record<string, string> = {
 	agent_bot: "经 bots 端口 creationTool 挂载（core-bot-adapter.ts）",
+	obs_recall: "经 hostTools.obsRecall 端口挂载（定义在 server/obs-recall-tool.ts，server/index.ts 构造）",
 };
 
 /** 挂载点里真的被调用到的工厂名。 */

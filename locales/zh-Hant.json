@@ -2901,6 +2901,8 @@
 		"planUpdateOffHint": "已關閉：AI 不能再更新結構化計劃看板",
 		"compactContextEnabledDesc": "根據當前問題主動壓縮上下文：允許 AI 自主指定壓縮重點、保留與當前任務相關的核心上下文並去除無關歷史細節，自主控制保留範圍並在回合後生效。",
 		"compactContextOffHint": "已關閉：AI 不能主動調用上下文壓縮工具（仍可用 /compact 命令或觸發軟上限自動壓縮）",
+		"obsRecallEnabledDesc": "取回被上下文打包层换成紧凑占位符的工具输出原文（用占位符里的 obs_ id，不必重跑命令）。",
+		"obsRecallOffHint": "已關閉：占位符无法展开，模型只能重新执行原命令",
 		"mcpManageEnabledDesc": "MCP 服務器檢測與安裝管理（list / check / install / remove / reload）：允許 AI 檢查指定 MCP 服務器是否已安裝，並便捷地將 npm 包或遠端 MCP 寫入配置並即時熱加載掛載。",
 		"mcpManageOffHint": "已關閉：AI 不能主動調用 mcp_manage 檢查或安裝 MCP 服務器",
 		"evalEnabledDesc": "在隔離的代碼求值沙箱中執行 Python 或 JavaScript/TypeScript 代碼，變量狀態跨調用保持；適用於即時數學計算、數據處理與算法驗證（默認關閉，防工具擠佔）。",

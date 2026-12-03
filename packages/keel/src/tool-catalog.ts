@@ -176,6 +176,15 @@ export const AGENT_TOOL_CATALOG: AgentToolEntry[] = [
 		offHintKey: "compactContextOffHint",
 	},
 	{
+		// 只读：把被 Sol-Pi 打包外置的工具输出取回来（占位符里给了 `obs_…` id）。
+		// 默认开：关掉之后模型只能看到一个「调不存在的工具」的占位符提示，等于逼它重跑命令。
+		name: toolNames.OBS_RECALL_TOOL_NAME,
+		group: "other",
+		defaultOn: true,
+		descKey: "obsRecallEnabledDesc",
+		offHintKey: "obsRecallOffHint",
+	},
+	{
 		name: toolNames.MCP_MANAGE_TOOL_NAME,
 		group: "other",
 		defaultOn: false,
