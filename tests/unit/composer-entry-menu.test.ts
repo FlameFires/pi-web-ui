@@ -55,7 +55,7 @@ function mount(composerActions: UiSlotEntry[], layout?: UiLayoutPrefs) {
 				null,
 				createElement(
 					UiEntryMenuProvider,
-					{ layout },
+					{ layout } as any,
 					createElement(TemplateProvider, {
 						currentModelId: null,
 						children: createElement(ChatInput, {

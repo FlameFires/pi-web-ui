@@ -1506,8 +1506,9 @@ export class ClientStateStore {
 	getConversationOrder(): ConversationOrderState {
 		const raw = this.load()[ClientStateStore.GLOBAL_SETTINGS_KEY]?.conversationOrder;
 		if (!raw) return { version: 0, entries: [] };
+		const rawVersion = raw.version;
 		const version =
-			typeof raw.version === "number" && Number.isFinite(raw.version) && raw.version > 0 ? Math.floor(raw.version) : 0;
+			typeof rawVersion === "number" && Number.isFinite(rawVersion) && rawVersion > 0 ? Math.floor(rawVersion) : 0;
 		const entries: [string, number][] = [];
 		if (Array.isArray(raw.entries)) {
 			for (const pair of raw.entries) {
@@ -1527,8 +1528,9 @@ export class ClientStateStore {
 		let version = current.version;
 		let changed = false;
 
-		if (typeof patch?.version === "number" && Number.isFinite(patch.version) && patch.version > version) {
-			version = Math.floor(patch.version);
+		const patchVersion = patch?.version;
+		if (typeof patchVersion === "number" && Number.isFinite(patchVersion) && patchVersion > version) {
+			version = Math.floor(patchVersion);
 			changed = true;
 		}
 		if (Array.isArray(patch?.entries)) {
