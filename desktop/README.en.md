@@ -86,7 +86,9 @@ npm run build           # build the server, frontend and accompanying runtime as
 npm run desktop:dev     # compile the desktop shell, then start the local sidecar with Electron
 ```
 
-`desktop:dev` only runs `build:desktop` and then launches Electron; it doesn't rebuild the server or frontend, so re-run `npm run build` after changing those. For Vite hot reload, run `npm run dev` in one terminal (server on `8788`, frontend on `5173`) and start the desktop shell in another:
+`desktop:dev` (`scripts/desktop-dev.mjs`) does three things: rebuild the shell only when `desktop/` + `browser/` source content changed (content digest, not mtime or HEAD), point the shell at Vite (`5173`) when it is running, and launch Electron in the foreground. It does not rebuild the server or frontend, so re-run `npm run build` after changing those.
+
+For Vite hot reload, run `npm run dev` in one terminal (server on `8788`, frontend on `5173`) and then `npm run desktop:dev` in another — the shell points its Agent URL at `http://localhost:5173` automatically (via `KEEL_DESKTOP_URL`, dev-only, never written into `browser/settings.json`). Set the variable yourself only when pointing somewhere else:
 
 ```bash
 # POSIX shell
@@ -99,6 +101,8 @@ $env:KEEL_DESKTOP_URL = 'http://localhost:5173'
 npm run desktop:dev
 Remove-Item Env:KEEL_DESKTOP_URL
 ```
+
+`node scripts/desktop-dev.mjs --dry-run` only reports "would rebuild / would point at Vite" without building or launching.
 
 This override uses the existing address directly and starts no sidecar; integration-test data and ports are whatever the separately started dev service provides.
 

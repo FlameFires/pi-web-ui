@@ -105,7 +105,9 @@ npm run build           # 生成服务端、前端和配套运行资源
 npm run desktop:dev     # 编译桌面壳，再以 Electron 启动本地 sidecar
 ```
 
-`desktop:dev` 只执行 `build:desktop` 后启动 Electron，不会重建服务端或前端；修改这些内容后需要重新 `npm run build`。需要 Vite 热更新时，在一个终端执行 `npm run dev`（服务端 `8788`、前端 `5173`），另一个终端启动桌面壳：
+`desktop:dev`（`scripts/desktop-dev.mjs`）只做三件事：`desktop/` + `browser/` 的源码内容变了才重编译壳（判据是内容摘要，不是 mtime / HEAD）、探到 Vite（`5173`）就把壳指过去、前台启动 Electron。它不重建服务端和前端，改这些内容后仍需 `npm run build`。
+
+要 Vite 热更新，先在另一个终端 `npm run dev`（服务端 `8788`、前端 `5173`），再 `npm run desktop:dev` —— 壳会自动把 Agent 地址指到 `http://localhost:5173`（走 `KEEL_DESKTOP_URL`，仅未打包时生效、不写 `browser/settings.json`）。手工指别的地址时才需要自己设这个环境变量：
 
 ```bash
 # POSIX shell
@@ -119,7 +121,7 @@ npm run desktop:dev
 Remove-Item Env:KEEL_DESKTOP_URL
 ```
 
-此 override 直接使用已有地址，不另起 sidecar；联调数据与端口由单独启动的开发服务决定。
+此 override 直接使用已有地址，不另起 sidecar；联调数据与端口由单独启动的开发服务决定。`node scripts/desktop-dev.mjs --dry-run` 只报「会不会重编 / 会不会指向 Vite」，不编译也不启动。
 
 | 命令                            | 构建内容与输出                                                                                          |
 | ------------------------------- | ------------------------------------------------------------------------------------------------------- |

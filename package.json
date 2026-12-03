@@ -124,7 +124,7 @@
 		"build:desktop": "node scripts/gen-desktop-protocol.mjs && tsc -p desktop/tsconfig.json && node scripts/build-browser.mjs",
 		"build:desktop-runtime": "node scripts/build-desktop-runtime.mjs",
 		"verify:desktop-runtime": "node scripts/verify-desktop-runtime.mjs",
-		"desktop:dev": "npm run build:desktop && electron dist/desktop/main.js",
+		"desktop:dev": "node scripts/desktop-dev.mjs",
 		"desktop:check-changed": "node scripts/check-desktop-changed.mjs",
 		"desktop:dist": "node scripts/gen-shell-deps.mjs && npm run build:desktop && node scripts/run-electron-builder.mjs -c desktop/electron-builder.yml",
 		"desktop:msi": "node scripts/gen-shell-deps.mjs && npm run build:desktop && node scripts/run-electron-builder.mjs -c desktop/electron-builder.yml --win msi --publish never",
