@@ -4,6 +4,7 @@ import { FiCheck, FiCopy, FiExternalLink, FiFileText, FiMaximize2, FiMinimize2, 
 import { useT } from "../i18n";
 import { openFilePreview } from "../file-preview-bridge";
 import { useCopyFeedback } from "../use-copy-feedback";
+import { HostIcon } from "../host-icon";
 import { useOverlayZIndex } from "../overlay-stack";
 import { parseFileMutationArgs, type DiffHunk, type DiffLine } from "../file-diff";
 
@@ -134,13 +135,17 @@ export const FileChangeCard = memo(function FileChangeCard({
 				</div>
 				<div className="file-diff-raw-body">
 					<div className="file-diff-raw-section">
-						<div className="file-diff-raw-title">⚡ {t("toolInspectorArgs")}</div>
+						<div className="file-diff-raw-title">
+							<HostIcon name="zap" /> {t("toolInspectorArgs")}
+						</div>
 						<pre className="file-diff-pre">{argumentsText || t("toolInspectorNoArguments")}</pre>
 					</div>
 					{formattedDetails && (
 						<div className="file-diff-raw-section">
 							<div className="file-diff-raw-title">
-								<span>⚙ {t("toolInspectorDetails")}</span>
+								<span>
+									<HostIcon name="settings" /> {t("toolInspectorDetails")}
+								</span>
 								<span className="file-diff-raw-count">{Object.keys(details as object).length} keys</span>
 							</div>
 							<pre className="file-diff-pre">{formattedDetails}</pre>
@@ -412,7 +417,11 @@ export function UnifiedDiffView({
 	const t = useT();
 	if (hunks.length === 0) {
 		if (isStreaming) {
-			return <div className="diff-empty-tip">⚡ {t("diffStreaming")}</div>;
+			return (
+				<div className="diff-empty-tip">
+					<HostIcon name="hourglass" /> {t("diffStreaming")}
+				</div>
+			);
 		}
 		if (fallbackText) {
 			return <pre className="file-diff-pre">{fallbackText}</pre>;
@@ -476,7 +485,11 @@ export function SplitDiffView({
 
 	if (hunks.length === 0) {
 		if (isStreaming) {
-			return <div className="diff-empty-tip">⚡ {t("diffStreaming")}</div>;
+			return (
+				<div className="diff-empty-tip">
+					<HostIcon name="hourglass" /> {t("diffStreaming")}
+				</div>
+			);
 		}
 		if (fallbackText) {
 			return <pre className="file-diff-pre">{fallbackText}</pre>;

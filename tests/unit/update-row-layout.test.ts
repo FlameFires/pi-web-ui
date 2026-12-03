@@ -159,20 +159,60 @@ describe("更新中心：组件行布局", () => {
 	});
 });
 
-describe("issue #321 pi SDK split surfacing", () => {
-	it("服务跑的比机器上装的旧：引擎轴标 warn 并写出两个版本", () => {
-		mount(splitChatStub);
-		const axis = Array.from(document.querySelectorAll(".uc-axis")).find((li) => li.textContent?.includes("pi engine"))!;
-		expect(axis.classList.contains("tone-warn")).toBe(true);
-		expect(axis.textContent).toContain(SPLIT.running);
-		expect(axis.textContent).toContain(SPLIT.newerInstalled);
-		expect(axis.textContent).toContain("KEEL_SDK=bundled");
+/** 组件抽屉里的 pi 引擎行（它现在和 claude 引擎同住这里，不再单独占一张通道卡）。 */
+const piRow = () =>
+	Array.from(document.querySelectorAll(".uc-fold .uc-row")).find((row) => row.textContent?.includes("pi engine")) as
+		HTMLElement | undefined;
+
+describe("pi 引擎和 claude 引擎同住「组件」抽屉", () => {
+	it("pi 引擎是组件行，不是通道卡", () => {
+		mount({
+			...chatStub,
+			updatesSdk: { running: "1.5.2", bundledInUse: false, newerInstalled: null },
+			updatesAll: [
+				{
+					name: "@earendil-works/pi-coding-agent",
+					kind: "pi-core",
+					current: "1.5.2",
+					latest: "1.7.0",
+					upToDate: false,
+				},
+				{ name: "@anthropic-ai/claude-code", kind: "engine", current: "2.0.1", latest: "2.0.1", upToDate: true },
+			],
+		} as unknown as ChatState);
+		// 没有任何通道卡在说 pi 引擎
+		expect(
+			Array.from(document.querySelectorAll(".uc-axis")).some((axis) => axis.textContent?.includes("pi engine")),
+		).toBe(false);
+		const row = piRow();
+		expect(row, "组件里应有 pi 引擎这一行").toBeTruthy();
+		// 同一个抽屉里还有 claude 引擎：两者标签都叫 Engine，行结构也一致
+		expect(row!.querySelector(".uc-pill.plain")!.textContent).toBe("Engine");
+		expect(row!.querySelector(".uc-row-vers")!.textContent).toBe("1.5.2 → 1.7.0");
+		expect(row!.querySelector("button.uc-btn")!.textContent).toBe("Update");
 	});
 
-	it("这条轴不给更新按钮（npm i -g pi@latest 修不了正在跑的那份）", () => {
+	it("随包自带时该行给「安装全局引擎」，且行内说明写在第二行", () => {
+		mount(bundledChatStub);
+		const row = piRow()!;
+		expect(row.querySelector("button.uc-btn")!.textContent).toBe("Install global engine");
+		expect(row.querySelector(".uc-hint")!.textContent).toContain("0.87.1");
+	});
+});
+
+describe("issue #321 pi SDK split surfacing", () => {
+	it("服务跑的比机器上装的旧：行内写出两个版本", () => {
 		mount(splitChatStub);
-		const axis = Array.from(document.querySelectorAll(".uc-axis")).find((li) => li.textContent?.includes("pi engine"))!;
-		expect(axis.querySelector("button.uc-btn")).toBeNull();
+		const hint = piRow()!.querySelector(".uc-hint");
+		expect(hint).toBeTruthy();
+		expect(hint!.textContent).toContain(SPLIT.running);
+		expect(hint!.textContent).toContain(SPLIT.newerInstalled);
+		expect(hint!.textContent).toContain("KEEL_SDK=bundled");
+	});
+
+	it("这条行不给更新按钮（npm i -g pi@latest 修不了正在跑的那份）", () => {
+		mount(splitChatStub);
+		expect(piRow()!.querySelector("button.uc-btn")).toBeNull();
 	});
 
 	it("没有分叉 → 不出现 KEEL_SDK 说明", () => {
@@ -190,8 +230,8 @@ describe("issue #321 bundled engine surfacing", () => {
 
 	it("自带 + 全局同版本且都是最新 → 安静（不提示、不按钮）", () => {
 		mount(bundledCurrentStub);
-		const axis = Array.from(document.querySelectorAll(".uc-axis")).find((li) => li.textContent?.includes("pi engine"))!;
-		expect(axis.querySelector(".uc-hint")).toBeNull();
+		const row = piRow()!;
+		expect(row.querySelector(".uc-hint")).toBeNull();
 		expect(findInstallBtn()).toBeUndefined();
 	});
 
@@ -200,8 +240,7 @@ describe("issue #321 bundled engine surfacing", () => {
 		const sheet = document.querySelector(".uc-sheet")!;
 		expect(sheet.textContent).toContain("0.87.1");
 		expect(findInstallBtn()).toBeUndefined();
-		const axis = Array.from(document.querySelectorAll(".uc-axis")).find((li) => li.textContent?.includes("pi engine"))!;
-		expect(axis.querySelector("button.uc-btn")).toBeTruthy();
+		expect(piRow()!.querySelector("button.uc-btn")).toBeTruthy();
 	});
 
 	it("跟随全局副本（非 bundled）→ 没有安装入口", () => {

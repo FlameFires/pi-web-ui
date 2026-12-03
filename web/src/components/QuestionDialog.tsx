@@ -544,10 +544,14 @@ function QuestionOption({
 				</span>
 			)}
 			<div className="question-option-body">
-				<div className="set-row-name">
+				<div className="set-row-name" title={label}>
 					<Markdown text={label} rawHtml />
 				</div>
-				{description && <div className="set-row-desc">{description}</div>}
+				{description && (
+					<div className="set-row-desc" title={description}>
+						{description}
+					</div>
+				)}
 			</div>
 			{active && preview && (
 				<div className="question-preview">

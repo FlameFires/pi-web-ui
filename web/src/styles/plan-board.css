@@ -273,8 +273,10 @@
 	flex: 1 1 auto;
 	min-width: 0;
 	color: var(--text);
-	overflow-wrap: anywhere;
-	word-break: break-word;
+	/* 步骤条目单行收着：超长不换行、超出省略，全文靠行容器 title 悬浮看 */
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 .plan-board-row.active .plan-board-row-text {
 	font-weight: 500;

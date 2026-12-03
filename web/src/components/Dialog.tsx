@@ -9,6 +9,7 @@ import {
 	FiTerminal,
 } from "react-icons/fi";
 import { useT } from "../i18n";
+import { HostIcon } from "../host-icon";
 import { appSend } from "../app-globals";
 import { useEscapeKey } from "../shortcut-stack";
 import { composeToComposer, focusComposer } from "../composer-bridge";
@@ -50,7 +51,7 @@ export function parseCommandPrompt(text: string): {
 	}
 
 	const hasRisk =
-		/⚠️|danger|warning|高危|危险/i.test(text) ||
+		/danger|warning|高危|危险/i.test(text) ||
 		/\b(rm\s+-[a-zA-Z]*r[a-zA-Z]*f|chmod\s+(-R\s+)?777|mkfs|dd\s+if=|chown\s+-R|> \/dev\/|sudo\s+rm|drop\s+database|truncate\s+table)\b/i.test(
 			text,
 		);
@@ -303,7 +304,7 @@ export function Dialog({ dialog }: DialogProps) {
 					</span>
 				)}
 				<button type="button" className="dialog-dismiss" title={t("cancel")} onClick={() => respond(null)}>
-					✕
+					<HostIcon name="x" />
 				</button>
 			</div>
 
@@ -400,7 +401,7 @@ export function Dialog({ dialog }: DialogProps) {
 											title={t("cancel")}
 											onClick={() => setShowRejectInput(false)}
 										>
-											✕
+											<HostIcon name="x" />
 										</button>
 									</div>
 								)}

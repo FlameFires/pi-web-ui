@@ -46,7 +46,7 @@ describe("bili-scroll plugin 2.0 verification", () => {
 		expect(item).toBeDefined();
 		expect(item.name).toBe("bili-scroll");
 		expect(item.source).toContain("bili-scroll");
-		expect(item.icon).toBe("📺");
+		expect(item.icon).toBe("tv");
 	});
 
 	it("duty.md includes 2.0 charter principles", () => {

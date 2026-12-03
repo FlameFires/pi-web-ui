@@ -15,6 +15,7 @@ import { CollapsibleHead } from "../../../components/CollapsibleHead";
 import { Markdown } from "../../../components/Markdown";
 import { openFilePreview } from "../../../file-preview-bridge";
 import { formatSize } from "../../../format-bytes";
+import { HostIcon } from "../../../host-icon";
 import { useT } from "../../../i18n";
 import { openImageLightbox } from "../../../image-lightbox-bridge";
 import type { SkillBlock } from "../../../skill-block";
@@ -77,7 +78,23 @@ export function AttachmentCard({ message, forceOpen = false }: { message: UiMess
 						<span className="chead-toggle">{shown ? <FiChevronDown /> : <FiChevronRight />}</span>
 					) : null
 				}
-				icon={isCanvas ? "◈" : isTerminal ? "🖥" : isFolder ? "📁" : isPage ? "🌐" : isConversation ? "💬" : "📎"}
+				icon={
+					<HostIcon
+						name={
+							isCanvas
+								? "share"
+								: isTerminal
+									? "desktop"
+									: isFolder
+										? "folder"
+										: isPage
+											? "browser"
+											: isConversation
+												? "message"
+												: "attachment"
+						}
+					/>
+				}
 				iconClassName="attachcard-icon"
 				titleClassName="attachcard-name"
 				after={

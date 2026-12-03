@@ -6,7 +6,7 @@ import type { PluginSelectModel } from "../plugin-setting-options";
 import { appSend } from "../app-globals";
 import { useI18n } from "../i18n";
 import { pluginDisplayDescription, pluginDisplayName } from "../plugin-name";
-import { PluginIcon } from "../plugin-icon";
+import { hostEntryIcon } from "../host-icon";
 import {
 	getPluginLogs,
 	PLUGIN_LOG_LEVELS,
@@ -138,7 +138,7 @@ export function InstalledPluginsPanel({
 				uid: `pi:${e.id}`,
 				kind: "pi",
 				name: e.name || e.id,
-				icon: "📦",
+				icon: "package",
 				desc: e.path || e.id,
 				scope: e.path.includes(".pi") ? t("pluginsScopeProjectPi") : "agentDir",
 				enabled: !disabledExtensionSet.has(e.id),
@@ -158,7 +158,7 @@ export function InstalledPluginsPanel({
 				uid: `pi:builtin:${inv.name}`,
 				kind: "pi",
 				name: inv.name,
-				icon: "🧠",
+				icon: "brain",
 				desc: inv.description || t("pluginsPiNoCaps"),
 				scope: "agentDir",
 				enabled: inv.enabled !== false,
@@ -579,13 +579,9 @@ export function InstalledPluginsPanel({
 									<span className="ip-caret" aria-hidden>
 										{open ? <FiChevronDown /> : <FiChevronRight />}
 									</span>
-									{r.iconSvg || r.icon ? (
-										<PluginIcon icon={r.icon} iconSvg={r.iconSvg} className="ip-icon" />
-									) : (
-										<span className="ip-icon" aria-hidden>
-											<FiBox />
-										</span>
-									)}
+									<span className="ip-icon" aria-hidden>
+										{hostEntryIcon({ icon: r.icon ?? "package", iconSvg: r.iconSvg }) ?? <FiBox />}
+									</span>
 									<span className="ip-titles">
 										<b className="ip-ellipsis">{r.name}</b>
 										<small className="ip-ellipsis">{r.uid}</small>

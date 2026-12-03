@@ -124,7 +124,7 @@ downloading ──cancel──▶ available（不落 error）
 
 - 桌面壳：轴 = 「应用（壳）」+「运行时」，**运行时就是 pi-web-ui 本体**，所以 `updatesAll` 里那条 `kind: "webui"` 只作为版本兜底输入，不进入组件列表（组件的口径是插件 / 全局包 / Git 扩展）。
 - 网页 / CLI：没有壳也没有运行时通道，第一条轴换成「Web 界面（npm 全局包）」，同样不会在组件里再出现一次。
-- 引擎（`@earendil-works/pi-coding-agent`）单独成轴：清单里有新版才给按钮；「机器上装了更新的全局 pi」只提示不按钮（`npm i -g pi@latest` 修不了服务正在跑的那份）。
+- 引擎（`@earendil-works/pi-coding-agent`）**不单开轴**：它和 claude / codex 引擎一样是「机器上装的一个包」，所以在组件抽屉里同住一行（`kind: "pi-core"`，标签同样是「引擎」）；它独有的运行态事实（服务实际加载的是随包自带那份，或机器上装了更新的全局 pi）作为该行的补充说明出现，只有清单里真有新版才给按钮（`npm i -g pi@latest` 修不了服务正在跑的那份）。清单里没有这一行但服务确实在用随包自带那份时，`resolveUpdateCenter()` 合成一行并给「安装全局引擎」入口。
 
 旧实现按 `inDesktopShell` 在两套 DOM 之间二选一，结果顶栏统计了 webui 行、面板又说「已是最新」，同屏自相矛盾（`updatesCount` 与面板结论不同源）。现在只留一个入口：顶栏 chip 打开 `UpdateModal`，其余位置不再各画一份。
 

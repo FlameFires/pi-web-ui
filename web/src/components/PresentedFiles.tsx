@@ -1,5 +1,6 @@
 import { memo, useEffect, useMemo, useState } from "react";
-import { FiCopy, FiDownload, FiExternalLink, FiEye, FiFolder, FiMaximize2 } from "react-icons/fi";
+import { LuCopy, LuDownload, LuExternalLink, LuEye, LuFolder, LuMaximize2 } from "react-icons/lu";
+import { HostIcon } from "../host-icon";
 import { useT } from "../i18n";
 import { appSend } from "../app-globals";
 import { appResourceCrossOrigin } from "../base-url";
@@ -86,7 +87,7 @@ export const PresentedFiles = memo(function PresentedFiles({
 								openFilePreviewList(previewList, idx >= 0 ? idx : focusIndex);
 							}}
 						>
-							<FiMaximize2 size={13} aria-hidden="true" />
+							<LuMaximize2 size={13} aria-hidden="true" />
 						</button>
 					)}
 				</div>
@@ -179,7 +180,7 @@ function PresentRow({
 		<div className={`present-item${missing ? " missing" : ""}`}>
 			<div className="present-item-head">
 				<span className="present-item-icon" aria-hidden="true">
-					{presentKindIcon(item.kind)}
+					<HostIcon name={presentKindIcon(item.kind)} />
 				</span>
 				<span className="present-item-name" title={itemTitle(item)}>
 					{item.name}
@@ -197,7 +198,7 @@ function PresentRow({
 								aria-label={t("previewFile")}
 								onClick={() => openFilePreviewList(previewList, previewIndex)}
 							>
-								<FiEye />
+								<LuEye />
 							</button>
 						)}
 						{isRemote ? (
@@ -208,7 +209,7 @@ function PresentRow({
 								rel="noreferrer noopener"
 								title={t("openInNewTab")}
 							>
-								<FiExternalLink />
+								<LuExternalLink />
 								<span>{t("openInNewTab")}</span>
 							</a>
 						) : (
@@ -218,7 +219,7 @@ function PresentRow({
 								title={t("fileOpenDefault")}
 								onClick={() => appSend({ type: "file_open_default", path: item.target })}
 							>
-								<FiExternalLink />
+								<LuExternalLink />
 								<span>{t("presentOpenLocal")}</span>
 							</button>
 						)}
@@ -230,7 +231,7 @@ function PresentRow({
 								aria-label={t("fileReveal")}
 								onClick={() => appSend({ type: "file_reveal", path: item.target })}
 							>
-								<FiFolder />
+								<LuFolder />
 							</button>
 						)}
 						<button
@@ -240,7 +241,7 @@ function PresentRow({
 							aria-label={t("downloadFile")}
 							onClick={download}
 						>
-							<FiDownload />
+							<LuDownload />
 						</button>
 						<button
 							type="button"
@@ -249,7 +250,7 @@ function PresentRow({
 							aria-label={t("copyPath")}
 							onClick={copyPath}
 						>
-							<FiCopy />
+							<LuCopy />
 						</button>
 					</>
 				)}

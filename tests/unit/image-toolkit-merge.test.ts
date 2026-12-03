@@ -93,11 +93,11 @@ function toolOf(host: any, name: string) {
 }
 
 describe("image-toolkit manifest 与插件注册", () => {
-	it("manifest 过校验且 catalog 记录同步，图标沿用 AI 生图图标（🎨）", () => {
+	it("manifest 过校验且 catalog 记录同步，图标是宿主词表名（palette）", () => {
 		const v = validatePluginManifest(manifest, "image-toolkit");
 		expect(v.errors).toEqual([]);
-		expect(manifest.version).toBe("0.2.10");
-		expect(manifest.icon).toBe("🎨");
+		expect(manifest.version).toBe("0.2.11");
+		expect(manifest.icon).toBe("palette");
 		expect(manifest.iconSvg).toContain('path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z"');
 		expect(manifest.permissions).toContain("tools");
 		expect(manifest.permissions).toContain("storage");
@@ -105,7 +105,7 @@ describe("image-toolkit manifest 与插件注册", () => {
 
 		const entry = catalog.find((e) => e.id === "image-toolkit");
 		expect(entry).toBeTruthy();
-		expect(entry?.icon).toBe("🎨");
+		expect(entry?.icon).toBe("palette");
 		expect(entry?.iconSvg).toBe(manifest.iconSvg);
 		expect(entry?.description).toContain("一体化 AI 生图与图像处理工作台");
 	});

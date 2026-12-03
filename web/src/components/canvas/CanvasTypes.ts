@@ -78,6 +78,7 @@ interface RoleMeta {
 	role: CanvasNodeRole;
 	label: string;
 
+	/** 宿主图标词表名（`web/src/host-icon.tsx`），渲染层一律走 `<HostIcon name={icon} />`。禁存 emoji / 组件。 */
 	icon: string;
 	group: "trigger" | "agent" | "logic" | "data" | "output";
 	blurb: string;
@@ -91,7 +92,7 @@ export function getRoleMetas(t: Translate): Record<CanvasNodeRole, RoleMeta> {
 			role: "trigger",
 			label: t("canvas.metadata.role.trigger.label"),
 
-			icon: "📋",
+			icon: "clipboard",
 			group: "trigger",
 			blurb: t("canvas.metadata.role.trigger.blurb"),
 			defaultInstruction: "",
@@ -101,7 +102,7 @@ export function getRoleMetas(t: Translate): Record<CanvasNodeRole, RoleMeta> {
 			role: "cron",
 			label: t("canvas.metadata.role.cron.label"),
 
-			icon: "⏰",
+			icon: "clock",
 			group: "trigger",
 			blurb: t("canvas.metadata.role.cron.blurb"),
 			defaultInstruction: "",
@@ -111,7 +112,7 @@ export function getRoleMetas(t: Translate): Record<CanvasNodeRole, RoleMeta> {
 			role: "webhook",
 			label: t("canvas.metadata.role.webhook.label"),
 
-			icon: "🪝",
+			icon: "webhook",
 			group: "trigger",
 			blurb: t("canvas.metadata.role.webhook.blurb"),
 			defaultInstruction: "",
@@ -121,7 +122,7 @@ export function getRoleMetas(t: Translate): Record<CanvasNodeRole, RoleMeta> {
 			role: "speech",
 			label: t("canvas.metadata.role.speech.label"),
 
-			icon: "🎙️",
+			icon: "mic",
 			group: "data",
 			blurb: t("canvas.metadata.role.speech.blurb"),
 			defaultInstruction: "",
@@ -131,7 +132,7 @@ export function getRoleMetas(t: Translate): Record<CanvasNodeRole, RoleMeta> {
 			role: "transform",
 			label: t("canvas.metadata.role.transform.label"),
 
-			icon: "🔄",
+			icon: "repeat",
 			group: "data",
 			blurb: t("canvas.metadata.role.transform.blurb"),
 			defaultInstruction: "",
@@ -141,7 +142,7 @@ export function getRoleMetas(t: Translate): Record<CanvasNodeRole, RoleMeta> {
 			role: "architect",
 			label: t("canvas.metadata.role.architect.label"),
 
-			icon: "🏛️",
+			icon: "landmark",
 			group: "agent",
 			blurb: t("canvas.metadata.role.architect.blurb"),
 			defaultInstruction:
@@ -152,7 +153,7 @@ export function getRoleMetas(t: Translate): Record<CanvasNodeRole, RoleMeta> {
 			role: "planner",
 			label: t("canvas.metadata.role.planner.label"),
 
-			icon: "🗺️",
+			icon: "map",
 			group: "agent",
 			blurb: t("canvas.metadata.role.planner.blurb"),
 			defaultInstruction:
@@ -163,7 +164,7 @@ export function getRoleMetas(t: Translate): Record<CanvasNodeRole, RoleMeta> {
 			role: "coder",
 			label: t("canvas.metadata.role.coder.label"),
 
-			icon: "💻",
+			icon: "laptop",
 			group: "agent",
 			blurb: t("canvas.metadata.role.coder.blurb"),
 			defaultInstruction:
@@ -174,7 +175,7 @@ export function getRoleMetas(t: Translate): Record<CanvasNodeRole, RoleMeta> {
 			role: "researcher",
 			label: t("canvas.metadata.role.researcher.label"),
 
-			icon: "🌐",
+			icon: "browser",
 			group: "agent",
 			blurb: t("canvas.metadata.role.researcher.blurb"),
 			defaultInstruction:
@@ -185,7 +186,7 @@ export function getRoleMetas(t: Translate): Record<CanvasNodeRole, RoleMeta> {
 			role: "writer",
 			label: t("canvas.metadata.role.writer.label"),
 
-			icon: "✍️",
+			icon: "pencil",
 			group: "agent",
 			blurb: t("canvas.metadata.role.writer.blurb"),
 			defaultInstruction:
@@ -196,7 +197,7 @@ export function getRoleMetas(t: Translate): Record<CanvasNodeRole, RoleMeta> {
 			role: "analyst",
 			label: t("canvas.metadata.role.analyst.label"),
 
-			icon: "📊",
+			icon: "chart",
 			group: "agent",
 			blurb: t("canvas.metadata.role.analyst.blurb"),
 			defaultInstruction:
@@ -207,7 +208,7 @@ export function getRoleMetas(t: Translate): Record<CanvasNodeRole, RoleMeta> {
 			role: "reviewer",
 			label: t("canvas.metadata.role.reviewer.label"),
 
-			icon: "🔍",
+			icon: "search",
 			group: "agent",
 			blurb: t("canvas.metadata.role.reviewer.blurb"),
 			defaultInstruction:
@@ -218,7 +219,7 @@ export function getRoleMetas(t: Translate): Record<CanvasNodeRole, RoleMeta> {
 			role: "tester",
 			label: t("canvas.metadata.role.tester.label"),
 
-			icon: "🧪",
+			icon: "flask",
 			group: "agent",
 			blurb: t("canvas.metadata.role.tester.blurb"),
 			defaultInstruction:
@@ -229,7 +230,7 @@ export function getRoleMetas(t: Translate): Record<CanvasNodeRole, RoleMeta> {
 			role: "devops",
 			label: t("canvas.metadata.role.devops.label"),
 
-			icon: "🚀",
+			icon: "rocket",
 			group: "agent",
 			blurb: t("canvas.metadata.role.devops.blurb"),
 			defaultInstruction:
@@ -240,7 +241,7 @@ export function getRoleMetas(t: Translate): Record<CanvasNodeRole, RoleMeta> {
 			role: "evaluator",
 			label: t("canvas.metadata.role.evaluator.label"),
 
-			icon: "⚖️",
+			icon: "scale",
 			group: "output",
 			blurb: t("canvas.metadata.role.evaluator.blurb"),
 			defaultInstruction:
@@ -251,7 +252,7 @@ export function getRoleMetas(t: Translate): Record<CanvasNodeRole, RoleMeta> {
 			role: "custom",
 			label: t("canvas.metadata.role.custom.label"),
 
-			icon: "🤖",
+			icon: "bot",
 			group: "agent",
 			blurb: t("canvas.metadata.role.custom.blurb"),
 			defaultInstruction: "",
@@ -262,7 +263,7 @@ export function getRoleMetas(t: Translate): Record<CanvasNodeRole, RoleMeta> {
 			role: "condition",
 			label: t("canvas.metadata.role.condition.label"),
 
-			icon: "🔀",
+			icon: "shuffle",
 			group: "logic",
 			blurb: t("canvas.metadata.role.condition.blurb"),
 			defaultInstruction: "",
@@ -272,7 +273,7 @@ export function getRoleMetas(t: Translate): Record<CanvasNodeRole, RoleMeta> {
 			role: "ai_judge",
 			label: t("canvas.metadata.role.ai_judge.label"),
 
-			icon: "🧠",
+			icon: "brain",
 			group: "logic",
 			blurb: t("canvas.metadata.role.ai_judge.blurb"),
 			defaultInstruction: "",
@@ -282,7 +283,7 @@ export function getRoleMetas(t: Translate): Record<CanvasNodeRole, RoleMeta> {
 			role: "loop",
 			label: t("canvas.metadata.role.loop.label"),
 
-			icon: "🔁",
+			icon: "repeat",
 			group: "logic",
 			blurb: t("canvas.metadata.role.loop.blurb"),
 			defaultInstruction: "",
@@ -292,7 +293,7 @@ export function getRoleMetas(t: Translate): Record<CanvasNodeRole, RoleMeta> {
 			role: "human",
 			label: t("canvas.metadata.role.human.label"),
 
-			icon: "🧑‍⚖️",
+			icon: "gavel",
 			group: "logic",
 			blurb: t("canvas.metadata.role.human.blurb"),
 			defaultInstruction: "",
@@ -302,7 +303,7 @@ export function getRoleMetas(t: Translate): Record<CanvasNodeRole, RoleMeta> {
 			role: "merge",
 			label: t("canvas.metadata.role.merge.label"),
 
-			icon: "🔗",
+			icon: "link",
 			group: "logic",
 			blurb: t("canvas.metadata.role.merge.blurb"),
 			defaultInstruction: "",
@@ -312,7 +313,7 @@ export function getRoleMetas(t: Translate): Record<CanvasNodeRole, RoleMeta> {
 			role: "subflow",
 			label: t("canvas.metadata.role.subflow.label"),
 
-			icon: "📦",
+			icon: "package",
 			group: "logic",
 			blurb: t("canvas.metadata.role.subflow.blurb"),
 			defaultInstruction: "Summarize the upstream deliverables into an input brief for the subflow.",
@@ -323,7 +324,7 @@ export function getRoleMetas(t: Translate): Record<CanvasNodeRole, RoleMeta> {
 			role: "tool",
 			label: t("canvas.metadata.role.tool.label"),
 
-			icon: "🛠️",
+			icon: "wrench",
 			group: "data",
 			blurb: t("canvas.metadata.role.tool.blurb"),
 			defaultInstruction:
@@ -334,7 +335,7 @@ export function getRoleMetas(t: Translate): Record<CanvasNodeRole, RoleMeta> {
 			role: "knowledge",
 			label: t("canvas.metadata.role.knowledge.label"),
 
-			icon: "📚",
+			icon: "library",
 			group: "data",
 			blurb: t("canvas.metadata.role.knowledge.blurb"),
 			defaultInstruction:
@@ -345,7 +346,7 @@ export function getRoleMetas(t: Translate): Record<CanvasNodeRole, RoleMeta> {
 			role: "code",
 			label: t("canvas.metadata.role.code.label"),
 
-			icon: "🧩",
+			icon: "boxes",
 			group: "data",
 			blurb: t("canvas.metadata.role.code.blurb"),
 			defaultInstruction:
@@ -356,7 +357,7 @@ export function getRoleMetas(t: Translate): Record<CanvasNodeRole, RoleMeta> {
 			role: "api",
 			label: t("canvas.metadata.role.api.label"),
 
-			icon: "🌍",
+			icon: "globe",
 			group: "data",
 			blurb: t("canvas.metadata.role.api.blurb"),
 			defaultInstruction:
@@ -367,7 +368,7 @@ export function getRoleMetas(t: Translate): Record<CanvasNodeRole, RoleMeta> {
 			role: "memory",
 			label: t("canvas.metadata.role.memory.label"),
 
-			icon: "🧠",
+			icon: "brain",
 			group: "data",
 			blurb: t("canvas.metadata.role.memory.blurb"),
 			defaultInstruction: "",
@@ -377,7 +378,7 @@ export function getRoleMetas(t: Translate): Record<CanvasNodeRole, RoleMeta> {
 			role: "end",
 			label: t("canvas.metadata.role.end.label"),
 
-			icon: "🏁",
+			icon: "flag",
 			group: "output",
 			blurb: t("canvas.metadata.role.end.blurb"),
 			defaultInstruction: "",
@@ -387,7 +388,7 @@ export function getRoleMetas(t: Translate): Record<CanvasNodeRole, RoleMeta> {
 			role: "pstack",
 			label: t("canvas.metadata.role.pstack.label"),
 
-			icon: "🥔",
+			icon: "flask",
 			group: "agent",
 			blurb: t("canvas.metadata.role.pstack.blurb"),
 			defaultInstruction:
@@ -398,7 +399,7 @@ export function getRoleMetas(t: Translate): Record<CanvasNodeRole, RoleMeta> {
 			role: "skill",
 			label: t("canvas.metadata.role.skill.label"),
 
-			icon: "✨",
+			icon: "sparkles",
 			group: "agent",
 			blurb: t("canvas.metadata.role.skill.blurb"),
 			defaultInstruction:
@@ -979,7 +980,7 @@ export function getRoleFields(t: Translate): Record<CanvasNodeRole, RoleField[]>
 				label: t("canvas.metadata.field.pstack.skill.label"),
 				kind: "select",
 				default: "poteto-mode",
-				options: getPstackSkills(t).map((s) => ({ value: s.id, label: `${s.icon} ${s.name} (${s.id})` })),
+				options: getPstackSkills(t).map((s) => ({ value: s.id, label: `${s.name} (${s.id})` })),
 				hint: t("canvas.metadata.field.pstack.skill.hint"),
 			},
 		],

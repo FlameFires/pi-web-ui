@@ -83,7 +83,7 @@ describe("extension_inventory 的 MCP 段 · core 引擎", () => {
 		const port = createCorePlugins({
 			agentDir: dirs.agentDir,
 			dataDir: dirs.dataDir,
-			version: "9.9.9",
+			piSdkVersion: "9.9.9",
 			emit: () => {},
 			isDisposed: () => false,
 			getCwd: () => dirs.cwd,

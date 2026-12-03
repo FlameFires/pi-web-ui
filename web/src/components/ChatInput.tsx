@@ -1,4 +1,4 @@
-import { Fragment, memo, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { FiList, FiSquare, FiPaperclip, FiArrowUp, FiBookOpen, FiMic, FiCamera, FiTarget } from "react-icons/fi";
 import type { FileSearchResult, GoalStatus, ModelInfo, ProviderKeyInfo, ProviderStatus } from "../types";
 import type { SlashCommandInfo, UiMessage, UiState } from "../types";
@@ -10,6 +10,7 @@ import {
 	shouldConfirmTemplateFill,
 	type TemplateFillChoice,
 } from "../composer-draft";
+import { HostIcon } from "../host-icon";
 import {
 	registerDraftSink,
 	registerFocusSink,
@@ -38,6 +39,7 @@ import { groupByAlign } from "../ui-slots";
 
 import { ModelThinking } from "./ModelThinking";
 import { SystemScreenshotButton } from "./SystemScreenshotButton";
+import { UiEntryMenuAnchor } from "../ui-entry-menu";
 import { groupMessageTargets } from "../device-group-messages";
 import { subscribeBotReference } from "../bot-reference";
 import { subscribeBotAiDraftMode } from "../bot-create";
@@ -1128,10 +1130,15 @@ export const ChatInput = memo(function ChatInput({
 			) : null,
 		"host:composer-send": renderActions(),
 	};
-	const renderComposerEntry = (it: import("../ui-slots").UiSlotEntry) => {
-		if (it.source === "host") return <Fragment key={it.id}>{composerHostNodes[it.id] ?? null}</Fragment>;
-		return renderPluginAction(it);
-	};
+	// 输入框工具栏的每个插槽条目都挂「右键 → 隐藏」（截图 / 模型 / 权限等），锚点不生成盒子，
+	// 手机端的 `> *` 布局规则不受影响。
+	const withEntryMenu = (it: import("../ui-slots").UiSlotEntry, node: ReactNode) => (
+		<UiEntryMenuAnchor key={it.id} entry={it}>
+			{node}
+		</UiEntryMenuAnchor>
+	);
+	const renderComposerEntry = (it: import("../ui-slots").UiSlotEntry) =>
+		withEntryMenu(it, it.source === "host" ? (composerHostNodes[it.id] ?? null) : renderPluginAction(it));
 
 	return (
 		<div
@@ -1214,7 +1221,9 @@ export const ChatInput = memo(function ChatInput({
 						onClick={(e) => e.stopPropagation()}
 					>
 						<div className="slash-help-head">
-							<span>⚡ {t("slashHelpTitle")}</span>
+							<span>
+								<HostIcon name="zap" /> {t("slashHelpTitle")}
+							</span>
 							<button type="button" className="btn" onClick={() => setShowHelp(false)}>
 								{t("close")}
 							</button>
@@ -1398,7 +1407,9 @@ export const ChatInput = memo(function ChatInput({
 									title={t("chatInputGroupTaskPlanModeTip")}
 									onClick={() => setGroupPlanOnly((prev) => !prev)}
 								>
-									<span className="group-plan-icon">📋</span>
+									<span className="group-plan-icon">
+										<HostIcon name="clipboard" />
+									</span>
 									<span className="group-plan-label">{t("chatInputGroupPlanOnly")}</span>
 								</button>
 							</div>
@@ -1408,7 +1419,7 @@ export const ChatInput = memo(function ChatInput({
 						<>
 							<div className="composer-tools-left">
 								{goalToggle}
-								{leadingActions.map(renderPluginAction)}
+								{leadingActions.map((it) => withEntryMenu(it, renderPluginAction(it)))}
 								{composerGroups.start.map(renderComposerEntry)}
 							</div>
 							{composerGroups.center.length > 0 && (
@@ -1420,7 +1431,7 @@ export const ChatInput = memo(function ChatInput({
 						<>
 							<div className="composer-tools-left">
 								{goalToggle}
-								{leadingActions.map(renderPluginAction)}
+								{leadingActions.map((it) => withEntryMenu(it, renderPluginAction(it)))}
 								<button
 									type="button"
 									className="btn attach-img"
@@ -1430,7 +1441,7 @@ export const ChatInput = memo(function ChatInput({
 								>
 									<FiPaperclip />
 								</button>
-								{pluginActions.start.map(renderPluginAction)}
+								{pluginActions.start.map((it) => withEntryMenu(it, renderPluginAction(it)))}
 								<button type="button" className="btn tpl-open" title={t("tpl.openPicker")} onClick={openPicker}>
 									<FiBookOpen />
 								</button>

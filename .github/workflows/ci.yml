@@ -149,14 +149,23 @@ jobs:
       - name: Build
         run: npm run build
 
-      - name: UI E2E (core, PR fast gate)
-        if: github.event_name == 'pull_request'
-        env:
-          KEEL_PLUGIN_CATALOG_URL: ""
-        run: node tests/e2e-ui/run.mjs 01-auth-and-boot 05-settings-and-extensions
+      - name: Browser Component & Sandbox (Vitest)
+        run: npm run test:browser
 
-      - name: UI E2E (full)
+      - name: Playwright E2E (core, PR fast gate)
+        if: github.event_name == 'pull_request'
+        run: npx playwright test tests/e2e-pw/auth-and-boot.spec.ts tests/e2e-pw/settings-and-extensions.spec.ts tests/e2e-pw/streaming-chat.spec.ts
+
+      - name: Playwright E2E (full)
         if: github.event_name != 'pull_request'
-        env:
-          KEEL_PLUGIN_CATALOG_URL: ""
-        run: node tests/e2e-ui/run.mjs
+        run: npm run test:e2e
+
+      - name: Upload Playwright report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            .scratch/playwright-report/
+            .scratch/test-results/
+          retention-days: 7

@@ -54,6 +54,7 @@ export interface LeftPanelProps {
 			| { type: "pin_session"; path: string; pinned: boolean }
 			| { type: "take_over_conversation"; owner: string; id: string }
 			| { type: "open_shared_conversation"; owner: string; id: string; readOnly?: boolean }
+			| { type: "open_scheduled_conversation"; taskId: string; conversationId?: string; sessionFile?: string }
 			| { type: "peek_elsewhere_question"; owner: string; id: string }
 			| { type: "make_dir"; path: string; setAsCwd?: boolean; name?: string },
 	) => boolean;
@@ -169,13 +170,7 @@ export function isRowUnread(
 	return false;
 }
 
-export function isEditableTarget(el: EventTarget | null): boolean {
-	const node = el instanceof HTMLElement ? el : null;
-	if (!node) return false;
-	const tag = node.tagName;
-	if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
-	return node.isContentEditable;
-}
+export { isEditableTarget } from "../../editable-target";
 
 /** 每个项目默认先渲染这么多条历史会话，其余靠「显示更多」逐页展开。 */
 export const SESSION_ROWS_DEFAULT = 5;

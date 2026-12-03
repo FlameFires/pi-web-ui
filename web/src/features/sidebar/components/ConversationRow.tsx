@@ -1,6 +1,7 @@
 import type { CSSProperties, Dispatch, MouseEvent, MutableRefObject, ReactNode, SetStateAction } from "react";
 import { FiCheck, FiEdit2, FiMoreVertical, FiX } from "react-icons/fi";
 import type { ConvRowItem } from "../../../conv-groups";
+import { HostIcon } from "../../../host-icon";
 import { useT } from "../../../i18n";
 import { nativeCliRowState } from "../../../native-cli";
 import type { ConversationSummary, EngineId, SessionSummary } from "../../../types";
@@ -33,6 +34,7 @@ export interface ConversationRowProps {
 		msg:
 			| { type: "switch_conversation"; id: string; engine?: EngineId }
 			| { type: "open_shared_conversation"; owner: string; id: string; readOnly?: boolean }
+			| { type: "open_scheduled_conversation"; taskId: string; conversationId?: string; sessionFile?: string }
 			| { type: "take_over_conversation"; owner: string; id: string }
 			| { type: "peek_elsewhere_question"; owner: string; id: string }
 			| { type: "dismiss_conversation"; id: string; withFinishedSubagents?: boolean; force?: boolean; owner?: string },
@@ -120,8 +122,11 @@ export function ConversationRow({
 		const isScheduler = Boolean(typeof elseOwner === "string" && elseOwner.startsWith("scheduler:"));
 		const isShared = (c as RowConv).independent === false;
 		const isSubagentRow = Boolean(c.isSubagent);
-		const canOpenDirectly = Boolean(elseOwner && elseConvId) && (isShared || isScheduler || isSubagentRow);
-		const canTakeover = Boolean(elseOwner && elseConvId) && !isScheduler && !isShared && !isSubagentRow;
+		// 子代理行没有单独的接管动作：点它 = 接管它的父对话（子代理随父对话一起搬）。
+		const subagentParentId = isSubagentRow ? ((c as RowConv).parentId ?? undefined) : undefined;
+		const canOpenDirectly = Boolean(elseOwner && elseConvId) && (isScheduler || isShared);
+		const canTakeover =
+			Boolean(elseOwner && elseConvId) && !isScheduler && (!isSubagentRow || Boolean(subagentParentId));
 		const canClick = canOpenDirectly || canTakeover;
 		const active = sharedConversationOwner === elseOwner && activeConversationId === elseConvId;
 		const isActuallyRunning = Boolean(c.isStreaming || hasStreaming || c.completionPending);
@@ -133,7 +138,7 @@ export function ConversationRow({
 				sessionId: c.sessionId,
 				sessionFile: c.sessionFile,
 			});
-		const confirming = !isShared && !isScheduler && !isSubagentRow && confirmTakeover === c.id;
+		const confirming = !isScheduler && !isSubagentRow && confirmTakeover === c.id;
 		const tooltip = isSubagentRow
 			? `${t("subagentBadge")}\n${c.cwd}`
 			: isShared
@@ -179,20 +184,20 @@ export function ConversationRow({
 					onClick={
 						canClick
 							? () => {
-									if (canOpenDirectly) {
+									if (isScheduler) {
+										// 定时任务的对话不进过户（报告要落回绑定的对话）：走面板那套「查看对话」。
 										panelSend({
-											type: "open_shared_conversation",
-											owner: elseOwner as string,
-											id: elseConvId as string,
-											...(isSubagentRow ? { readOnly: true } : {}),
+											type: "open_scheduled_conversation",
+											taskId: (elseOwner as string).replace(/^scheduler:/, ""),
+											conversationId: elseConvId as string,
 										});
 										return;
 									}
-									if (isPseudo) {
+									if (isSubagentRow || isPseudo) {
 										panelSend({
 											type: "take_over_conversation",
 											owner: elseOwner as string,
-											id: elseConvId as string,
+											id: (subagentParentId ?? elseConvId) as string,
 										});
 										return;
 									}
@@ -228,7 +233,7 @@ export function ConversationRow({
 						)}
 						{c.pinned && (
 							<span className="pin-badge" title={t("pinnedConversation")}>
-								📌
+								<HostIcon name="pin" />
 							</span>
 						)}
 						{c.isEphemeral && (
@@ -236,7 +241,16 @@ export function ConversationRow({
 								{t("newChatEphemeral")}
 							</span>
 						)}
-						{categoryTag && <span className={`category-badge-pill ${categoryTag.key}`}>{categoryTag.label}</span>}
+						{categoryTag && (
+							<span className={`category-badge-pill ${categoryTag.key}`}>
+								{categoryTag.key === "fork" && (
+									<>
+										<HostIcon name="fork" />{" "}
+									</>
+								)}
+								{categoryTag.label}
+							</span>
+						)}
 						{c.engine && c.engine !== "pi" && (
 							<span className="category-badge-pill engine">{c.engine.toUpperCase()}</span>
 						)}
@@ -492,7 +506,7 @@ export function ConversationRow({
 							<div className="conv-tags-row">
 								{c.pinned && (
 									<span className="pin-badge" title={t("pinnedConversation")}>
-										📌
+										<HostIcon name="pin" />
 									</span>
 								)}
 								{c.isEphemeral && (
@@ -500,7 +514,16 @@ export function ConversationRow({
 										{t("newChatEphemeral")}
 									</span>
 								)}
-								{categoryTag && <span className={`category-badge-pill ${categoryTag.key}`}>{categoryTag.label}</span>}
+								{categoryTag && (
+									<span className={`category-badge-pill ${categoryTag.key}`}>
+										{categoryTag.key === "fork" && (
+											<>
+												<HostIcon name="fork" />{" "}
+											</>
+										)}
+										{categoryTag.label}
+									</span>
+								)}
 								{c.agentPreset && c.agentPreset !== "standard" && (
 									<span className="category-badge-pill subagent" title={c.agentPreset}>
 										{presetNames?.[c.agentPreset] ?? c.agentPreset}

@@ -1,8 +1,14 @@
 // `background-task-notification` 的**归一单源**：服务端在任务状态变化时往转录落一条
 // `customType: "background-task-notification"` 的 custom 消息（`display: true`），
 // 正文是给人/模型看的文本，`details.job` 是同一时刻的**规范 job 行**（与工具回执同形）。
-// 这里只做两件事：把正文解析成结构化字段；把 `details` 快照归一成同一种条目形状。
-// 两个入口都是纯函数、都不抛错 —— 认不出来就返回 `null`，让原文照旧显示（别假装看懂了）。
+//
+// 本模块只做一件事：**载荷形状 → 条目**。它有两层：
+//   · 单形状归一原语（`parseBgTaskNotification` / `bgTaskFromJobRow` / `bgTaskFromSnapshot`）；
+//   · 形状分派（`bgTaskEntriesFromDetails` / `bgTaskEntriesFromNotice`）—— **唯一**一处决定
+//     「`details` 里哪一层是任务、正文要不要补字段」。聊天卡、底栏、面板都不许自己再判一次：
+//     曾经聊天卡自己调单入口版本（只认插件快照 + XML 正文），keel 的 `details.job` 就漏成了原文。
+//
+// 全部纯函数、都不抛错 —— 认不出来就返回 `null` / 空数组，让原文照旧显示（别假装看懂了）。
 import { BG_TASK_NOTIFICATION_TYPE } from "../../packages/keel/src/protocol-background.js";
 import type { BgTaskEntry } from "./bg-task-entry";
 import { normalizeBgTaskStatus } from "./bg-task-list";
@@ -152,23 +158,62 @@ export function bgTaskFromSnapshot(raw: unknown): BgTaskEntry | null {
 }
 
 /**
- * 一条 custom 消息 → 条目：快照优先（结构化、字段全），正文兜底（老版本插件只发正文）。
- * `text` 传消息正文，`details` 传消息 details。
+ * `details` → 条目列表（**形状分派的唯一一处**）：先认规范 job 行（`job` / `jobs`），
+ * 再认老插件快照（`task` / `tasks`）。顺序是有意的 —— 新转录里三种工具发的都是 job 行，
+ * 老转录里才有 `task/tasks` 那一套。判别只看**形状**，不看工具名：工具会改名，形状不会。
  */
-export function bgTaskFromMessage(text: string, details: unknown): BgTaskEntry | null {
-	const fromDetails = bgTaskFromSnapshot(details);
-	if (fromDetails) return mergeNotificationText(fromDetails, text);
-	return parseBgTaskNotification(text);
+export function bgTaskEntriesFromDetails(details: unknown): BgTaskEntry[] {
+	if (!details || typeof details !== "object" || Array.isArray(details)) return [];
+	const o = details as Record<string, unknown>;
+	const out: BgTaskEntry[] = [];
+	const single = bgTaskFromJobRow(o.job);
+	if (single) out.push(single);
+	if (Array.isArray(o.jobs)) {
+		for (const item of o.jobs) {
+			const entry = bgTaskFromJobRow(item);
+			if (entry) out.push(entry);
+		}
+	}
+	const legacy = bgTaskFromSnapshot(o.task);
+	if (legacy) out.push(legacy);
+	if (Array.isArray(o.tasks)) {
+		for (const item of o.tasks) {
+			const entry = bgTaskFromSnapshot(item);
+			if (entry) out.push(entry);
+		}
+	}
+	return out;
 }
 
 /** 快照里没有 `summary`/`guidance`，通知正文里有：补上，但**不覆盖**快照的权威字段。 */
-function mergeNotificationText(entry: BgTaskEntry, text: string): BgTaskEntry {
-	const parsed = parseBgTaskNotification(text);
-	if (!parsed) return entry;
+function mergeNotificationText(entry: BgTaskEntry, parsed: BgTaskEntry): BgTaskEntry {
 	return {
 		...entry,
 		...(entry.summary || !parsed.summary ? {} : { summary: parsed.summary }),
 		...(entry.guidance || !parsed.guidance ? {} : { guidance: parsed.guidance }),
 		...(entry.error || !parsed.error ? {} : { error: parsed.error }),
 	};
+}
+
+/**
+ * 一条通知消息（正文 + `details`）→ 条目列表。
+ *
+ * 1. `details` 里认得出任务就用它（权威字段）：先认包装形状（`job`/`jobs`/`task`/`tasks`），
+ *    再认「老插件把快照直接摊在 details 上」（没有那两层）；
+ * 2. 正文只补 `summary`/`guidance`/`error` —— 而且要贴到正文所指的那条（`<task-id>`）上，
+ *    不靠“取第一条”猜（`details.jobs` 可以是多条）；
+ * 3. `details` 里什么形状都不像（老版本插件只发正文）才退回解正文。
+ *
+ * keel 自己的通知正文是 `[Background job …]`（不是 XML）→ 解析返回 `null`，第 1 步原样返回。
+ */
+export function bgTaskEntriesFromNotice(text: string, details: unknown): BgTaskEntry[] {
+	const byShape = bgTaskEntriesFromDetails(details);
+	const flat = byShape.length > 0 ? null : bgTaskFromSnapshot(details);
+	const parsed = parseBgTaskNotification(text);
+	const byDetails = byShape.length > 0 ? byShape : flat ? [flat] : [];
+	if (!parsed) return byDetails;
+	if (byDetails.length === 0) return [parsed];
+	const at = byDetails.findIndex((entry) => entry.id === parsed.id);
+	if (at < 0) return byDetails;
+	return byDetails.map((entry, i) => (i === at ? mergeNotificationText(entry, parsed) : entry));
 }

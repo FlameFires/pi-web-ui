@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { resolveDefaultDataDir } from "../../shared/data-dir.js";
+import { isDefaultConversationTitle } from "../../packages/keel/src/conversation-rows.js";
 import type { DispatchSession, TerminalManagerLike } from "../engine-service.js";
 import { buildSnapshotProduct, SnapshotSinkSet } from "../snapshot-sinks.js";
 import type { SnapshotProduct } from "../snapshot-channel.js";
@@ -15,6 +16,7 @@ import type {
 	ClientMessage,
 	CommandDef,
 	ConversationSummary,
+	ElsewhereRunning,
 	ModelInfo,
 	PromptAttachment,
 	ServerMessage,
@@ -479,6 +481,12 @@ export class UniversalSession implements DispatchSession {
 	private readonly driverFactory?: DriverFactory;
 	private onRunEvent?: (event: PluginRunEvent) => void;
 	private onConversationChanged?: () => void;
+	/**
+	 * 别处持有方投影（宿主注入）：本引擎里**别的席位**还开着的对话。
+	 * 引擎自己那份 `conversations` 帧是逐席位的，没有这张表就永远看不到「同一引擎、另一个页面开着」的会话
+	 * （跨引擎页由 broker 合并，引擎内部这一层得自己补）。
+	 */
+	private readonly elsewhereProvider?: () => ElsewhereRunning[];
 	private readonly internalMcpUrl?: () => string | null;
 	private lastPluginConversationId = "";
 	private readonly subagentDrivers = new Map<string, BaseAgentDriver>();
@@ -511,6 +519,10 @@ export class UniversalSession implements DispatchSession {
 		onQuit?: () => boolean;
 		onRunEvent?: (event: PluginRunEvent) => void;
 		onConversationChanged?: () => void;
+		/** 别处持有方投影（宿主注入：本引擎里别的席位还开着的对话）。 */
+		elsewhere?: () => ElsewhereRunning[];
+		/** 这条对话是不是**别的席位**的当前对话（新席位开局不许默默落上去，否则两个页面同时写同一份）。 */
+		isHeldElsewhere?: (convId: string) => boolean;
 		internalMcpUrl?: () => string | null;
 	}) {
 		this.clientId = opts.clientId;
@@ -538,6 +550,7 @@ export class UniversalSession implements DispatchSession {
 		this.onQuit = opts.onQuit;
 		this.onRunEvent = opts.onRunEvent;
 		this.onConversationChanged = opts.onConversationChanged;
+		this.elsewhereProvider = opts.elsewhere;
 		this.internalMcpUrl = opts.internalMcpUrl;
 		this.askWaiter = createAskUserWaiter({
 			inbox: new InteractionInbox(() => {}),
@@ -565,7 +578,8 @@ export class UniversalSession implements DispatchSession {
 		this.updater = createUpdateChecker({
 			agentDir: this.agentDir,
 			dataDir: this.dataDir,
-			getVersion: () => getAppVersion(),
+			// 与 pi 引擎同口径：webui 行比 keel 自身版本（非 pi 引擎传 `includePiCore: false`）。
+			getAppVersion: () => getAppVersion(),
 			getCwd: () => this.cwd,
 			getLang: () => this.lang,
 			emit: (msg) => {
@@ -824,7 +838,17 @@ export class UniversalSession implements DispatchSession {
 			for (const conv of existing) {
 				this.conversations.set(conv.id, conv);
 			}
-			this.activeConvId = existing[0].id;
+			// 开局别默默落进别的页面正在用的那条（universal 席位的会话历史是共享的，最新那条常常正被别人
+			// 写着：直接落上去就是两个 writer）。有没人用的就落它，全被占着就开一条空对话——
+			// 「另一处」行里能看到被占的那条，需要时再接手。
+			const free = existing.find((c) => !c.isSubagent && !opts.isHeldElsewhere?.(c.id));
+			if (free) {
+				this.activeConvId = free.id;
+			} else {
+				const initialConv = this.createEmptyConversation("新对话");
+				this.activeConvId = initialConv.id;
+				this.conversations.set(initialConv.id, initialConv);
+			}
 		} else {
 			const initialConv = this.createEmptyConversation("新对话");
 			this.activeConvId = initialConv.id;
@@ -1261,9 +1285,9 @@ export class UniversalSession implements DispatchSession {
 		}, SNAPSHOT_INTERVAL_MS);
 	}
 
-	private static isDefaultTitle(title?: string): boolean {
-		const t = (title ?? "").trim();
-		return !t || t === "新对话" || t === "New chat" || t === "New Chat" || t === "对话" || t === "Chat";
+	/** 还没被命名的空白对话（跨页「另一处」行要不要透出，与左栏同一口径：单源在 `conversation-rows`）。 */
+	static isDefaultTitle(title?: string): boolean {
+		return isDefaultConversationTitle(title);
 	}
 
 	private static hasHistoryRow(c: UniversalConversation): boolean {
@@ -1281,6 +1305,54 @@ export class UniversalSession implements DispatchSession {
 
 	activeConversationId(): string {
 		return this.activeConvId;
+	}
+
+	/**
+	 * 本席位当下**持有**的对话（内存里那些）：跨页「另一处」行与过户的来源清单。
+	 * 只读投影：调用方不得改返回的对象。
+	 */
+	heldConversations(): readonly UniversalConversation[] {
+		return [...this.conversations.values()];
+	}
+
+	/** 这条会话在内存里还有活回合（正在跑 / 子代理还在流）。 */
+	heldConversationStreaming(convId: string): boolean {
+		const conv = this.conversations.get(convId);
+		return Boolean(conv && (this.activeTurns.has(conv.id) || conv.subagentStreaming));
+	}
+
+	/** 卡在这条会话上的问卷标题（有它就连空白对话也得在「另一处」里透出来）。 */
+	heldQuestionTitle(convId: string): string | undefined {
+		return this.askWaiter.pendingForSnapshot(convId)[0]?.questions[0]?.question;
+	}
+
+	/** 这条会话上此刻有没有等回答的问卷。 */
+	heldConversationHasQuestion(convId: string): boolean {
+		return this.askWaiter.pendingForSnapshot(convId).length > 0;
+	}
+
+	/** 让本席位的对话列表重推一次（别处过户后，各页的「另一处」行跟着刷新）。 */
+	republishConversations(): void {
+		if (this.disposed) return;
+		this.emitConversations();
+	}
+
+	/**
+	 * 接手一条**已从原席位放手**的对话：优先用内存里那份，否则从同一份会话存储读回来。
+	 * 只接同项目的：跨项目接手要迁整条项目态（`setCwd`），不在过户这条路径上做。
+	 */
+	async adoptHeldConversation(convId: string): Promise<boolean> {
+		if (this.disposed) return false;
+		const conv = this.conversations.get(convId) ?? this.store.loadConversation(this.cwd, convId);
+		if (!conv) return false;
+		if (normalizePathKey(conv.cwd ?? this.cwd) !== normalizePathKey(this.cwd)) return false;
+		conv.cwd = conv.cwd ?? this.cwd;
+		this.conversations.set(conv.id, conv);
+		this.activeConvId = conv.id;
+		this.emitConversations();
+		this.flushSnapshot(true);
+		void this.refreshSessions();
+		return true;
 	}
 
 	readConversationForPlugins(opts?: PluginConversationQuery): PluginConversationSnapshot | null {
@@ -1870,7 +1942,7 @@ export class UniversalSession implements DispatchSession {
 
 		if (!this.disposed && turn.followUpQueue.length > 0) {
 			const next = turn.followUpQueue.shift()!;
-			this.flushSnapshot(true);
+			this.flushSnapshot();
 			void this.prompt(next.text, next.attachments, undefined, conv);
 		}
 	}
@@ -2080,7 +2152,7 @@ export class UniversalSession implements DispatchSession {
 				await this.store.saveConversation(conv.cwd ?? this.cwd, conv);
 			}
 			this.emitConversations();
-			this.flushSnapshot(true);
+			this.flushSnapshot();
 			void this.refreshSessions();
 			await this.prompt(retryText, undefined, undefined, conv, context);
 			return;
@@ -2107,7 +2179,7 @@ export class UniversalSession implements DispatchSession {
 			await this.store.saveConversation(this.cwd, newConv);
 		}
 		this.emitConversations();
-		this.flushSnapshot(true);
+		this.flushSnapshot();
 		void this.refreshSessions();
 		onReady?.(newConv.id);
 		return true;
@@ -2164,7 +2236,7 @@ export class UniversalSession implements DispatchSession {
 			);
 		}
 		this.emitConversations();
-		this.flushSnapshot(true);
+		this.flushSnapshot();
 		void this.refreshSessions();
 	}
 
@@ -2173,7 +2245,7 @@ export class UniversalSession implements DispatchSession {
 		if (targetId) {
 			await this.switchConversation(targetId);
 		} else {
-			this.flushSnapshot(true);
+			this.flushSnapshot();
 		}
 		this.send({
 			type: "transition_progress",
@@ -2441,7 +2513,7 @@ export class UniversalSession implements DispatchSession {
 			await this.store.saveConversation(targetConv.cwd ?? this.cwd, targetConv);
 		}
 		this.emitConversations();
-		this.flushSnapshot(true);
+		this.flushSnapshot();
 		void this.refreshSessions();
 		this.emitNotice("info", "已回滚到指定历史位置", "Rolled back to message");
 	}
@@ -2464,7 +2536,7 @@ export class UniversalSession implements DispatchSession {
 		conv.updatedAt = Date.now();
 		await this.store.saveConversation(conv.cwd ?? this.cwd, conv);
 		this.emitConversations();
-		this.flushSnapshot(true);
+		this.flushSnapshot();
 		void this.refreshSessions();
 		this.emitNotice(
 			"info",
@@ -2515,7 +2587,7 @@ export class UniversalSession implements DispatchSession {
 		}
 		this.activeConvId = forkedConv.id;
 		this.emitConversations();
-		this.flushSnapshot(true);
+		this.flushSnapshot();
 		void this.refreshSessions();
 		this.emitNotice("info", "已从指定消息分叉新会话", "Forked new session from message");
 	}
@@ -2565,7 +2637,7 @@ export class UniversalSession implements DispatchSession {
 			await this.store.saveConversation(conv.cwd ?? this.cwd, conv);
 		}
 		this.emitConversations();
-		if (conv.messages.length > 0) this.flushSnapshot(true);
+		if (conv.messages.length > 0) this.flushSnapshot();
 		void this.refreshSessions();
 
 		await this.prompt(text, attachments, undefined, conv, context);
@@ -2642,7 +2714,13 @@ export class UniversalSession implements DispatchSession {
 			...(c.subagentType ? { agentPreset: c.subagentType } : {}),
 			...(c.subagentError ? { error: c.subagentError } : {}),
 		}));
-		this.send({ type: "conversations", conversations: convs, activeId: this.activeConvId });
+		const elsewhere = this.elsewhereProvider?.() ?? [];
+		this.send({
+			type: "conversations",
+			conversations: convs,
+			activeId: this.activeConvId,
+			...(elsewhere.length > 0 ? { elsewhere } : {}),
+		});
 		if (this.lastPluginConversationId !== this.activeConvId) {
 			this.lastPluginConversationId = this.activeConvId;
 			this.onConversationChanged?.();
@@ -3126,7 +3204,7 @@ export class UniversalSession implements DispatchSession {
 			if (targetModel && targetModel !== this.currentModel) {
 				void this.setModel(targetModel).catch(() => {});
 			}
-			this.flushSnapshot(true);
+			this.flushSnapshot();
 		} finally {
 			this.switchingProject = false;
 		}

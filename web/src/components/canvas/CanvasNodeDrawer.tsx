@@ -18,6 +18,7 @@ import {
 	speechProviderForMode,
 } from "./CanvasTypes";
 import { useT, useLocale } from "../../i18n";
+import { HostIcon } from "../../host-icon";
 import { formatCanvasMessage, getEdgeTypeLabels } from "./canvas-i18n";
 import { ModelThinking } from "../ModelThinking";
 import { UniversalPathPicker } from "../UniversalPathPicker";
@@ -177,7 +178,7 @@ export function CanvasNodeDrawer({
 					{installedSkills && installedSkills.length > 0 ? (
 						installedSkills.map((s) => (
 							<option key={s.name} value={s.name} title={s.description}>
-								📦 {s.name}
+								{s.name}
 								{s.description ? ` — ${s.description}` : ""}
 							</option>
 						))
@@ -186,7 +187,7 @@ export function CanvasNodeDrawer({
 							{t("canvas.skills.noneDetected")}
 						</option>
 					)}
-					{strVal && !installedSkills?.some((s) => s.name === strVal) && <option value={strVal}>📦 {strVal}</option>}
+					{strVal && !installedSkills?.some((s) => s.name === strVal) && <option value={strVal}>{strVal}</option>}
 				</select>
 			);
 		} else if (f.kind === "textarea") {
@@ -255,20 +256,20 @@ export function CanvasNodeDrawer({
 
 	const logKindLabel = (e: CanvasNodeLogEntry) =>
 		e.kind === "tool"
-			? "🔧 " + (e.toolName || t("canvas.drawer.eventTool"))
+			? e.toolName || t("canvas.drawer.eventTool")
 			: e.kind === "error"
-				? "❌ " + t("canvas.drawer.eventError")
+				? t("canvas.drawer.eventError")
 				: e.kind === "steer"
-					? "💬 " + t("canvas.drawer.eventSteer")
+					? t("canvas.drawer.eventSteer")
 					: e.kind === "handoff"
-						? "🔗 " + t("canvas.drawer.eventHandoff")
+						? t("canvas.drawer.eventHandoff")
 						: e.kind === "review"
-							? "🔍 " + t("canvas.drawer.eventReview")
+							? t("canvas.drawer.eventReview")
 							: e.kind === "prompt"
-								? "📝 " + t("canvas.drawer.eventPrompt")
+								? t("canvas.drawer.eventPrompt")
 								: e.kind === "done"
-									? "✅ " + t("canvas.drawer.eventDone")
-									: "ℹ️ " + t("canvas.drawer.eventSystem");
+									? t("canvas.drawer.eventDone")
+									: t("canvas.drawer.eventSystem");
 
 	useEffect(() => {
 		logScrollRef.current?.scrollTo({ top: logScrollRef.current.scrollHeight });
@@ -353,7 +354,9 @@ export function CanvasNodeDrawer({
 					}}
 				>
 					<div className="canvas-drawer-title-group">
-						<span className="canvas-drawer-role-icon">{roleMeta.icon}</span>
+						<span className="canvas-drawer-role-icon">
+							<HostIcon name={roleMeta.icon} />
+						</span>
 						<div>
 							<div style={{ display: "flex", alignItems: "center", gap: 8 }}>
 								<h3 className="canvas-drawer-title">{node.title}</h3>
@@ -619,7 +622,9 @@ export function CanvasNodeDrawer({
 							<div className="canvas-prompts-grid">
 								<div className="canvas-prompt-card">
 									<div className="canvas-prompt-card-header">
-										<h4 className="canvas-section-title">🎭 {t("canvas.nodeDrawer.systemPrompt")}</h4>
+										<h4 className="canvas-section-title">
+											<HostIcon name="feather" /> {t("canvas.nodeDrawer.systemPrompt")}
+										</h4>
 										<small style={{ color: "var(--text-faint)" }}>{t("canvas.nodeDrawer.definesIdentity")}</small>
 									</div>
 									<textarea
@@ -633,7 +638,9 @@ export function CanvasNodeDrawer({
 
 								<div className="canvas-prompt-card">
 									<div className="canvas-prompt-card-header">
-										<h4 className="canvas-section-title">🎯 {t("canvas.nodeDrawer.aIInstructionSavedWithGraph")}</h4>
+										<h4 className="canvas-section-title">
+											<HostIcon name="target" /> {t("canvas.nodeDrawer.aIInstructionSavedWithGraph")}
+										</h4>
 										<small style={{ color: "var(--text-faint)" }}>{t("canvas.nodeDrawer.definesTask")}</small>
 									</div>
 									<div className="canvas-variable-chips">
@@ -689,7 +696,9 @@ export function CanvasNodeDrawer({
 							{/* 节点材料（只读）：给模型看的清单由 server/material.ts 单源生成，这里只列路径指针 */}
 							{(node.materials?.length ?? 0) > 0 && (
 								<div className="canvas-drawer-section" style={{ marginTop: 8 }}>
-									<h4 className="canvas-section-title">📎 {t("openFiles")}</h4>
+									<h4 className="canvas-section-title">
+										<HostIcon name="attachment" /> {t("openFiles")}
+									</h4>
 									<ul style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 4 }}>
 										{(node.materials ?? []).map((path) => (
 											<li
@@ -707,7 +716,9 @@ export function CanvasNodeDrawer({
 							{/* 通用工作流控制参数：条件 / 循环 / 审批 / 工具 / API 等 */}
 							{visibleRoleFields(node.role, drawerCfg, t).length > 0 && (
 								<div className="canvas-drawer-section" style={{ marginTop: 8 }}>
-									<h4 className="canvas-section-title">⚙️ {t("canvas.nodeDrawer.nodeControlParameters")}</h4>
+									<h4 className="canvas-section-title">
+										<HostIcon name="settings" /> {t("canvas.nodeDrawer.nodeControlParameters")}
+									</h4>
 									<div className="canvas-role-fields-grid">
 										{visibleRoleFields(node.role, drawerCfg, t).map((f) => renderDrawerField(f))}
 									</div>
@@ -740,7 +751,7 @@ export function CanvasNodeDrawer({
 								<div className="canvas-summary-header">
 									<div style={{ display: "flex", alignItems: "center", gap: 10 }}>
 										<h4 className="canvas-section-title" style={{ fontSize: 14 }}>
-											🔍 {t("canvas.nodeDrawer.reviewGateDeliverable")}
+											<HostIcon name="search" /> {t("canvas.nodeDrawer.reviewGateDeliverable")}
 										</h4>
 										<span className={`status-badge status-${node.status}`}>
 											{STATUS_METAS[node.status]?.label ?? node.status}
@@ -764,7 +775,7 @@ export function CanvasNodeDrawer({
 								{node.status === "error" && node.error ? (
 									<div className="canvas-summary-error-box">
 										<p className="canvas-summary-text canvas-summary-error">
-											❌ {t("canvas.nodeDrawer.executionFailed")}
+											<HostIcon name="x" /> {t("canvas.nodeDrawer.executionFailed")}
 											{formatCanvasMessage(node.errorMessage, node.error, t)}
 										</p>
 										<div className="canvas-review-actions">
@@ -787,7 +798,7 @@ export function CanvasNodeDrawer({
 													border: "1px solid color-mix(in srgb, var(--amber, #f59e0b) 30%, transparent)",
 												}}
 											>
-												⚠️ {t("canvas.nodeDrawer.nodeIsExecutingANewTaskAboveIs")}
+												<HostIcon name="alert" /> {t("canvas.nodeDrawer.nodeIsExecutingANewTaskAboveIs")}
 											</div>
 										) : null}
 										<div className="canvas-summary-text">{node.lastOutputSummary}</div>
@@ -842,7 +853,7 @@ export function CanvasNodeDrawer({
 							<div className="canvas-contracts-grid">
 								<div className="canvas-contract-col">
 									<h4 className="canvas-section-title">
-										📥 {t("canvas.nodeDrawer.incomingContracts")}
+										<HostIcon name="inbox" /> {t("canvas.nodeDrawer.incomingContracts")}
 										<span className="canvas-section-badge">{incomingEdges.length}</span>
 									</h4>
 									{incomingEdges.length === 0 ? (
@@ -893,7 +904,7 @@ export function CanvasNodeDrawer({
 
 								<div className="canvas-contract-col">
 									<h4 className="canvas-section-title">
-										📤 {t("canvas.nodeDrawer.outgoingHandoffs")}
+										<HostIcon name="outbox" /> {t("canvas.nodeDrawer.outgoingHandoffs")}
 										<span className="canvas-section-badge">{outgoingEdges.length}</span>
 									</h4>
 									{outgoingEdges.length === 0 ? (
@@ -957,7 +968,9 @@ export function CanvasNodeDrawer({
 					{activeTab === "env" && (
 						<div className="canvas-tab-panel canvas-tab-panel-env">
 							<div className="canvas-env-section-card">
-								<h4 className="canvas-section-title">🧠 {t("canvas.nodeDrawer.modelThinkingBudget")}</h4>
+								<h4 className="canvas-section-title">
+									<HostIcon name="brain" /> {t("canvas.nodeDrawer.modelThinkingBudget")}
+								</h4>
 								<p className="canvas-tip" style={{ marginBottom: 10 }}>
 									{t("canvas.nodeDrawer.bindASpecificLLMModelAndThinkingLevel")}
 								</p>
@@ -979,7 +992,9 @@ export function CanvasNodeDrawer({
 							</div>
 
 							<div className="canvas-env-section-card">
-								<h4 className="canvas-section-title">📂 {t("canvas.nodeDrawer.workspaceSandboxIsolation")}</h4>
+								<h4 className="canvas-section-title">
+									<HostIcon name="folders" /> {t("canvas.nodeDrawer.workspaceSandboxIsolation")}
+								</h4>
 								<p className="canvas-tip" style={{ marginBottom: 10 }}>
 									{t("canvas.nodeDrawer.baseWorkingDirectoryForBashAndFileOperations")}
 								</p>
@@ -1105,7 +1120,7 @@ export function CanvasNodeDrawer({
 															onClick={() => onUpdate(node.id, { config: { ...node.config, skillName: s.name } })}
 															title={s.description}
 														>
-															📦 {s.name}
+															<HostIcon name="package" /> {s.name}
 														</button>
 													))
 												) : (
@@ -1124,7 +1139,8 @@ export function CanvasNodeDrawer({
 				<div className="canvas-drawer-footer">
 					<div className="canvas-drawer-footer-info">
 						<span style={{ fontSize: 11.5, color: "var(--text-faint)" }}>
-							📁 {node.cwd || "."} {node.useWorktree ? t("canvas.node.worktreeSummary") : ""}
+							<HostIcon name="folder" /> {node.cwd || "."}
+							{node.useWorktree ? ` ${t("canvas.node.worktreeSummary")}` : ""}
 						</span>
 					</div>
 					<div className="canvas-drawer-footer-actions">

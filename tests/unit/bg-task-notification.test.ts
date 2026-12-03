@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from "vitest";
 import {
-	bgTaskFromMessage,
+	bgTaskEntriesFromNotice,
 	bgTaskFromSnapshot,
 	isBgTaskNotificationText,
 	parseBgTaskNotification,
@@ -145,18 +145,36 @@ describe("bgTaskFromSnapshot", () => {
 	});
 });
 
-describe("bgTaskFromMessage", () => {
+describe("bgTaskEntriesFromNotice", () => {
 	it("details 优先，正文只补 summary/guidance/error", () => {
-		const task = bgTaskFromMessage(NOTIFICATION, snapshot({ status: "failed" }));
+		const [task] = bgTaskEntriesFromNotice(NOTIFICATION, snapshot({ status: "failed" }));
 		expect(task?.status).toBe("failed");
 		expect(task?.summary).toContain("build web");
 		expect(task?.guidance).toContain("bg_status");
 		expect(task?.error).toBe("tsc: <error> TS2304");
 	});
 
-	it("只有正文（老版本插件）时也能解析", () => {
-		const task = bgTaskFromMessage(NOTIFICATION, undefined);
+	it("老插件把快照直接摊在 details 上（没有 job/task 两层）也认", () => {
+		const [task] = bgTaskEntriesFromNotice("", snapshot({ status: "done" }));
 		expect(task?.id).toBe("b1a2b3c4");
+		expect(task?.status).toBe("completed");
+	});
+
+	it("只有正文（老版本插件）时也能解析", () => {
+		const [task] = bgTaskEntriesFromNotice(NOTIFICATION, undefined);
+		expect(task?.id).toBe("b1a2b3c4");
+	});
+
+	it("多任务载荷里，正文只贴到它自己指的那条（不靠「取第一条」猜）", () => {
+		const jobs = [
+			{ kind: "job", id: "a1", taskId: "job:a1", command: "npm run dev", status: "running" },
+			{ kind: "job", id: "b1a2b3c4", taskId: "job:b1a2b3c4", command: "npm run build", status: "failed" },
+		];
+		const entries = bgTaskEntriesFromNotice(NOTIFICATION, { jobs });
+		expect(entries.map((e) => e.id)).toEqual(["a1", "b1a2b3c4"]);
+		expect(entries[0].summary).toBeUndefined();
+		expect(entries[1].summary).toContain("build web");
+		expect(entries[1].guidance).toContain("bg_status");
 	});
 });
 

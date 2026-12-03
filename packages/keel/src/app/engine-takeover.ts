@@ -27,22 +27,25 @@ function isSubagentDescendant(candidate: Conversation, rootId: string, all: read
 /**
  * 跨客户端会话过户：将某客户端持有的主会话（连同其在跑的子代理）事务性移交给目标客户端。
  * 顺序：准备 → 插入 → 提交移除 → 激活目标。出错时完整回退来源持有权。
+ *
+ * 返回 `true` 只在「这条对话真的落到目标手里」时成立：调用方（组合根）据此决定要不要把
+ * 目标页面切到这台引擎 —— 失败/回滚时切过去就把用户丢到另一台引擎的空白对话里。
  */
 export async function executeTakeOverConversation(
 	deps: TakeoverDeps,
 	targetId: string,
 	ownerId: string,
 	convId: string,
-): Promise<void> {
+): Promise<boolean> {
 	const target = deps.runtimes.get(targetId);
-	if (!target) return;
+	if (!target) return false;
 	const fail = (text: string, textEn: string): void => {
 		deps.sendNotice(targetId, { type: "notice", level: "warning", text, textEn });
 	};
 
 	if (!ownerId || !convId) {
 		fail("过户目标不明确（缺 owner/id），请重试", "Takeover target unclear (missing owner/id), please retry.");
-		return;
+		return false;
 	}
 	if (ownerId === targetId) {
 		try {
@@ -50,14 +53,14 @@ export async function executeTakeOverConversation(
 			target.pushConversations();
 			target.publisher.flush({ forceFull: true });
 		} catch {}
-		return;
+		return true;
 	}
 	if (ownerId.startsWith("scheduler:")) {
 		fail(
 			"定时任务会话不支持过户 —— 报告会自动落回绑定的对话，可在后台任务面板查看进度",
 			"Scheduler sessions cannot be taken over — reports are saved to the bound conversation automatically; check progress in the Background Tasks panel.",
 		);
-		return;
+		return false;
 	}
 
 	const flightKey = `${ownerId}:${convId}`;
@@ -68,7 +71,7 @@ export async function executeTakeOverConversation(
 			text: "这条对话正在接管中，请稍候（不要重复点击）。",
 			textEn: "This conversation is already being taken over; please wait (do not click again).",
 		});
-		return;
+		return false;
 	}
 	deps.takeoverFlights.set(flightKey, Promise.resolve());
 
@@ -77,7 +80,7 @@ export async function executeTakeOverConversation(
 		if (!source) {
 			fail("对方会话已不存在，可从历史对话里直接打开", "The source session is gone; reopen it from History instead.");
 			deps.notifyExternalRunning();
-			return;
+			return false;
 		}
 
 		const conv = source.registry.get(convId);
@@ -87,14 +90,14 @@ export async function executeTakeOverConversation(
 				"That conversation is gone on the other side; the list refreshes shortly.",
 			);
 			deps.notifyExternalRunning();
-			return;
+			return false;
 		}
 		if (conv.meta.kind === "subagent") {
 			fail(
 				"只能过户主对话（子代理随主对话一起搬）",
 				"Only main conversations can be taken over (subagents move with their parent).",
 			);
-			return;
+			return false;
 		}
 
 		const allSourceConvs = source.registry.list();
@@ -212,6 +215,7 @@ export async function executeTakeOverConversation(
 				textEn: `"${conv.meta.title}" was moved to this page — pick up right where it left off.`,
 			});
 			deps.notifyExternalRunning();
+			return true;
 		} catch (err) {
 			console.error("[takeover] takeover failed, rolling back:", err);
 			if (targetWaiter && remappedAsks.length > 0) {
@@ -256,6 +260,7 @@ export async function executeTakeOverConversation(
 				`Takeover failed (${(err as Error).message}) — the conversation is back on the source page; retry there.`,
 			);
 			deps.notifyExternalRunning();
+			return false;
 		}
 	} finally {
 		deps.takeoverFlights.delete(flightKey);

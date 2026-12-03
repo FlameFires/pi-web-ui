@@ -20,7 +20,6 @@ import { type PluginSelectModel } from "../plugin-setting-options";
 import { useI18n } from "../i18n";
 import { pluginDisplayDescription, pluginDisplayName } from "../plugin-name";
 import { appSend } from "../app-globals";
-import { PluginIcon } from "../plugin-icon";
 import { hostEntryIcon } from "../host-icon";
 import { Modal } from "./Modal";
 import { PluginSettingsForm } from "./PluginSettingsForm";
@@ -29,18 +28,8 @@ import { excludeBuiltinModules } from "../../../server/builtin-modules";
 export type PluginFilterTab = "all" | "configurable" | "enabled" | "disabled";
 
 function PluginCardIcon({ plugin }: { plugin: UiPluginInfo }) {
-	if (plugin.iconSvg) {
-		return <PluginIcon iconSvg={plugin.iconSvg} />;
-	}
-	if (plugin.icon) {
-		if (!/[a-z]/i.test(plugin.icon)) {
-			return <span className="plugin-icon-glyph">{plugin.icon}</span>;
-		}
-		const named = hostEntryIcon({ icon: plugin.icon });
-		if (named) {
-			return <span className="plugin-mgr-named-icon">{named}</span>;
-		}
-	}
+	const icon = hostEntryIcon({ icon: plugin.icon, iconSvg: plugin.iconSvg });
+	if (icon) return <span className="plugin-mgr-named-icon">{icon}</span>;
 	if (plugin.view !== false) {
 		return <FiLayout className="plugin-mgr-fallback-icon" aria-hidden />;
 	}

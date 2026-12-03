@@ -33,7 +33,7 @@ export function useReversePagination({
 }: UseReversePaginationParams) {
 	const defaultPageSize = flowStream ? Math.max(240, keepRecentCount * 2) : Math.max(60, keepRecentCount * 2);
 	const earlierPageSize = flowStream ? 120 : 30;
-	const FIRST_PAINT_COUNT = 10;
+	const FIRST_PAINT_COUNT = 60;
 	const firstPaintSize = Math.min(defaultPageSize, FIRST_PAINT_COUNT);
 	const [visibleCount, setVisibleCount] = useState<number>(() => firstPaintSize);
 	const convKey = `${state.conversationId ?? ""}:${state.sessionFile ?? ""}`;

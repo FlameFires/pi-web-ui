@@ -12,6 +12,7 @@ import { GroupWebhooks } from "./GroupWebhooks";
 import { GroupRouterSettings, type GroupRouterConfig } from "./GroupRouterSettings";
 import { GroupWorkItems } from "./GroupWorkItems";
 import { useT } from "../i18n";
+import { HostIcon } from "../host-icon";
 
 export type GroupDrawerTab =
 	"blackboard" | "deliveries" | "transfers" | "canvas" | "presets" | "bots" | "webhooks" | "router" | "work-items";
@@ -84,42 +85,42 @@ export const GroupDrawer = memo(function GroupDrawer({
 	if (!isOpen) return null;
 
 	const titleMap: Record<GroupDrawerTab, { icon: string; title: string; badge?: number }> = {
-		router: { icon: "🧭", title: t("groupRouterLabel") },
-		"work-items": { icon: "🗂", title: t("groupDrawer.tabWorkItems") },
+		router: { icon: "compass", title: t("groupRouterLabel") },
+		"work-items": { icon: "folder-tree", title: t("groupDrawer.tabWorkItems") },
 		blackboard: {
-			icon: "📋",
+			icon: "clipboard",
 			title: t("groupDrawer.tabBlackboard"),
 			badge: detail?.room.blackboard?.version,
 		},
 		deliveries: {
-			icon: "📦",
+			icon: "package",
 			title: t("groupDrawer.tabDeliveries"),
 			badge: attentionCount > 0 ? attentionCount : conversations.length > 0 ? conversations.length : undefined,
 		},
 		transfers: {
-			icon: "📁",
+			icon: "folder",
 			title: t("deviceFileTransferTitle"),
 		},
 		canvas: {
-			icon: "🎨",
+			icon: "palette",
 			title: t("groupDrawer.tabCanvas"),
 		},
 		presets: {
-			icon: "🤖",
+			icon: "bot",
 			title: t("groupDrawer.tabPresets"),
 		},
 		bots: {
-			icon: "👥",
+			icon: "users",
 			title: t("groupDrawer.tabBots"),
 			badge: members.length,
 		},
 		webhooks: {
-			icon: "🔗",
+			icon: "link",
 			title: t("groupDrawer.tabWebhooks"),
 			badge: detail?.room.webhooks?.filter((w) => w.enabled).length,
 		},
 	};
-	const currentTitle = titleMap[activeTab] || { icon: "📦", title: t("groupDrawer.title") };
+	const currentTitle = titleMap[activeTab] || { icon: "package", title: t("groupDrawer.title") };
 
 	return (
 		<div className="group-drawer-overlay" role="dialog" aria-modal="true" aria-label={currentTitle.title}>
@@ -127,7 +128,9 @@ export const GroupDrawer = memo(function GroupDrawer({
 			<aside className="group-drawer-panel" onClick={(e) => e.stopPropagation()}>
 				<div className="group-drawer-header">
 					<div className="group-drawer-title-box">
-						<span className="group-drawer-title-icon">{currentTitle.icon}</span>
+						<span className="group-drawer-title-icon">
+							<HostIcon name={currentTitle.icon} />
+						</span>
 						<h3 className="group-drawer-title">{currentTitle.title}</h3>
 						{currentTitle.badge !== undefined && currentTitle.badge > 0 && (
 							<span
@@ -247,7 +250,9 @@ export const GroupDrawer = memo(function GroupDrawer({
 										<div className="grp-bot-info">
 											{bot.deviceName && (
 												<div className="grp-bot-device">
-													<span>🖥 {t("groupDrawer.botDevice")}</span>
+													<span>
+														<HostIcon name="desktop" /> {t("groupDrawer.botDevice")}
+													</span>
 													<code>{bot.deviceName}</code>
 												</div>
 											)}

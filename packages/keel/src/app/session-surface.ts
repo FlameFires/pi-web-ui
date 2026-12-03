@@ -38,6 +38,7 @@ import { resolveWorkspaceSessionDir } from "../remote-workspace.js";
 import { findTurnBaseEntryId, resolveEntry, undeletedContextEntries } from "../domains/turns/entries.js";
 import { createSandboxHandlers, type SandboxHandlers } from "../domains/sandbox/index.js";
 import type { SessionRegistry } from "./session-registry.js";
+import { openedMessageCount } from "./conversation-content.js";
 
 /** 重绑需要「开一份 / 释放一份」会话；缺省 = 会话实体未接（handler 同步抛）。 */
 export interface SessionSurfaceSessions {
@@ -220,7 +221,7 @@ export function createSessionSurface(options: SessionSurfaceOptions): SessionSur
 			const thinkingLevel = typeof session?.thinkingLevel === "string" ? session.thinkingLevel : undefined;
 			// CLI 账与状态在宿主那边：非 CLI 对话这里恒为 `undefined`（不编相位）。
 			const nativeCli = options.nativeCliOf?.(conv.id);
-			const messageCount = Array.isArray(session?.messages) ? session.messages.length : 0;
+			const messageCount = openedMessageCount(options.sessions, conv.id);
 			return {
 				id: conv.id,
 				title: conv.meta.title,

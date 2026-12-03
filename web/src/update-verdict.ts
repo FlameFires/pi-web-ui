@@ -14,11 +14,14 @@ import type { UpdateAllItem } from "./use-chat";
  * - `shell`   应用（Electron 安装包，主进程）
  * - `runtime` 运行时（**就是这份 pi-web-ui**：服务端 + 前端；桌面壳下走 L2 通道）
  * - `webui`   Web 界面（网页 / CLI 形态下的 npm 全局包；与 runtime 互斥，永不同屏）
- * - `core`    pi 引擎（@earendil-works/pi-coding-agent）
- * - 其余 `updatesAll` 项 → 组件（插件 / 全局包 / Git 扩展）
+ * - 其余 `updatesAll` 项 → 组件（插件 / 全局包 / Git 扩展 / **引擎**）
  *
  * 规则：**pi-web-ui 只出现一次**。桌面壳下它只占 runtime 轴，`updatesAll` 里那条
  * `kind: "webui"` 只作为版本兜底输入，不进入组件列表。
+ *
+ * pi 引擎（`@earendil-works/pi-coding-agent`）**不单开一条轴**：它和 claude / codex 引擎
+ * 一样是「机器上装的一个包」，所以同住组件列表；它独有的「服务实际加载的是哪一份」这条
+ * 运行态事实（`updatesSdk`）作为该行的补充说明，而不是第二条通道。
  */
 
 export type UpdateTone = "ok" | "warn" | "err" | "muted";
@@ -36,7 +39,7 @@ export type UpdateAxisState =
 	| "bundled"
 	| "disabled";
 
-export type UpdateAxisId = "shell" | "runtime" | "webui" | "core";
+export type UpdateAxisId = "shell" | "runtime" | "webui";
 
 export interface UpdateAxis {
 	id: UpdateAxisId;
@@ -58,6 +61,8 @@ export interface UpdateAxis {
 	checkedAt: number | null;
 	/** 该轴当前可执行的动作；`null` = 只能看，不能点。 */
 	action: UpdateAxisAction | null;
+	/** 走 npm 的轴知道自己更新的是哪个包（Web 界面 / npm-global 模式下的运行时）；其余为 null。 */
+	packageName: string | null;
 	/** 用户已「忽略此版本」：仍显示状态，但不计入 badge / 小黄点。 */
 	skipped?: boolean;
 }
@@ -90,8 +95,8 @@ export interface UpdateCenter {
 	} | null;
 	/** 通道轴，按「优先级 = 用户最该先处理的」排序。 */
 	axes: UpdateAxis[];
-	/** 组件（插件 / 全局包 / Git 扩展），已剔除 webui 与 pi-core。 */
-	components: UpdateAllItem[];
+	/** 组件（插件 / 全局包 / Git 扩展 / 引擎），已剔除 webui（它是轴）。 */
+	components: UpdateComponent[];
 	/** 可操作的更新项数量：顶栏 badge 与弹窗结论必须同源。 */
 	pendingCount: number;
 	/** 有任意「可下载 / 待安装 / 可更新」项时为 true：顶栏小黄点用它。 */
@@ -113,8 +118,11 @@ export interface UpdateCenterInput {
 	updatesSdk: { running: string; bundledInUse: boolean; newerInstalled: string | null } | null;
 }
 
-/** 不是「组件」的 kind：webui 归轴（避免与运行时重复），pi-core 单独成轴。 */
-const NON_COMPONENT_KINDS = new Set<UpdateAllItem["kind"]>(["webui", "pi-core"]);
+/** pi 引擎的包名（`pi-core` 行的唯一身份）。 */
+export const PI_CORE_PACKAGE = "@earendil-works/pi-coding-agent";
+
+/** 不是「组件」的 kind：webui 归轴（它就是 pi-web-ui 本体，避免与运行时重复）。 */
+const NON_COMPONENT_KINDS = new Set<UpdateAllItem["kind"]>(["webui"]);
 
 export function isComponentItem(item: UpdateAllItem): boolean {
 	return !NON_COMPONENT_KINDS.has(item.kind);
@@ -123,6 +131,28 @@ export function isComponentItem(item: UpdateAllItem): boolean {
 /** 组件是否有可执行的更新（出错 / 最新都不算）。 */
 export function componentActionable(item: UpdateAllItem): boolean {
 	return !item.error && !item.upToDate && Boolean(item.latest);
+}
+
+/** 一行补充说明（key + 变量；由渲染层取文案）。 */
+export interface UpdateHint {
+	key: MessageKey;
+	vars?: Record<string, string | number>;
+}
+
+/** 行内主按钮：`npm` = 全局 npm 更新；`install-global` = 清单里没有这条，但可以装个全局引擎。 */
+export type UpdateComponentButton = "npm" | "install-global";
+
+/**
+ * 组件行：插件 / 全局包 / Git 扩展 / 引擎。
+ *
+ * 只有数据、没有 DOM：哪一行能不能点、点了做什么，全由这里定，弹窗只照着画。
+ */
+export interface UpdateComponent {
+	item: UpdateAllItem;
+	/** 行内补充说明（目前只有 pi 引擎行有）。 */
+	hints: UpdateHint[];
+	/** `null` = 只能看不能点（已最新 / 检查失败）。 */
+	button: UpdateComponentButton | null;
 }
 
 function axisTone(state: UpdateAxisState): UpdateTone {
@@ -160,6 +190,7 @@ function shellAxis(desktop: DesktopUpdaterState | null): UpdateAxis | null {
 		errorCode: desktop.errorCode,
 		error: desktop.error,
 		checkedAt: desktop.checkedAt,
+		packageName: null,
 	};
 	// 便携版 / 开发态 / 无更新源：壳装不上，只能去发布页换包（不是「按钮禁用」，是根本没有按钮）。
 	if (desktop.mode === "manual") {
@@ -209,6 +240,7 @@ function runtimeAxis(runtime: DesktopRuntimeUpdaterState | undefined, input: Upd
 		errorCode: runtime.errorCode,
 		error: runtime.error,
 		checkedAt: runtime.checkedAt,
+		packageName: null,
 	};
 	if (!runtime.enabled) {
 		// npm-global 权威链下，桌面壳不再自更新 `<userData>/runtime`，运行时轴直接投影全局 npm 包的更新状态。
@@ -264,6 +296,8 @@ function webuiAxis(input: UpdateCenterInput): UpdateAxis | null {
 		errorCode: null,
 		error: update?.error ?? item?.error ?? null,
 		checkedAt: null,
+		// 服务端没报包名时退回已知的 npm 包名（`server/update-check.ts: WEBUI_PACKAGE`）。
+		packageName: item?.name ?? "keel-agent",
 	};
 	if (base.error) return { ...base, state: "error", tone: axisTone("error"), action: "check" };
 	if (update === null && !item) return { ...base, state: "checking", tone: axisTone("checking"), action: null };
@@ -273,44 +307,52 @@ function webuiAxis(input: UpdateCenterInput): UpdateAxis | null {
 	return { ...base, target: null, state: "latest", tone: axisTone("latest"), action: "check" };
 }
 
-function coreAxis(input: UpdateCenterInput): UpdateAxis | null {
-	const item = input.updatesAll?.find((entry) => entry.kind === "pi-core");
+/**
+ * pi 引擎行的补充说明（issue #321）。
+ *
+ * 这条行比的是**全局 pi**（`npm i -g` 更新的那份），而服务实际加载的可能是随包自带的副本，
+ * 也可能机器上已经装了更新的全局 pi 却没重启 —— 三种「对不上」的原因不同、能做的事也不同，
+ * 所以按条写清楚；只有「清单里真有新版」才会变成一个按钮（`npm i -g pi@latest` 修不了正在跑的那份）。
+ */
+function piCoreHints(item: UpdateAllItem | null, sdk: UpdateCenterInput["updatesSdk"]): UpdateHint[] {
+	const hints: UpdateHint[] = [];
+	if (item?.error) hints.push({ key: "piCoreUndetected" });
+	if (!sdk) return hints;
+	if (sdk.newerInstalled != null) {
+		hints.push({ key: "piCoreSplitRun", vars: { running: sdk.running } });
+		hints.push({ key: "piSdkSplitNote", vars: { running: sdk.running, installed: sdk.newerInstalled } });
+	}
+	// 「随包自带」只在清单里没有这条、或这条确实旧了时提醒：有行而且已是最新时不该再嗡一声。
+	if (sdk.bundledInUse && (!item || !item.upToDate)) {
+		hints.push({ key: "piSdkBundledNote", vars: { running: sdk.running } });
+	}
+	return hints;
+}
+
+/** `updatesAll` → 组件行；pi 引擎与 claude / codex 引擎排在同一条队伍里。 */
+function componentRows(input: UpdateCenterInput): UpdateComponent[] {
+	const rows: UpdateComponent[] = [];
+	let piCoreSeen = false;
+	for (const item of input.updatesAll ?? []) {
+		if (!isComponentItem(item)) continue;
+		if (item.kind !== "pi-core") {
+			rows.push({ item, hints: [], button: componentActionable(item) ? "npm" : null });
+			continue;
+		}
+		piCoreSeen = true;
+		rows.push({ item, hints: piCoreHints(item, input.updatesSdk), button: componentActionable(item) ? "npm" : null });
+	}
+	// 清单里没有 pi 引擎这一行（老服务端），但服务确实在用随包自带那份：
+	// 仍给一个「安装全局引擎」入口，否则这条信息无处可点。
 	const sdk = input.updatesSdk;
-	// 引擎有三种“该看一眼”的情形：清单里有新版；机器上装了比运行中更新的全局 pi；
-	// 当前用的是随包自带那份（可以装个全局引擎跟上）。
-	const split = sdk?.newerInstalled ?? null;
-	const bundledNoRow = !item && sdk?.bundledInUse === true;
-	if (!item && !split && !bundledNoRow) return null;
-	const current = item?.current ?? sdk?.running ?? null;
-	const target = item && !item.error && !item.upToDate ? item.latest : null;
-	const base: Omit<UpdateAxis, "state" | "tone" | "action"> = {
-		id: "core",
-		labelKey: "updatesAxisCore",
-		noteKey: "updatesAxisCoreNote",
-		current,
-		// 只有真能装的版本才当 target；“装了更新的全局 pi”只是提示，不变成一个可点按钮
-		// （`npm i -g pi@latest` 修不了服务正在跑的那份）。
-		target,
-		percent: 0,
-		transferred: 0,
-		total: 0,
-		bytesPerSecond: 0,
-		errorCode: null,
-		error: item?.error ?? null,
-		checkedAt: null,
-	};
-	if (item?.error) return { ...base, state: "error", tone: axisTone("error"), action: null };
-	if (target) return { ...base, state: "available", tone: axisTone("available"), action: "npm" };
-	// 没有 pi-core 行但有随包自带的引擎：给一个「安装全局引擎」入口（否则这条信息无处可点）。
-	const installEntry = !item && sdk?.bundledInUse ? "npm" : null;
-	return {
-		...base,
-		target: null,
-		state: "latest",
-		// split（装了更新的全局 pi）虽然是最新，但仍然是「需要处理」的 warn
-		tone: split ? "warn" : axisTone("latest"),
-		action: installEntry,
-	};
+	if (!piCoreSeen && sdk?.bundledInUse) {
+		rows.push({
+			item: { name: PI_CORE_PACKAGE, kind: "pi-core", current: sdk.running, latest: null, upToDate: true },
+			hints: [{ key: "piSdkBundledNote", vars: { running: sdk.running } }],
+			button: "install-global",
+		});
+	}
+	return rows;
 }
 
 /**
@@ -330,11 +372,8 @@ export function resolveUpdateCenter(input: UpdateCenterInput): UpdateCenter {
 		const webui = webuiAxis(input);
 		if (webui) axes.push(webui);
 	}
-	const core = coreAxis(input);
-	if (core) axes.push(core);
-
-	const components = (input.updatesAll ?? []).filter(isComponentItem);
-	const componentPending = components.filter(componentActionable).length;
+	const components = componentRows(input);
+	const componentPending = components.filter((row) => row.button === "npm").length;
 	// 轴上的「可操作」：可下载 / 待安装 / 可 npm 更新。错误与「手动」不算 badge 计数（没有可点的下一步）。
 	const axisPending = axes.filter(
 		(axis) =>

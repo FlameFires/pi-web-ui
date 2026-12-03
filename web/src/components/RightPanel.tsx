@@ -491,11 +491,15 @@ export const RightPanel = memo(function RightPanel({
 	const scmTabHidden = (uiRightPanelTabs ?? []).some((e) => e.id === "host:right-scm" && e.hidden);
 	const orderTabs = (tabs: SlotTab[]): SlotTab[] => {
 		const visible = (uiRightPanelTabs ?? []).filter((e) => !e.hidden);
-		if (visible.length === 0) return tabs;
-		const rank = new Map(visible.map((e, i) => [e.id, i] as const));
 		const hostId: Record<string, string> = { [FILES_TAB_ID]: "host:right-files", [SCM_TAB_ID]: "host:right-scm" };
+		const rank = new Map(visible.map((e, i) => [e.id, i] as const));
 		const key = (id: string) => rank.get(hostId[id] ?? id) ?? 1e9;
-		return [...tabs].sort((a, b) => key(a.id) - key(b.id));
+		// 标签右键 = 「隐藏」：给每个标签挂上对应插槽条目（宿主标签的 id 与条目 id 不同）。
+		const stamp = (tab: SlotTab): SlotTab => {
+			const entry = visible.find((e) => e.id === (hostId[tab.id] ?? tab.id));
+			return entry ? { ...tab, entry } : tab;
+		};
+		return [...tabs].sort((a, b) => key(a.id) - key(b.id)).map(stamp);
 	};
 
 	return (

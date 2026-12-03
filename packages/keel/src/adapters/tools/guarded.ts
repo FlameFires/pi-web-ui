@@ -1,6 +1,11 @@
 import {
 	createBashToolDefinition,
 	createEditToolDefinition,
+	createFindToolDefinition,
+	createGrepToolDefinition,
+	createLsToolDefinition,
+	createPowerShellToolDefinition,
+	createReadToolDefinition,
 	createWriteToolDefinition,
 } from "@earendil-works/pi-coding-agent";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
@@ -83,9 +88,12 @@ export function withBashAbortHandle(
 export function createGuardedBuiltinTools(
 	options: GuardedToolOptions & { remoteOpsOf?: RemoteSdkOperationsFactory },
 ): ToolDefinition[] {
-	// 远程工作区要用 SSH/SFTP 的文件操作（宿主注入）；非远程或没注入就走本地实现（老树同口径）。
+	// 远程工作区要用 SSH/SFTP 的文件与命令操作（宿主注入）；非远程或没注入就走本地实现（老树同口径）。
 	const remoteOps = options.remoteOpsOf?.(options.cwd);
-	const baseBash = createBashToolDefinition(options.cwd);
+	const baseBash = createBashToolDefinition(
+		options.cwd,
+		remoteOps?.bash ? { operations: remoteOps.bash as never } : undefined,
+	);
 	const bash: ToolDefinition = {
 		...(baseBash as ToolDefinition),
 		parameters: BASH_TOOL_PARAMETERS,
@@ -203,11 +211,40 @@ export function createGuardedBuiltinTools(
 				...(options.conversationId ? { conversationId: options.conversationId } : {}),
 			})
 		: (bash as ToolDefinition);
-	return [
+	const tools: ToolDefinition[] = [
 		withToolGuard(killableBash, { ...common, toolName: "bash" }),
 		withToolGuard(write as ToolDefinition, { ...common, toolName: "write" }),
 		withToolGuard(edit as ToolDefinition, { ...common, toolName: "edit" }),
 	];
+	if (remoteOps) {
+		if (remoteOps.read) {
+			const read = createReadToolDefinition(options.cwd, { operations: remoteOps.read as never });
+			tools.push(withToolGuard(read as ToolDefinition, { ...common, toolName: "read" }));
+		}
+		if (remoteOps.ls) {
+			tools.push(createLsToolDefinition(options.cwd, { operations: remoteOps.ls as never }) as ToolDefinition);
+		}
+		if (remoteOps.find) {
+			tools.push(createFindToolDefinition(options.cwd, { operations: remoteOps.find as never }) as ToolDefinition);
+		}
+		if (remoteOps.grepExecute) {
+			const grepExecute = remoteOps.grepExecute;
+			const baseGrep = createGrepToolDefinition(options.cwd);
+			tools.push({
+				...(baseGrep as ToolDefinition),
+				execute: async (_toolCallId, params) => {
+					const text = await grepExecute((params ?? {}) as Parameters<typeof grepExecute>[0]);
+					return { content: [{ type: "text", text }], details: undefined } as never;
+				},
+			});
+		}
+		if (remoteOps.bash) {
+			tools.push(
+				createPowerShellToolDefinition(options.cwd, { operations: remoteOps.bash as never }) as ToolDefinition,
+			);
+		}
+	}
+	return tools;
 }
 
 export const GUARDED_BUILTIN_NAMES = ["bash", "write", "edit"] as const;

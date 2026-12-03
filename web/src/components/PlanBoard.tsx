@@ -222,7 +222,7 @@ export function PlanBoard({ plan }: PlanBoardProps) {
 											{statusIcon(step.status)}
 										</button>
 
-										<div className="plan-board-row-body" onDoubleClick={() => startEdit(step)}>
+										<div className="plan-board-row-body" title={step.content} onDoubleClick={() => startEdit(step)}>
 											<span className="plan-board-row-idx">{idx + 1}.</span>
 											<span className="plan-board-row-text">{step.content}</span>
 										</div>

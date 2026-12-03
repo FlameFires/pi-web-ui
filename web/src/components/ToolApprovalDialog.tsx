@@ -7,6 +7,7 @@ import { renderHighlightedCommand } from "../bash-danger";
 import { isShellToolName } from "../tool-args";
 import { presentablePending } from "../pending-queue";
 import { questionWaitTime } from "../question-queue";
+import { HostIcon } from "../host-icon";
 import { useOverlayZIndex } from "../overlay-stack";
 import type { UiToolApproval } from "../types";
 import { PendingQueue } from "./PendingQueue";
@@ -45,7 +46,7 @@ export function ToolApprovalDialog({
 				if (item.conversationId)
 					appSend(
 						item.global && item.owner
-							? { type: "open_shared_conversation", owner: item.owner, id: item.conversationId }
+							? { type: "take_over_conversation", owner: item.owner, id: item.conversationId }
 							: { type: "switch_conversation", id: item.conversationId },
 					);
 			}}
@@ -166,13 +167,13 @@ function ApprovalDialog({ approval, onDefer }: ToolApprovalDialogProps & { onDef
 								fontWeight: 600,
 							}}
 						>
-							⚡ {t("codemodeNestedApprovalBadge")}
+							<HostIcon name="zap" /> {t("codemodeNestedApprovalBadge")}
 						</span>
 					)}
 					{approval.conversationTitle && <span className="tool-info-label">{approval.conversationTitle}</span>}
 					{approval.createdAt && questionWaitTime(approval.createdAt, now) && (
 						<span className="question-queue-wait" style={{ marginLeft: "auto" }}>
-							⏱ {questionWaitTime(approval.createdAt, now)}
+							<HostIcon name="clock" /> {questionWaitTime(approval.createdAt, now)}
 						</span>
 					)}
 					<button type="button" className="btn" onClick={onDefer}>
@@ -199,7 +200,7 @@ function ApprovalDialog({ approval, onDefer }: ToolApprovalDialogProps & { onDef
 								gap: 6,
 							}}
 						>
-							<span style={{ fontSize: 14 }}>⚡</span>
+							<HostIcon name="zap" />
 							<span>{t("codemodeNestedApprovalDesc")}</span>
 						</div>
 					)}

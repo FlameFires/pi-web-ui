@@ -220,7 +220,8 @@ describe("question queue compatibility and modes", () => {
 		);
 		expect(container.querySelector(".question-queue-dialog")).toBeNull();
 		click(container.querySelectorAll(".question-queue-actions button")[1]);
-		expect(sent).toEqual([{ type: "navigate_question", id: "queue-test" }]);
+		// 带 owner：命令行由「问卷持有方所在的引擎」路由（跨引擎也能跳过去）。
+		expect(sent).toEqual([{ type: "navigate_question", id: "queue-test", owner: "owner-a" }]);
 		expect(questionNavigation(request({ owner: undefined, rootConversationId: "root" }))).toEqual({
 			type: "switch_conversation",
 			id: "conversation-a",

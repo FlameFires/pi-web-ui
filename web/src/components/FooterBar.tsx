@@ -11,7 +11,6 @@ interface FooterBarProps {
 	chat: ChatState;
 	onOpenSettings?: () => void;
 	onViewChange?: (view: ViewName) => void;
-	onCreateCli?: (cwd?: string) => void;
 	onOpenGlobalSearch?: () => void;
 	onOpenBgTasks?: () => void;
 	/** 工作树浮层开着没有（它不再是一个 view）。 */
@@ -38,7 +37,6 @@ export function FooterBar({
 	onUiAction,
 	onOpenSettings,
 	onViewChange,
-	onCreateCli,
 	onOpenGlobalSearch,
 	onOpenBgTasks,
 	worktreesOpen = false,
@@ -79,7 +77,6 @@ export function FooterBar({
 				view={undefined}
 				worktreesOpen={worktreesOpen}
 				onViewChange={onViewChange}
-				onCreateCli={onCreateCli}
 				onOpenSettings={onOpenSettings}
 				onOpenGlobalSearch={onOpenGlobalSearch}
 				onOpenBgTasks={onOpenBgTasks}

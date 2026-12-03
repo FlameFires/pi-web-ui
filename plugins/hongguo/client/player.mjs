@@ -661,11 +661,18 @@ export function createPlayer(host, options = {}) {
 			renderControls();
 			try {
 				await video.play();
-			} catch {
-				if (version === playVersion) {
-					overlay.textContent = "";
+			} catch (error) {
+				if (version !== playVersion || destroyed) return;
+				overlay.textContent = "";
+				// 只有「自动播放被拦」才是「点一下就能看」；其余是媒体真出不来（源坏了 / 解码不了 /
+				// 请求被截断），必须如实报错 —— 否则用户按提示去点播放，点了没反应，只能以为坏了。
+				if (error?.name === "NotAllowedError") {
 					message(t("pressPlay"));
+					playGate();
+				} else {
+					message(t("videoLoadFailed"), true);
 				}
+				renderControls();
 			}
 		} catch (error) {
 			if (version !== playVersion || error.name === "AbortError" || destroyed) return;
@@ -673,6 +680,38 @@ export function createPlayer(host, options = {}) {
 			message(error.message, true);
 			renderControls();
 		}
+	}
+	/**
+	 * 自动播放被浏览器策略拦下时的兜底：屏幕中间给一个**真按钮**。
+	 *
+	 * 原来的做法只在状态栏写一句「点击视频播放按钮开始观看」，而播放器上唯一能点的只有
+	 * 原生控制条左下角那个小三角 —— 悬浮窗里几乎看不见，用户点了中间的提示文字毫无反应，
+	 * 就变成「有的能播、这部不行」。这里的点击是真实手势，`play()` 必然放行。
+	 */
+	function playGate() {
+		if (!overlay) return;
+		overlay.textContent = "";
+		const start = async () => {
+			overlay.textContent = "";
+			try {
+				await video.play();
+				message();
+			} catch {
+				message(t("videoLoadFailed"), true);
+			}
+		};
+		overlay.append(
+			el(
+				"div",
+				{ class: "hg-gate" },
+				button(icon("play"), start, {
+					class: "hg-gate-btn",
+					title: t("pressPlay"),
+					"aria-label": t("pressPlay"),
+				}),
+				el("div", { class: "hg-gate-hint", text: t("pressPlay") }),
+			),
+		);
 	}
 	function adjacent(offset) {
 		const index = state.episodes.findIndex((row) => row.id === state.current?.id);

@@ -10,6 +10,7 @@ import {
 	FiTrash2,
 	FiX,
 } from "react-icons/fi";
+import { HostIcon } from "../../host-icon";
 import { useT } from "../../i18n";
 import { TipButton } from "../../components/HintTip.js";
 import { deleteRemoteProfile, requestRemoteTrustHost } from "../../remote-ssh-client";
@@ -90,7 +91,9 @@ export function RemoteSshBrowserTab({ mode, projectNameDraft, setProjectNameDraf
 				<div className="cwd-ssh-form">
 					{profiles.length > 0 && (
 						<>
-							<div className="cwd-ssh-profiles-title">📋 {t("sshSavedProfiles")}</div>
+							<div className="cwd-ssh-profiles-title">
+								<HostIcon name="clipboard" /> {t("sshSavedProfiles")}
+							</div>
 							{profiles.map((p) => (
 								<div
 									key={p.name}
@@ -332,7 +335,11 @@ export function RemoteSshBrowserTab({ mode, projectNameDraft, setProjectNameDraf
 							</div>
 						</div>
 					)}
-					{sshError && <div style={{ color: "var(--red)", fontSize: "11px", padding: "2px 0" }}>⚠️ {sshError}</div>}
+					{sshError && (
+						<div style={{ color: "var(--red)", fontSize: "11px", padding: "2px 0" }}>
+							<HostIcon name="alert" /> {sshError}
+						</div>
+					)}
 
 					<button
 						type="button"
@@ -349,7 +356,7 @@ export function RemoteSshBrowserTab({ mode, projectNameDraft, setProjectNameDraf
 					<div className="cwd-ssh-probe-box">
 						<div className="cwd-ssh-probe-header">
 							<span>
-								🌐 {sshUser}@{sshHost} ({remoteSystem?.os} {remoteSystem?.arch})
+								<HostIcon name="browser" /> {sshUser}@{sshHost} ({remoteSystem?.os} {remoteSystem?.arch})
 							</span>
 							<button
 								type="button"
@@ -366,19 +373,24 @@ export function RemoteSshBrowserTab({ mode, projectNameDraft, setProjectNameDraf
 
 						<div style={{ display: "flex", gap: "6px", flexWrap: "wrap", fontSize: "10px" }}>
 							<span className={`cwd-ssh-tool-badge ${remoteTools?.git.installed ? "ok" : "missing"}`}>
-								Git: {remoteTools?.git.installed ? "✓" : "✗"}
+								{"Git: "}
+								<HostIcon name={remoteTools?.git.installed ? "check" : "x"} />
 							</span>
 							<span className={`cwd-ssh-tool-badge ${remoteTools?.node.installed ? "ok" : "missing"}`}>
-								Node: {remoteTools?.node.installed ? "✓" : "✗"}
+								{"Node: "}
+								<HostIcon name={remoteTools?.node.installed ? "check" : "x"} />
 							</span>
 							<span className={`cwd-ssh-tool-badge ${remoteTools?.bash.installed ? "ok" : "missing"}`}>
-								Bash: {remoteTools?.bash.installed ? "✓" : "✗"}
+								{"Bash: "}
+								<HostIcon name={remoteTools?.bash.installed ? "check" : "x"} />
 							</span>
 						</div>
 
 						{suggestedTools.length > 0 && (
 							<div className="cwd-ssh-install-box">
-								<div>⚠️ {t("directoryBrowser.remoteToolsMissing")}</div>
+								<div>
+									<HostIcon name="alert" /> {t("directoryBrowser.remoteToolsMissing")}
+								</div>
 								<div style={{ display: "flex", gap: "6px", marginTop: "2px" }}>
 									<button
 										type="button"
@@ -386,7 +398,13 @@ export function RemoteSshBrowserTab({ mode, projectNameDraft, setProjectNameDraf
 										disabled={installingTool}
 										onClick={() => void handleInstallTool(suggestedTools[0])}
 									>
-										{installingTool ? t("sshInstalling") : `⚡ ${t("sshInstallTool")} ${suggestedTools[0]}`}
+										{installingTool ? (
+											t("sshInstalling")
+										) : (
+											<>
+												<HostIcon name="zap" /> {t("sshInstallTool")} {suggestedTools[0]}
+											</>
+										)}
 									</button>
 									<button type="button" className="cwd-choose-btn" onClick={() => setSuggestedTools([])}>
 										{t("sshSkipAndBrowse")}
@@ -511,7 +529,7 @@ export function RemoteSshBrowserTab({ mode, projectNameDraft, setProjectNameDraf
 											}
 										}}
 									>
-										{item.type === "dir" ? <FiFolder /> : <span>📄</span>}
+										{item.type === "dir" ? <FiFolder /> : <HostIcon name="file" />}
 										<span className="cwd-name">{item.name}</span>
 									</button>
 									{item.type === "dir" && (

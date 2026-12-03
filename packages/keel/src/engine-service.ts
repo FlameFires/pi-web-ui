@@ -426,6 +426,12 @@ export interface EngineService {
 	): Promise<DispatchSession>;
 	detach(clientId: string, send: (msg: ServerMessage) => void): void;
 	get(clientId: string): DispatchSession | undefined;
+	/**
+	 * 这个客户端**握着**这条对话吗（跨客户端路由的判据）。
+	 * 一条连接会同时挂在多台引擎上（各一份席位），只有真持有那条对话的引擎能过户它。
+	 * 缺省 = 不支持这条判据，调用方退回「有该客户端的第一个引擎」。
+	 */
+	holdsConversation?(clientId: string, convId: string): boolean;
 	disposeAll(): Promise<void>;
 	recordInterruptedRuns(): void;
 	noteSocketOpen(): void;
@@ -500,9 +506,11 @@ export interface EngineService {
 		scope?: "once" | "category" | "all",
 		owner?: string,
 	): boolean;
-	takeOverConversation?(targetId: string, ownerId: string, convId: string): Promise<void>;
+	/** 跨客户端过户；返回 `true` = 对话真的落到目标手里（组合根据此把目标页切到本引擎）。 */
+	takeOverConversation?(targetId: string, ownerId: string, convId: string): Promise<boolean>;
 	peekElsewhereQuestion?(targetId: string, ownerId: string, convId: string): Promise<void>;
-	navigateQuestion?(targetId: string, id: string): Promise<void>;
+	/** 跳到问卷所在对话；`ownerId` 是问卷持有方（有它就按持有者引擎路由，不传则在本引擎内扫）。 */
+	navigateQuestion?(targetId: string, id: string, ownerId?: string): Promise<void>;
 	answerElsewhereQuestion?(
 		targetId: string,
 		ownerId: string,

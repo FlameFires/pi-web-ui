@@ -8,6 +8,7 @@ import { requestJson } from "../api-client";
 import { openFilePreview } from "../file-preview-bridge";
 import { useI18n, useT } from "../i18n";
 import { appSend } from "../app-globals";
+import { HostIcon } from "../host-icon";
 import { buildUiSlots, withPluginViewItems, type UiSlotEntry } from "../ui-slots";
 import { Modal } from "./Modal";
 import { PluginPage } from "./PluginPage";
@@ -453,7 +454,7 @@ export function BgTasksModal({
 													aria-pressed={!!s.keep}
 													onClick={() => appSend({ type: "set_bg_keep", port: s.port ?? 0, keep: !s.keep })}
 												>
-													📌
+													<HostIcon name="pin" />
 												</button>
 											)}
 											{isJob && !finishedJob && (

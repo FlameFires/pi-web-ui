@@ -1,3 +1,4 @@
+import { HostIcon } from "../host-icon";
 import { useMemo, useState } from "react";
 import { FiCheck, FiCopy, FiGitBranch, FiLayers, FiTerminal, FiUsers, FiZap } from "react-icons/fi";
 import { closeToolInspector } from "../tool-inspector-state";
@@ -111,36 +112,37 @@ export function parseSubagentData(
 	return out;
 }
 
+/** 角色徽标：`icon` 是宿主图标词表名（见 `web/src/host-icon.tsx`），渲染层用 `<HostIcon />` 画。 */
 function getRoleBadge(type: string | undefined, t: Translate): { icon: string; label: string; desc: string } {
 	const normalized = (type || "").toLowerCase();
 	switch (normalized) {
 		case "review":
 			return {
-				icon: "⚖️",
+				icon: "scale",
 				label: t("subagentInspector.roleReviewLabel"),
 				desc: t("subagentInspector.roleReviewDesc"),
 			};
 		case "implement":
 			return {
-				icon: "🛠️",
+				icon: "wrench",
 				label: t("subagentInspector.roleImplementLabel"),
 				desc: t("subagentInspector.roleImplementDesc"),
 			};
 		case "explore":
 			return {
-				icon: "🔍",
+				icon: "search",
 				label: t("subagentInspector.roleExploreLabel"),
 				desc: t("subagentInspector.roleExploreDesc"),
 			};
 		case "test":
 			return {
-				icon: "🧪",
+				icon: "flask",
 				label: t("subagentInspector.roleTestLabel"),
 				desc: t("subagentInspector.roleTestDesc"),
 			};
 		default:
 			return {
-				icon: "👥",
+				icon: "users",
 				label: t("subagentInspector.roleGeneralLabel"),
 				desc: t("subagentInspector.roleGeneralDesc"),
 			};
@@ -498,14 +500,14 @@ export function SubagentInspectorView({
 						className={`subagent-mode-btn${activeTab === "spawn" ? " active" : ""}`}
 						onClick={() => setActiveTab("spawn")}
 					>
-						🚀 {t("subagentInspector.tabMission")}
+						<HostIcon name="rocket" /> {t("subagentInspector.tabMission")}
 					</button>
 					<button
 						type="button"
 						className={`subagent-mode-btn${activeTab === "result" ? " active" : ""}`}
 						onClick={() => setActiveTab("result")}
 					>
-						📋 {t("subagentInspector.tabResult")}
+						<HostIcon name="clipboard" /> {t("subagentInspector.tabResult")}
 					</button>
 				</div>
 
@@ -519,7 +521,9 @@ export function SubagentInspectorView({
 				<div className="subagent-hud-card accent">
 					<span className="subagent-hud-label">{t("subagentInspector.roleTypeLabel")}</span>
 					<span className="subagent-hud-val">
-						<span>{roleMeta.icon}</span>
+						<span>
+							<HostIcon name={roleMeta.icon} />
+						</span>
 						<span>{data.type || "general"}</span>
 					</span>
 					<span className="subagent-hud-sub">
@@ -691,7 +695,9 @@ export function SubagentInspectorView({
 
 			<div className="subagent-action-dock">
 				<div className="subagent-dock-tip">
-					<span>💡</span>
+					<span>
+						<HostIcon name="bulb" />
+					</span>
 					<span>{targetConvId ? t("subagentInspector.dockTipBound") : t("subagentInspector.dockTipUnbound")}</span>
 				</div>
 

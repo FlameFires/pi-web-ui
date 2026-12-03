@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createElement, memo, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { JSX } from "react";
 import ReactMarkdown from "react-markdown";
 import type { PluggableList } from "unified";
@@ -26,6 +26,7 @@ import type { FenceRenderContext } from "../plugin-loader";
 import { useT } from "../i18n";
 import { PluginFenceBlock } from "./PluginFenceBlock";
 import { openFilePreview } from "../file-preview-bridge";
+import { HostIcon } from "../host-icon";
 import { openImageLightbox } from "../image-lightbox-bridge";
 import { appResourceCrossOrigin, appResourceUrl } from "../base-url";
 import { isMobileRuntime } from "../mobile-runtime";
@@ -148,7 +149,7 @@ function MdLink({ node: _node, href, children, ...rest }: JSX.IntrinsicElements[
 				}}
 			>
 				<span className="file-pill-icon" aria-hidden="true">
-					📄
+					<HostIcon name="file" />
 				</span>
 				<span className="file-pill-name">{fileName}</span>
 			</button>
@@ -277,7 +278,7 @@ const PlainCodeBlock = memo(function PlainCodeBlock({ children, ...props }: JSX.
 								{i + 1}
 							</span>
 						)}
-						<code className="code-line-body">{nodes}</code>
+						{createElement("code", { className: "code-line-body" }, ...nodes)}
 					</div>
 				))}
 			</pre>

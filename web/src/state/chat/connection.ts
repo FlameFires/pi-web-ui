@@ -3,7 +3,7 @@ import { setAppGlobals, type AppSendContext } from "../../app-globals";
 import { CANVAS_LIST_EVENT } from "../../canvas-mentions";
 import { receiveCompactedMessages } from "../../compacted-history-state";
 import { syncKnownInlineMarkers } from "../../components/Message";
-import { recordUserPrompt } from "../../conversation-order";
+import { loadConversationOrderFromServer, recordUserPrompt } from "../../conversation-order";
 import { earlierPageNeedsResync } from "../../history-window";
 import type { MessageKey } from "../../i18n/catalog";
 import { isMobileRuntime } from "../../mobile-runtime";
@@ -200,6 +200,7 @@ export function openChatSocket(deps: ConnectionDeps): void {
 					resendUnconfirmedAnswers();
 				}
 				requestState(ws);
+				void loadConversationOrderFromServer();
 				ws.send(JSON.stringify({ type: "list_files" } satisfies ClientMessage));
 				ws.send(JSON.stringify({ type: "list_models" } satisfies ClientMessage));
 				ws.send(JSON.stringify({ type: "list_commands" } satisfies ClientMessage));

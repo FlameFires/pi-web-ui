@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { FiEdit2, FiPlus, FiRotateCcw, FiSend, FiTrash2, FiX } from "react-icons/fi";
+import { LuPencil, LuPlus, LuRotateCcw, LuSend, LuTrash2, LuX } from "react-icons/lu";
+import { HostIcon, hostIconNode } from "../host-icon";
 import { useT, type Translate } from "../i18n";
 import { randomUuid } from "../uuid";
 import { apiFetch } from "../api-client";
@@ -48,7 +49,7 @@ const BUILTIN_DEFS: BuiltinDef[] = [
 	{
 		id: "clarify",
 		command: "clarify",
-		icon: "🎯",
+		icon: "target",
 		titleKey: "tpl.sk.clarify",
 		descKey: "tpl.sk.clarify.desc",
 		promptKey: "tpl.sk.clarify.prompt",
@@ -56,7 +57,7 @@ const BUILTIN_DEFS: BuiltinDef[] = [
 	{
 		id: "to-plan",
 		command: "plan",
-		icon: "📋",
+		icon: "clipboard",
 		titleKey: "tpl.sk.toplan",
 		descKey: "tpl.sk.toplan.desc",
 		promptKey: "tpl.sk.toplan.prompt",
@@ -64,7 +65,7 @@ const BUILTIN_DEFS: BuiltinDef[] = [
 	{
 		id: "implement",
 		command: "tdd",
-		icon: "🧪",
+		icon: "flask",
 		titleKey: "tpl.sk.implement",
 		descKey: "tpl.sk.implement.desc",
 		promptKey: "tpl.sk.implement.prompt",
@@ -72,7 +73,7 @@ const BUILTIN_DEFS: BuiltinDef[] = [
 	{
 		id: "code-review",
 		command: "review",
-		icon: "🧹",
+		icon: "broom",
 		titleKey: "tpl.sk.codeview",
 		descKey: "tpl.sk.codeview.desc",
 		promptKey: "tpl.sk.codeview.prompt",
@@ -80,7 +81,7 @@ const BUILTIN_DEFS: BuiltinDef[] = [
 	{
 		id: "pr-review",
 		command: "pr-review",
-		icon: "🔍",
+		icon: "search",
 		titleKey: "tpl.sk.prreview",
 		descKey: "tpl.sk.prreview.desc",
 		promptKey: "tpl.sk.prreview.prompt",
@@ -88,7 +89,7 @@ const BUILTIN_DEFS: BuiltinDef[] = [
 	{
 		id: "diagnosing-bugs",
 		command: "debug",
-		icon: "🐛",
+		icon: "bug",
 		titleKey: "tpl.sk.debug",
 		descKey: "tpl.sk.debug.desc",
 		promptKey: "tpl.sk.debug.prompt",
@@ -96,7 +97,7 @@ const BUILTIN_DEFS: BuiltinDef[] = [
 	{
 		id: "resolving-merge-conflicts",
 		command: "merge",
-		icon: "🔀",
+		icon: "shuffle",
 		titleKey: "tpl.sk.merge",
 		descKey: "tpl.sk.merge.desc",
 		promptKey: "tpl.sk.merge.prompt",
@@ -104,7 +105,7 @@ const BUILTIN_DEFS: BuiltinDef[] = [
 	{
 		id: "prototype",
 		command: "spike",
-		icon: "🔬",
+		icon: "microscope",
 		titleKey: "tpl.sk.prototype",
 		descKey: "tpl.sk.prototype.desc",
 		promptKey: "tpl.sk.prototype.prompt",
@@ -112,7 +113,7 @@ const BUILTIN_DEFS: BuiltinDef[] = [
 	{
 		id: "research",
 		command: "research",
-		icon: "📚",
+		icon: "library",
 		titleKey: "tpl.sk.research",
 		descKey: "tpl.sk.research.desc",
 		promptKey: "tpl.sk.research.prompt",
@@ -306,7 +307,7 @@ export function TemplateProvider({ children, currentModelId }: { children: React
 			.filter((s) => isFullTemplate(s) && !isBuiltinId(s.id))
 			.map((s) => ({
 				id: s.id,
-				icon: s.icon ?? "📌",
+				icon: s.icon ?? "pin",
 				title: s.title ?? "",
 				desc: s.desc ?? "",
 				command: typeof s.command === "string" ? s.command : "",
@@ -328,7 +329,7 @@ export function TemplateProvider({ children, currentModelId }: { children: React
 			setIsNew(true);
 			setEditing({
 				id: randomUuid(),
-				icon: "📌",
+				icon: "pin",
 				title: "",
 				desc: "",
 				prompt: "",
@@ -502,7 +503,7 @@ export function EmptyTemplateCards() {
 				))}
 				<button type="button" className="empty-template add" onClick={() => openEdit()} title={t("tpl.add")}>
 					<span className="empty-template-icon">
-						<FiPlus />
+						<LuPlus />
 					</span>
 					<span className="empty-template-main">
 						<span className="empty-template-title">{t("tpl.add")}</span>
@@ -512,7 +513,7 @@ export function EmptyTemplateCards() {
 			</div>
 			<div className="empty-templates-foot">
 				<button type="button" className="empty-templates-reset" onClick={toggleReset}>
-					<FiRotateCcw />
+					<LuRotateCcw />
 					{resetConfirm ? t("tpl.resetConfirm") : t("tpl.reset")}
 				</button>
 			</div>
@@ -536,7 +537,9 @@ function TemplateCard({
 	const t = useT();
 	return (
 		<button type="button" className="empty-template" title={title} onClick={onFill}>
-			<span className="empty-template-icon">{tpl.icon}</span>
+			<span className="empty-template-icon">
+				<HostIcon name={resolveTemplateIcon(tpl.icon)} />
+			</span>
 			<span className="empty-template-main">
 				<span className="empty-template-title">{tpl.title}</span>
 				<span className="empty-template-desc">{tpl.desc}</span>
@@ -550,7 +553,7 @@ function TemplateCard({
 					onEdit();
 				}}
 			>
-				<FiEdit2 />
+				<LuPencil />
 			</span>
 		</button>
 	);
@@ -590,7 +593,7 @@ function PickerModal({
 					<div className="template-picker-head">
 						<span className="template-picker-title">{t("tpl.pickerTitle")}</span>
 						<button type="button" className="btn template-modal-close" title={t("close")} onClick={onClose}>
-							<FiX />
+							<LuX />
 						</button>
 					</div>
 					<div className="template-picker-hint">{t("tpl.pickerHint")}</div>
@@ -609,7 +612,7 @@ function PickerModal({
 						))}
 						<button type="button" className="empty-template add" onClick={onNew} title={t("tpl.add")}>
 							<span className="empty-template-icon">
-								<FiPlus />
+								<LuPlus />
 							</span>
 							<span className="empty-template-main">
 								<span className="empty-template-title">{t("tpl.add")}</span>
@@ -620,7 +623,7 @@ function PickerModal({
 				</div>
 				<div className="template-picker-foot">
 					<button type="button" className="empty-templates-reset" onClick={onResetToggle}>
-						<FiRotateCcw />
+						<LuRotateCcw />
 						{resetConfirm ? t("tpl.resetConfirm") : t("tpl.reset")}
 					</button>
 				</div>
@@ -629,23 +632,30 @@ function PickerModal({
 	);
 }
 
+/** 可选的模板图标：宿主图标词表名（`host-icon.tsx` 单源），渲染成 SVG，不再存 emoji。 */
 const COMMON_TEMPLATE_ICONS = [
-	"📌",
-	"🚀",
-	"⚡",
-	"📝",
-	"🔍",
-	"🛠️",
-	"🎯",
-	"💡",
-	"🤖",
-	"🌐",
-	"📦",
-	"🎨",
-	"🐛",
-	"🧪",
-	"✨",
+	"pin",
+	"rocket",
+	"zap",
+	"notebook",
+	"search",
+	"wrench",
+	"target",
+	"bulb",
+	"bot",
+	"browser",
+	"package",
+	"palette",
+	"bug",
+	"flask",
+	"sparkles",
 ];
+
+/** 老数据里存的是 emoji（历史模板）→ 认不出就退回默认钉住。 */
+function resolveTemplateIcon(icon: string | undefined): string {
+	const s = (icon ?? "").trim();
+	return hostIconNode(s) === undefined ? "pin" : s.toLowerCase();
+}
 
 function EditModal({
 	storageError,
@@ -701,7 +711,7 @@ function EditModal({
 		onSave({
 			id: editing.id,
 			command,
-			icon: editing.icon.trim() || "📌",
+			icon: editing.icon.trim() || "pin",
 			title,
 			desc: editing.desc.trim(),
 			prompt,
@@ -778,23 +788,26 @@ function EditModal({
 							title={t("tpl.fieldIcon")}
 							onClick={() => setShowIconPicker((prev) => !prev)}
 						>
-							<span className="template-modal-icon">{editing.icon || "📌"}</span>
+							<span className="template-modal-icon">
+								<HostIcon name={resolveTemplateIcon(editing.icon)} />
+							</span>
 						</button>
 
 						{showIconPicker && (
 							<div className="template-icon-dropdown">
 								<div className="template-icon-grid">
-									{COMMON_TEMPLATE_ICONS.map((emoji) => (
+									{COMMON_TEMPLATE_ICONS.map((name) => (
 										<button
-											key={emoji}
+											key={name}
 											type="button"
-											className={`template-icon-opt ${editing.icon === emoji ? "active" : ""}`}
+											className={`template-icon-opt ${resolveTemplateIcon(editing.icon) === name ? "active" : ""}`}
+											title={name}
 											onClick={() => {
-												onDraft({ ...editing, icon: emoji });
+												onDraft({ ...editing, icon: name });
 												setShowIconPicker(false);
 											}}
 										>
-											{emoji}
+											<HostIcon name={name} />
 										</button>
 									))}
 								</div>
@@ -802,8 +815,8 @@ function EditModal({
 									<input
 										className="template-icon-custom-input"
 										value={editing.icon}
-										maxLength={4}
-										placeholder="Emoji"
+										maxLength={24}
+										placeholder={t("tpl.fieldIconPh")}
 										onChange={(e) => onDraft({ ...editing, icon: e.target.value })}
 									/>
 								</div>
@@ -820,7 +833,7 @@ function EditModal({
 					</div>
 
 					<button type="button" className="btn template-modal-close" title={t("close")} onClick={onClose}>
-						<FiX />
+						<LuX />
 					</button>
 				</div>
 
@@ -912,7 +925,7 @@ function EditModal({
 								title={t("tpl.removeTip")}
 								onClick={onRemove}
 							>
-								<FiTrash2 /> {t("tpl.remove")}
+								<LuTrash2 /> {t("tpl.remove")}
 							</button>
 						)}
 						{!isNew && !isBuiltin && (
@@ -922,7 +935,7 @@ function EditModal({
 								title={t("tpl.deleteTip")}
 								onClick={onRemove}
 							>
-								<FiTrash2 /> {t("tpl.delete")}
+								<LuTrash2 /> {t("tpl.delete")}
 							</button>
 						)}
 					</div>
@@ -934,7 +947,7 @@ function EditModal({
 							{t("tpl.fill")}
 						</button>
 						<button type="button" className="btn template-btn send" onClick={onSend} title={t("tpl.sendTip")}>
-							<FiSend /> {t("tpl.sendNow")}
+							<LuSend /> {t("tpl.sendNow")}
 						</button>
 					</div>
 				</div>

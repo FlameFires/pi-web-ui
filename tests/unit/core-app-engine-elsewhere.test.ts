@@ -8,13 +8,23 @@ import {
 	listExternalRunning,
 } from "../../packages/keel/src/app/engine-elsewhere.js";
 import { findSessionOwner as findPortOwner } from "../../packages/keel/src/app/engine-coordination.js";
+import { findAdoptableOrphan } from "../../packages/keel/src/app/engine-orphans.js";
 
 const WORK = resolve("/fake/work");
 const HELD = resolve("/fake/work/sessions/held.jsonl");
 
 /** 只喂 `registry.list()`：占用查询与「别处」列表读的就是这一份事实。 */
-function runtimeOf(convs: readonly Conversation[]): ClientRuntime {
-	return { registry: { list: () => [...convs] } } as unknown as ClientRuntime;
+function runtimeOf(convs: readonly Conversation[], messages: ReadonlyMap<string, number> = new Map()): ClientRuntime {
+	return {
+		registry: { list: () => [...convs] },
+		// 会话实体（SDK）窄面：只看「这条对话接上会话之后有几条消息」。没给的 id = 会话没接上。
+		sessions: {
+			get: (id: string) => {
+				const count = messages.get(id);
+				return count === undefined ? undefined : { session: { messages: new Array(count).fill({}) } };
+			},
+		},
+	} as unknown as ClientRuntime;
 }
 
 function conv(init: { id?: string; title?: string; sessionFile?: string; running?: boolean } = {}): Conversation {
@@ -94,6 +104,76 @@ describe("findSessionOwner · 转录占用查询（单源 = app/engine-elsewhere
 			clientId: source?.ownerId,
 			conversationId: source?.conversationId,
 		});
+	});
+});
+
+describe("listExternalRunning · 空白新对话不出「另一处」行（sessionFile 只是开会话时预定的路径）", () => {
+	const depsOf = (
+		runtimes: Map<string, ClientRuntime>,
+		sockets: ReadonlyMap<string, Set<FrameSender>>,
+		offlineSince: ReadonlyMap<string, number> = new Map(),
+	) => ({ runtimes, sockets, offlineSince });
+
+	it("已经落了空白转录（只有 sessionFile + 0 条消息）的离线残骸不出行", () => {
+		const blank = resolve("/fake/work/sessions/blank.jsonl");
+		const runtimes = new Map<string, ClientRuntime>([
+			["test-page", runtimeOf([conv({ title: "新对话", sessionFile: blank })], new Map([["c-1", 0]]))],
+		]);
+
+		const rows = listExternalRunning(depsOf(runtimes, new Map(), new Map([["test-page", Date.now()]])), "B", 60_000);
+		expect(rows).toEqual([]);
+	});
+
+	it("同一条对话一旦有真消息就照常出行（空白判定只看消息，不看标题或转录路径）", () => {
+		const blank = resolve("/fake/work/sessions/blank.jsonl");
+		const runtimes = new Map<string, ClientRuntime>([
+			["A", runtimeOf([conv({ title: "新对话", sessionFile: blank })], new Map([["c-1", 2]]))],
+		]);
+
+		const rows = listExternalRunning(depsOf(runtimes, new Map([["A", socketSet()]])), "B", 60_000);
+		expect(rows).toHaveLength(1);
+		expect(rows[0]).toMatchObject({ owner: "A", convId: "c-1" });
+	});
+
+	it("会话没接上（只剩注册表行）时仍按转录路径判断，别把落过盘的历史对话当空白", () => {
+		const runtimes = new Map<string, ClientRuntime>([["A", runtimeOf([conv({ title: "新对话", sessionFile: HELD })])]]);
+
+		const rows = listExternalRunning(depsOf(runtimes, new Map([["A", socketSet()]])), "B", 60_000);
+		expect(rows).toHaveLength(1);
+	});
+
+	it("卡着问卷的空白对话照样出行（有东西在等用户回答）", () => {
+		const blank = resolve("/fake/work/sessions/blank.jsonl");
+		const runtimes = new Map<string, ClientRuntime>([
+			["A", runtimeOf([conv({ title: "新对话", sessionFile: blank })], new Map([["c-1", 0]]))],
+		]);
+
+		const rows = listExternalRunning(
+			{ ...depsOf(runtimes, new Map([["A", socketSet()]])), hasQuestionOf: () => true },
+			"B",
+			60_000,
+		);
+		expect(rows).toHaveLength(1);
+		expect(rows[0]).toMatchObject({ hasQuestion: true });
+	});
+});
+
+describe("findAdoptableOrphan · 空白残留不算「有工作会话要恢复」", () => {
+	const find = (run: ClientRuntime) => findAdoptableOrphan(new Map([["old", run]]), new Map(), "B");
+
+	it("空白新对话落了 sessionFile 也不认领（否则新页面抢回空壳还弹「已恢复」）", () => {
+		const run = runtimeOf([conv({ title: "新对话", sessionFile: HELD })], new Map([["c-1", 0]]));
+		expect(find(run)).toBeNull();
+	});
+
+	it("有消息 / 在跑 / 改过标题的仍然认领", () => {
+		expect(find(runtimeOf([conv({ title: "新对话", sessionFile: HELD })], new Map([["c-1", 3]])))).not.toBeNull();
+		expect(find(runtimeOf([conv({ title: "新对话", sessionFile: HELD, running: true })]))).not.toBeNull();
+		expect(find(runtimeOf([conv({ title: "fix login" })]))).not.toBeNull();
+	});
+
+	it("会话没接上时按转录路径认领（落过盘的历史对话不丢）", () => {
+		expect(find(runtimeOf([conv({ title: "新对话", sessionFile: HELD })]))).not.toBeNull();
 	});
 });
 

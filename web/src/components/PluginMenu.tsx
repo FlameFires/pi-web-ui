@@ -9,7 +9,7 @@ import {
 import { createPortal } from "react-dom";
 import { FiBox, FiMenu, FiPackage } from "react-icons/fi";
 import { PiPushPinFill, PiPushPinSlash } from "react-icons/pi";
-import { PluginIcon } from "../plugin-icon";
+import { hostEntryIcon } from "../host-icon";
 import { useI18n } from "../i18n";
 import { useFloatingPanel } from "../use-floating-panel";
 import { excludeBuiltinModules } from "../../../server/builtin-modules";
@@ -114,7 +114,6 @@ export function PluginMenu({
 	const renderPluginRow = (p: PluginMenuRow, isExtGroup: boolean) => {
 		const noView = p.view === false || !!p.error;
 		const pinned = !noView && pinnedIds.has(p.id);
-		const glyph = p.iconSvg ? undefined : p.icon && !/[a-z]/i.test(p.icon) ? p.icon : undefined;
 
 		return (
 			<div
@@ -177,11 +176,7 @@ export function PluginMenu({
 					title={p.error ?? (noView ? t("pluginMenuNoView") : p.name)}
 					onClick={() => onOpenView(p.id)}
 				>
-					{glyph || p.iconSvg ? (
-						<PluginIcon icon={glyph} iconSvg={p.iconSvg} className="pm-icon" />
-					) : (
-						<FiBox className="pm-icon" aria-hidden />
-					)}
+					{hostEntryIcon({ icon: p.icon, iconSvg: p.iconSvg }) ?? <FiBox className="pm-icon" aria-hidden />}
 					<span className="pm-name">{p.name}</span>
 					{p.error ? (
 						<span className="pm-err-tag" title={p.error}>

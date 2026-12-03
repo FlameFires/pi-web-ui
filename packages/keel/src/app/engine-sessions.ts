@@ -24,6 +24,7 @@ import { subscribePluginSessionEvents } from "./plugin-engine-hooks.js";
 import { applyQueueUpdateEvent, applySessionCompactionEvent } from "./session-compaction.js";
 import { createToolGating } from "./tool-gating.js";
 import { SessionRegistry } from "./session-registry.js";
+import { resolveWorkspaceSessionDir } from "../remote-workspace.js";
 import type { OpenedSession } from "../adapters/sdk/session-opener.js";
 import type { Conversation } from "../kernel/conversation/index.js";
 import type { BotChatPort, BotChatSessionEntry } from "../contracts/bots.js";
@@ -298,6 +299,7 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 		});
 		const created = (registry = new SessionRegistry({
 			agentDir: deps.agentDir,
+			dataDir: deps.stateStore.dataDir,
 			// 扩展的 UI 上下文：子代理用 headless（dialog 立刻 null、不等浏览器），真对话用浏览器那份。
 			uiContextOf: (conv) =>
 				deps.getFaces().uiBridge?.uiContextFor(conv.meta.kind === "subagent" ? undefined : conv.id),
@@ -342,7 +344,7 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 							}
 						})(),
 						...createGuardedBuiltinTools({
-							cwd: deps.cwd,
+							cwd: resolveWorkspaceSessionDir(deps.stateStore.dataDir, conv.meta.cwd),
 							...(deps.remoteOpsOf ? { remoteOpsOf: deps.remoteOpsOf } : {}),
 							getLang: () => deps.langOf(deps.clientId),
 							getRules: getApprovalRules,
@@ -550,34 +552,32 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 				);
 			},
 			onClosed: (conversationId) => {
-				mcpReleases.get(conversationId)?.();
-				mcpReleases.delete(conversationId);
-				jitUnsubscribers.get(conversationId)?.();
-				jitUnsubscribers.delete(conversationId);
-				unsubscribers.get(conversationId)?.();
-				unsubscribers.delete(conversationId);
+				for (const m of [mcpReleases, jitUnsubscribers, unsubscribers]) {
+					m.get(conversationId)?.();
+					m.delete(conversationId);
+				}
 				deps.pluginTools.forget(deps.clientId, conversationId);
 			},
 			onTransferred: (other, sourceId, targetId) => {
 				const src = registryResources.get(other);
 				if (!src) return;
-				const moveEntry = (from: Map<string, () => void>, to: Map<string, () => void>) => {
+				for (const [from, to] of [
+					[src.mcpReleases, mcpReleases],
+					[src.jitUnsubscribers, jitUnsubscribers],
+					[src.unsubscribers, unsubscribers],
+				] as const) {
 					const fn = from.get(sourceId);
-					if (!fn) return;
-					from.delete(sourceId);
-					to.set(targetId, fn);
-				};
-				moveEntry(src.mcpReleases, mcpReleases);
-				moveEntry(src.jitUnsubscribers, jitUnsubscribers);
-				moveEntry(src.unsubscribers, unsubscribers);
+					if (fn) {
+						from.delete(sourceId);
+						to.set(targetId, fn);
+					}
+				}
 				src.forgetPluginTools(sourceId);
 			},
 			onSessionFile: (conv, sessionFile) => {
-				// `bindSessionFile` 返回被顶掉的对话（#1040）：同一份转录换主人时，旧对话的
-				// `sessionFile` 会被摘掉——不复一声，用户看到的就是“一条对话裂成两条”。
+				// `bindSessionFile` 返回被顶掉的对话（#1040）：同转录换主人时摘掉旧 sessionFile 并通知用户。
 				const displaced = deps.getRuntime().registry.bindSessionFile(conv.id, sessionFile);
-				if (!displaced) return;
-				const previous = deps.getRuntime().registry.get(displaced);
+				const previous = displaced ? deps.getRuntime().registry.get(displaced) : null;
 				if (!previous || deps.transport.isClosed()) return;
 				deps.transport.send({
 					type: "notice",

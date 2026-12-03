@@ -111,7 +111,7 @@ describe("LeftPanel 标题栏操作与项目管理", () => {
 		expect(container.querySelector(".projects-scroll")).toBeNull();
 	});
 
-	it("项目行渲染新对话加号按钮，点击后带目标项目发 new_chat，且不再挂载悬浮 CLI 入口", () => {
+	it("项目行渲染新对话加号按钮，点击后带目标项目发 new_chat", () => {
 		setAppGlobals({ cwd: "/test", ready: true, status: "open", workspaceRoots: [] });
 		const { container, sent } = mountLeftPanel({ onCreateCli: vi.fn(), engine: "claude" });
 
@@ -121,8 +121,6 @@ describe("LeftPanel 标题栏操作与项目管理", () => {
 		const newChatBtn = container.querySelector<HTMLButtonElement>(".lp-project-new-chat-btn");
 		expect(newChatBtn).toBeTruthy();
 		expect(newChatBtn?.title).toBeTruthy();
-		expect(newChatBtn?.closest(".native-cli-create-entry")).toBeNull();
-		expect(container.querySelector(".native-cli-create-hover")).toBeNull();
 
 		sent.length = 0;
 		act(() => newChatBtn!.click());

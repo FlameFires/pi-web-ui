@@ -5,6 +5,55 @@ import type { UiState } from "../../../types";
 import type { Action, ChatState } from "../types";
 import { pruneLiveOutputs, pruneToolStatuses } from "./helpers";
 
+const MAX_CACHED_STATES = 8;
+
+function upsertCachedState(
+	prevCache: Record<string, UiState> | undefined,
+	prevOrder: string[] | undefined,
+	ui: UiState | null | undefined,
+): { cachedStates: Record<string, UiState>; cachedStateOrder: string[] } {
+	const nextCache: Record<string, UiState> = prevCache ? { ...prevCache } : {};
+	const nextOrder = (prevOrder ?? []).filter((id) => id in nextCache);
+	if (!ui?.conversationId) {
+		return { cachedStates: nextCache, cachedStateOrder: nextOrder };
+	}
+	const id = ui.conversationId;
+	nextCache[id] = ui;
+	const idx = nextOrder.indexOf(id);
+	if (idx >= 0) nextOrder.splice(idx, 1);
+	nextOrder.push(id);
+	while (nextOrder.length > MAX_CACHED_STATES) {
+		const oldest = nextOrder.shift();
+		if (oldest && oldest !== id) delete nextCache[oldest];
+	}
+	return { cachedStates: nextCache, cachedStateOrder: nextOrder };
+}
+
+function mergePreservedEarlierWindow(cached: UiState | undefined, incoming: UiState): UiState {
+	if (!cached || cached.conversationId !== incoming.conversationId) return incoming;
+	const incStart = incoming.historyStart ?? 0;
+	const cachedStart = cached.historyStart ?? 0;
+	if (incStart <= 0 || cachedStart >= incStart) return incoming;
+	if (
+		incoming.historyGeneration &&
+		cached.historyGeneration &&
+		incoming.historyGeneration !== cached.historyGeneration
+	) {
+		return incoming;
+	}
+	const incFirstId = incoming.messages[0]?.id;
+	if (!incFirstId) return incoming;
+	const joinIdx = cached.messages.findIndex((m) => m.id === incFirstId);
+	if (joinIdx <= 0) return incoming;
+	const prefix = cached.messages.slice(0, joinIdx);
+	return {
+		...incoming,
+		messages: [...prefix, ...incoming.messages],
+		historyStart: cachedStart,
+		historyTotal: Math.max(incoming.historyTotal ?? 0, prefix.length + incoming.messages.length),
+	};
+}
+
 function nextReaskConversationId(prev: string | null, next: UiState): string | null {
 	if (!prev) return null;
 	if (next.conversationId !== prev) return null;
@@ -95,12 +144,22 @@ export function reduceSnapshots(state: ChatState, action: Action): ChatState | u
 					nextTransition = null;
 				}
 			}
-			const echoReconciled = reconcileOptimisticPromptEchoes(state.optimisticQueue, action.state);
+			const withPrevSaved =
+				state.state && state.state.conversationId !== action.state.conversationId
+					? upsertCachedState(state.cachedStates, state.cachedStateOrder, state.state)
+					: { cachedStates: state.cachedStates, cachedStateOrder: state.cachedStateOrder };
+			const windowMerged = mergePreservedEarlierWindow(
+				withPrevSaved.cachedStates?.[action.state.conversationId],
+				action.state,
+			);
+			const echoReconciled = reconcileOptimisticPromptEchoes(state.optimisticQueue, windowMerged);
 			const reconciled = reconcileOptimisticQueue(echoReconciled.tracker, echoReconciled.state);
+			const nextCache = upsertCachedState(withPrevSaved.cachedStates, withPrevSaved.cachedStateOrder, reconciled.state);
 			return {
 				...state,
 				ready: true,
 				state: reconciled.state,
+				...nextCache,
 				optimisticQueue: reconciled.tracker,
 				transition: nextTransition,
 				reaskConversationId: nextReaskConversationId(state.reaskConversationId, reconciled.state),
@@ -119,7 +178,30 @@ export function reduceSnapshots(state: ChatState, action: Action): ChatState | u
 			const d = action.msg;
 			if (!ui || ui.conversationId !== d.conversationId) return state;
 			const merged = mergeEarlierPage(ui, d);
-			return merged ? { ...state, state: merged } : state;
+			if (!merged) return state;
+			return {
+				...state,
+				state: merged,
+				...upsertCachedState(state.cachedStates, state.cachedStateOrder, merged),
+			};
+		}
+		case "switch_cached_state": {
+			const saved = upsertCachedState(state.cachedStates, state.cachedStateOrder, state.state);
+			const hit = saved.cachedStates[action.conversationId];
+			if (!hit) return state;
+			const nextCache = upsertCachedState(saved.cachedStates, saved.cachedStateOrder, hit);
+			return {
+				...state,
+				state: hit,
+				...nextCache,
+				transition: null,
+				reaskConversationId: nextReaskConversationId(state.reaskConversationId, hit),
+				approval: hit.pendingApproval ?? null,
+				approvals: hit.pendingApprovals ?? (hit.pendingApproval ? [hit.pendingApproval] : []),
+				activeConversationId: hit.conversationId,
+				liveOutputs: pruneLiveOutputs(state.liveOutputs, hit),
+				toolStatuses: pruneToolStatuses(state.toolStatuses, hit),
+			};
 		}
 		case "snapshot_delta": {
 			const ui = state.state;
@@ -137,6 +219,7 @@ export function reduceSnapshots(state: ChatState, action: Action): ChatState | u
 				...state,
 				ready: true,
 				state: merged,
+				...upsertCachedState(state.cachedStates, state.cachedStateOrder, merged),
 				reaskConversationId: nextReaskConversationId(state.reaskConversationId, merged),
 				optimisticQueue: reconciled.tracker,
 				approval: merged.pendingApproval !== undefined ? (merged.pendingApproval ?? null) : state.approval,

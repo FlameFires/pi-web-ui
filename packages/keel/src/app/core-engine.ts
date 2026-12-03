@@ -245,7 +245,7 @@ export class CoreEngine implements EngineService {
 			findSessionOwner: (target, excludeClientId) => this.findSessionOwner(target, excludeClientId),
 			// 别处开着、没在跑：把那条对话过户到本客户端再打开（跨客户端单一写者，issue #567）。
 			takeOverElsewhere: (targetClientId, owner) =>
-				this.takeOverConversation(targetClientId, owner.clientId, owner.conversationId),
+				this.takeOverConversation(targetClientId, owner.clientId, owner.conversationId).then(() => {}),
 			checkParallelWork: (clientId, conv) => this.checkParallelWork(clientId, conv),
 		});
 		this.runtimes.set(clientId, runtime);
@@ -336,6 +336,9 @@ export class CoreEngine implements EngineService {
 
 	get(clientId: string): DispatchSession | undefined {
 		return this.runtimes.get(clientId)?.handlers();
+	}
+	holdsConversation(clientId: string, convId: string): boolean {
+		return Boolean(this.runtimes.get(clientId)?.registry.has(convId));
 	}
 
 	async disposeAll(): Promise<void> {
@@ -500,8 +503,8 @@ export class CoreEngine implements EngineService {
 	private clearOffline(clientId: string): void {
 		clearOfflineRows(clientId, this.offlineSince, this.offlineTimers);
 	}
-	async takeOverConversation(targetId: string, ownerId: string, convId: string): Promise<void> {
-		await executeTakeOverConversation(this.takeoverDeps, targetId, ownerId, convId);
+	async takeOverConversation(targetId: string, ownerId: string, convId: string): Promise<boolean> {
+		return executeTakeOverConversation(this.takeoverDeps, targetId, ownerId, convId);
 	}
 	async dismissConversation(clientId: string, msg: Parameters<typeof executeDismissConversation>[2]): Promise<boolean> {
 		return executeDismissConversation(

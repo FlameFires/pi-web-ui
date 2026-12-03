@@ -66,7 +66,7 @@ describe("browser-use 插件单元测试", () => {
 		expect(item).toBeDefined();
 		expect(item.name).toBe("browser-use");
 		expect(item.source).toContain("browser-use");
-		expect(item.icon).toBe("🌐");
+		expect(item.icon).toBe("browser");
 	});
 
 	it("index.mjs 只注册单一 browser_use 工具（搜索并入 action: 'search'）", () => {

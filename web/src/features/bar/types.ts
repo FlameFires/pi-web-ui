@@ -35,11 +35,9 @@ export interface BarItemProps {
 	isPluginMenuOpen?: boolean;
 	isProjectPickerOpen?: boolean;
 	onUiAction?: (item: UiSlotEntry, value?: string) => void;
-	uiContextEntries?: UiSlotEntry[];
 	zenMode?: boolean;
 	onToggleZenMode?: () => void;
 	onOpenSandboxModal?: () => void;
-	onCreateCli?: (cwd?: string) => void;
 	dropdownProps?: {
 		theme?: string | null;
 		themes?: BarItemTheme[];

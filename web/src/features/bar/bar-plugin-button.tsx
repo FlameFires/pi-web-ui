@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { PluginIcon } from "../../plugin-icon";
+import { hostEntryIcon } from "../../host-icon";
 import type { UiSlotEntry } from "../../ui-slots";
 import type { ChatState } from "../../use-chat";
 import type { BarButtonDescriptor, BarItemProps, ViewName } from "./types";
@@ -21,13 +21,12 @@ export function resolvePluginBarButton(params: {
 		const pluginList = plugins ?? chat.plugins ?? [];
 		const meta = pluginList.find((p) => `plugin:${p.id}` === entry.source);
 		const isBroken = Boolean(meta?.error);
-		const svg = entry.iconSvg || meta?.iconSvg;
-		const glyph = entry.icon || meta?.icon;
-		const iconNode: ReactNode = svg ? (
-			<PluginIcon icon={glyph} iconSvg={svg} className="bar-item-icon plugin-icon-svg" />
-		) : glyph ? (
-			<span className="bar-item-icon bar-item-glyph">{glyph}</span>
-		) : null;
+		// 图标元素自己带 `bar-item-icon`（与宿主条目同形）。多包一层 span 会被
+		// `.chip > span:not(...plugin-icon-svg)` 之类「藏文字只留图标」的规则一起藏掉。
+		const iconNode: ReactNode = hostEntryIcon(
+			{ icon: entry.icon || meta?.icon, iconSvg: entry.iconSvg || meta?.iconSvg },
+			"bar-item-icon",
+		);
 
 		return {
 			iconNode,
@@ -41,13 +40,7 @@ export function resolvePluginBarButton(params: {
 		};
 	}
 
-	const svg = entry.iconSvg;
-	const glyph = entry.icon;
-	const iconNode: ReactNode = svg ? (
-		<PluginIcon icon={glyph} iconSvg={svg} className="bar-item-icon plugin-icon-svg" />
-	) : glyph ? (
-		<span className="bar-item-icon bar-item-glyph">{glyph}</span>
-	) : null;
+	const iconNode: ReactNode = hostEntryIcon({ icon: entry.icon, iconSvg: entry.iconSvg }, "bar-item-icon");
 
 	return {
 		iconNode,

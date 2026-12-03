@@ -132,7 +132,8 @@ describe("Codex engine wiring", () => {
 		expect(index).toContain(
 			"driverFactory: (cwd) => new CodexAcpDriver(cwd, { agentDir: getAgentDir(), dataDir: DATA_DIR })",
 		);
-		expect(index).toContain("if (codexServiceInstance) list.push(codexServiceInstance)");
+		// 引擎清单只有一处（`engineHolders()`），身份与实例成对登记。
+		expect(index).toContain('add("codex", codexServiceInstance)');
 		const protocol = readFileSync(sourceOf("protocol"), "utf8");
 		const engine: EngineId = "codex";
 		const canvasEngine: CanvasEngineId = "codex";

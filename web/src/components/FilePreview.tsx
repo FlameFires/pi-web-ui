@@ -21,6 +21,7 @@ import type { FileContent } from "../types";
 import type { UiSlotEntry } from "../ui-slots";
 import { TOC_FALLBACK_LABEL_KEY, assignHeadingIds, shouldShowToc, type TocHeading } from "../preview-toc";
 import { useOverlayZIndex } from "../overlay-stack";
+import { HostIcon } from "../host-icon";
 import { Markdown } from "./Markdown";
 import { renderMergedToolbar } from "../slot-toolbar";
 import { useT } from "../i18n";
@@ -599,7 +600,7 @@ export function FilePreview({
 					<div className="fp-media-wrap fp-audio-wrap">
 						<div className="fp-audio-card">
 							<div className="fp-audio-icon" aria-hidden="true">
-								🎵
+								<HostIcon name="music" />
 							</div>
 							<div className="fp-audio-info">
 								<div className="fp-audio-name" title={file.name}>

@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { apiFetch, requestJson } from "./api-client";
 
 export interface ConversationOrderTarget {
 	id?: string;
@@ -33,8 +34,21 @@ export class ConversationOrder {
 	private submittedEvents = new Set<string>();
 	private persistedPromoted = new Map<string, number>();
 
-	constructor() {
+	constructor(private readonly onPersist?: () => void) {
 		this.restorePromoted();
+	}
+
+	private writeSessionCache() {
+		try {
+			if (typeof sessionStorage === "undefined") return;
+			while (this.persistedPromoted.size > 512) {
+				this.persistedPromoted.delete(this.persistedPromoted.keys().next().value!);
+			}
+			sessionStorage.setItem(
+				PROMOTED_STORAGE_KEY,
+				JSON.stringify({ version: this.version, entries: [...this.persistedPromoted.entries()] }),
+			);
+		} catch {}
 	}
 
 	private restorePromoted() {
@@ -57,16 +71,8 @@ export class ConversationOrder {
 	}
 
 	private savePromoted() {
-		try {
-			if (typeof sessionStorage === "undefined") return;
-			while (this.persistedPromoted.size > 512) {
-				this.persistedPromoted.delete(this.persistedPromoted.keys().next().value!);
-			}
-			sessionStorage.setItem(
-				PROMOTED_STORAGE_KEY,
-				JSON.stringify({ version: this.version, entries: [...this.persistedPromoted.entries()] }),
-			);
-		} catch {}
+		this.writeSessionCache();
+		this.onPersist?.();
 	}
 
 	subscribe = (listener: () => void) => {
@@ -120,6 +126,17 @@ export class ConversationOrder {
 			}
 		}
 		for (const key of aliases) this.positions.set(key, position);
+		if (position.promoted > 0) {
+			let addedPersistentAlias = false;
+			for (const key of aliases) {
+				if ((this.persistedPromoted.get(key) ?? 0) < position.promoted) {
+					this.persistedPromoted.delete(key);
+					this.persistedPromoted.set(key, position.promoted);
+					if (!key.includes("]:conversation:")) addedPersistentAlias = true;
+				}
+			}
+			if (addedPersistentAlias) this.savePromoted();
+		}
 		if (target.parentId) {
 			position.parent = this.positions.get(`${scope}:conversation:${target.parentId}`);
 		} else if (target.id) {
@@ -181,6 +198,49 @@ export class ConversationOrder {
 		for (const listener of this.listeners) listener();
 	}
 
+	exportPersistentState(): { version: number; entries: [string, number][] } {
+		const entries = [...this.persistedPromoted.entries()]
+			.filter(([key, val]) => !key.includes("]:conversation:") && val > 0)
+			.sort((a, b) => a[1] - b[1])
+			.slice(-512);
+		return { version: this.version, entries };
+	}
+
+	hydrate(data: { version?: number; entries?: [string, number][] } | null | undefined): boolean {
+		if (!data) return false;
+		let changed = false;
+		if (typeof data.version === "number" && Number.isFinite(data.version) && data.version > this.version) {
+			this.version = Math.floor(data.version);
+		}
+		if (Array.isArray(data.entries)) {
+			for (const pair of data.entries) {
+				if (!Array.isArray(pair) || pair.length < 2) continue;
+				const [key, val] = pair;
+				if (typeof key !== "string" || !key || key.includes("]:conversation:")) continue;
+				if (typeof val !== "number" || !Number.isFinite(val) || val <= 0) continue;
+				if ((this.persistedPromoted.get(key) ?? 0) < val) {
+					this.persistedPromoted.delete(key);
+					this.persistedPromoted.set(key, val);
+					changed = true;
+				}
+				if (val > this.version) this.version = Math.floor(val);
+			}
+		}
+		for (const [key, pos] of this.positions) {
+			const saved = this.persistedPromoted.get(key);
+			if (saved && saved > pos.promoted) {
+				pos.promoted = saved;
+				this.promoteAncestors(pos);
+				changed = true;
+			}
+		}
+		if (changed) {
+			this.writeSessionCache();
+			for (const listener of this.listeners) listener();
+		}
+		return changed;
+	}
+
 	clear() {
 		this.positions.clear();
 		this.initialized.clear();
@@ -196,7 +256,55 @@ export class ConversationOrder {
 	}
 }
 
-export const conversationOrder = new ConversationOrder();
+let syncTimer: ReturnType<typeof setTimeout> | null = null;
+let syncPending = false;
+let loadPromise: Promise<void> | null = null;
+
+function flushConversationOrderSync(keepalive = false) {
+	if (syncTimer) {
+		clearTimeout(syncTimer);
+		syncTimer = null;
+	}
+	if (!syncPending || typeof window === "undefined") return;
+	syncPending = false;
+	const payload = conversationOrder.exportPersistentState();
+	if (payload.entries.length === 0 && payload.version === 0) return;
+	void apiFetch("/api/conversation-order", {
+		method: "PUT",
+		body: payload,
+		...(keepalive ? { keepalive: true } : {}),
+	}).catch(() => {});
+}
+
+function scheduleConversationOrderSync() {
+	if (typeof window === "undefined") return;
+	syncPending = true;
+	if (syncTimer) clearTimeout(syncTimer);
+	syncTimer = setTimeout(() => {
+		syncTimer = null;
+		flushConversationOrderSync(false);
+	}, 200);
+}
+
+if (typeof window !== "undefined") {
+	window.addEventListener("pagehide", () => flushConversationOrderSync(true));
+}
+
+export function loadConversationOrderFromServer(): Promise<void> {
+	if (typeof window === "undefined") return Promise.resolve();
+	if (loadPromise) return loadPromise;
+	loadPromise = requestJson<{ version?: number; entries?: [string, number][] }>("/api/conversation-order")
+		.then((data) => {
+			conversationOrder.hydrate(data);
+		})
+		.catch(() => {})
+		.finally(() => {
+			loadPromise = null;
+		});
+	return loadPromise;
+}
+
+export const conversationOrder = new ConversationOrder(scheduleConversationOrderSync);
 
 export function recordUserPrompt(
 	state: { engine?: string; cwd: string; conversationId: string; sessionId?: string; sessionFile?: string },

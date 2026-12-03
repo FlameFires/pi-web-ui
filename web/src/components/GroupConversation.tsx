@@ -10,6 +10,7 @@ import { GroupCanvasBinding } from "./GroupCanvasBinding";
 import { GroupBotPresets } from "./GroupBotPresets";
 import { GroupDrawer, type GroupDrawerTab } from "./GroupDrawer";
 import { useOverlayZIndex } from "../overlay-stack";
+import { HostIcon } from "../host-icon";
 import "./group-share.css";
 import type { GroupRouterConfig } from "./GroupRouterSettings";
 import { GroupSteerModal } from "./GroupSteerModal";
@@ -455,7 +456,9 @@ function GroupRoom({
 			<div className="dg-head">
 				<div className="dg-head-info">
 					<div className="dg-head-brand">
-						<span className="dg-brand-icon">⚡</span>
+						<span className="dg-brand-icon">
+							<HostIcon name="zap" />
+						</span>
 						<strong className="dg-head-title">{detail?.room.name ?? t("groupConversationDefaultTitle")}</strong>
 					</div>
 					{members.length > 0 && !direct && (
@@ -482,7 +485,9 @@ function GroupRoom({
 									: t("groupRouterDisabled")
 							}
 						>
-							<span className="dg-nav-icon">🧭</span>
+							<span className="dg-nav-icon">
+								<HostIcon name="compass" />
+							</span>
 							<span className="dg-nav-text">
 								AI Router ·{" "}
 								{detail?.room.router?.enabled ? t("groupConversationRouterOn") : t("groupConversationRouterOff")}
@@ -493,7 +498,9 @@ function GroupRoom({
 							className={`dg-nav-tab ${drawerOpen && drawerTab === "work-items" ? "active" : ""}`}
 							onClick={() => handleOpenDrawer("work-items")}
 						>
-							<span className="dg-nav-icon">🗂</span>
+							<span className="dg-nav-icon">
+								<HostIcon name="folder-tree" />
+							</span>
 							<span className="dg-nav-text">{t("groupConversationWorkItems")}</span>
 						</button>
 						<button
@@ -502,7 +509,9 @@ function GroupRoom({
 							onClick={() => handleOpenDrawer("blackboard")}
 							title={t("groupConversationBlackboardTitle")}
 						>
-							<span className="dg-nav-icon">📋</span>
+							<span className="dg-nav-icon">
+								<HostIcon name="clipboard" />
+							</span>
 							<span className="dg-nav-text">{t("groupConversationBlackboard")}</span>
 							{detail?.room.blackboard?.version ? (
 								<span className="dg-nav-badge">v{detail.room.blackboard.version}</span>
@@ -514,7 +523,9 @@ function GroupRoom({
 							onClick={() => handleOpenDrawer("deliveries")}
 							title={t("groupConversationDeliveriesTitle")}
 						>
-							<span className="dg-nav-icon">📦</span>
+							<span className="dg-nav-icon">
+								<HostIcon name="package" />
+							</span>
 							<span className="dg-nav-text">{t("groupConversationDeliveries")}</span>
 							{attentionCount > 0 ? (
 								<span className="dg-nav-badge attention">{attentionCount}</span>
@@ -528,7 +539,9 @@ function GroupRoom({
 							onClick={() => handleOpenDrawer("transfers")}
 							title={t("groupConversationTransfersTitle")}
 						>
-							<span className="dg-nav-icon">📁</span>
+							<span className="dg-nav-icon">
+								<HostIcon name="folder" />
+							</span>
 							<span className="dg-nav-text">{t("groupConversationTransfers")}</span>
 						</button>
 						<button
@@ -537,7 +550,9 @@ function GroupRoom({
 							onClick={() => handleOpenDrawer("canvas")}
 							title={t("groupConversationCanvasTitle")}
 						>
-							<span className="dg-nav-icon">🎨</span>
+							<span className="dg-nav-icon">
+								<HostIcon name="palette" />
+							</span>
 							<span className="dg-nav-text">{t("groupConversationCanvas")}</span>
 							{detail?.room.canvasBinding && <span className="dg-nav-dot active" />}
 						</button>
@@ -547,7 +562,9 @@ function GroupRoom({
 							onClick={() => handleOpenDrawer("presets")}
 							title={t("groupConversationPresetsTitle")}
 						>
-							<span className="dg-nav-icon">🤖</span>
+							<span className="dg-nav-icon">
+								<HostIcon name="bot" />
+							</span>
 							<span className="dg-nav-text">{t("groupConversationPresets")}</span>
 						</button>
 						<button
@@ -556,7 +573,9 @@ function GroupRoom({
 							onClick={() => handleOpenDrawer("bots")}
 							title={t("groupConversationMembersTitle")}
 						>
-							<span className="dg-nav-icon">👥</span>
+							<span className="dg-nav-icon">
+								<HostIcon name="users" />
+							</span>
 							<span className="dg-nav-text">{t("groupConversationMembers")}</span>
 						</button>
 						<button
@@ -565,7 +584,9 @@ function GroupRoom({
 							onClick={() => handleOpenDrawer("webhooks")}
 							title={t("groupConversationWebhooksTitle")}
 						>
-							<span className="dg-nav-icon">🔗</span>
+							<span className="dg-nav-icon">
+								<HostIcon name="link" />
+							</span>
 							<span className="dg-nav-text">{t("groupConversationWebhooks")}</span>
 							{detail?.room.webhooks && detail.room.webhooks.filter((w) => w.enabled).length > 0 && (
 								<span className="dg-nav-badge">{detail.room.webhooks.filter((w) => w.enabled).length}</span>

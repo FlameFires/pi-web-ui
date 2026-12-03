@@ -138,7 +138,7 @@ export function createBotChatHandlers(deps: BotChatDeps): BotChatHandlers {
 		const conv = deps.registry.get(opened);
 		if (conv && target.name) conv.setBot(target.id, target.name);
 		await port.rebindIfStale?.(opened, target.id, target);
-		deps.dispatch().flushSnapshot(true);
+		deps.dispatch().flushSnapshot();
 		deps.dispatch().pushConversations?.();
 		return true;
 	};

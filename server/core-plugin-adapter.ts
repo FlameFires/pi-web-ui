@@ -16,6 +16,7 @@ import { fetchRemoteMcpMarket, fetchRemoteSkillContent, fetchRemoteSkillMarket }
 import { discoverDiskSkills, readSkillInstruction } from "./skill-discovery.js";
 import { enablePluginAfterInstall } from "./plugin-installer.js";
 import { createUpdateChecker } from "./update-service.js";
+import { getAppVersion } from "./pkg-info.js";
 import { publishCorePluginsHandle, releaseCorePluginsHandle } from "./core-plugins-handle.js";
 
 /** 适配器只用 MCP 运行时的两个方法：结构面比整个注册表窄，单测不必造一个注册表。 */
@@ -28,8 +29,12 @@ export interface CorePluginsAdapterOptions extends CorePluginsSinks {
 	/** 全局配置根（`<agentDir>/skills`、`<agentDir>/npm/.npmrc` 都在它下面）。 */
 	agentDir: string;
 	dataDir: string;
-	/** 本进程的 keel-agent 版本（`update_status.current`）。 */
-	version: string;
+	/**
+	 * **本进程正在跑的 pi SDK 版本**（`piSdk.running` / 捆绑判定 / 版本拆分 / `pi-core` 组件行）。
+	 * 由组合根交（`VERSION` 是 SDK 边界的东西，适配器不自己 import）；
+	 * **keel 自身版本不在这里**：webui 行的 `current` 一律由 `getAppVersion()` 现取（issue #1095）。
+	 */
+	piSdkVersion: string;
 	/** MCP 项目运行时（`server/index.ts` 的 `mcpProjects`）；缺省 = 没有连接域，只读配置文件。 */
 	mcpProjects?: () => CoreMcpProjectRuntime | undefined;
 }
@@ -87,11 +92,13 @@ export function createCorePlugins(options: CorePluginsAdapterOptions): PluginsPo
 	const updater = createUpdateChecker({
 		agentDir: options.agentDir,
 		dataDir: options.dataDir,
-		getVersion: () => options.version,
+		// 两级版本分开取：webui 行比 keel 自身版本，`piSdk` 只需 SDK 版本。
+		getAppVersion: () => getAppVersion(),
 		getCwd: () => options.getCwd(),
 		getLang: () => options.getLang(),
 		emit,
 		includePiCore: true,
+		getSdkVersion: () => options.piSdkVersion,
 	});
 
 	return {

@@ -165,6 +165,9 @@ export interface ChatState {
 	/** 每次成功握手 +1（重连 / 服务重启）：侧栏据此判断「该重新拉历史了」（#1041）。 */
 	connectionEpoch?: number;
 	state: UiState | null;
+	/** 最近打开过的会话状态缓存（LRU），切回时瞬时展示并保留已翻页历史。 */
+	cachedStates?: Record<string, UiState>;
+	cachedStateOrder?: string[];
 	hostMetrics: UiHostMetrics | null;
 	latencyMs?: number | null;
 	liveOutputs: Map<string, { toolName: string; text: string }>;
@@ -603,6 +606,7 @@ export type Action =
 	| { type: "mcp_oauth_result"; result: Extract<ServerMessage, { type: "mcp_oauth_result" }> }
 	| { type: "transition_tick" }
 	| { type: "transition_clear" }
+	| { type: "switch_cached_state"; conversationId: string }
 	| { type: "reask_start"; conversationId: string }
 	| { type: "goal_status"; status: GoalStatus }
 	| { type: "plan_updated"; conversationId?: string; plan: PlanState | null }

@@ -5,10 +5,12 @@ import { readTextQuote } from "../../../server/text-quote.js";
 import { TextQuoteCard } from "./TextQuoteCard";
 import { Markdown, PluginWidgetBlock } from "./Markdown";
 import { BgTaskNotificationCard } from "./BgTaskNotificationCard";
-import { BG_TASK_NOTIFICATION_TYPE, bgTaskFromMessage } from "../bg-task-notification";
+import { BackgroundJobCard } from "../features/messages/blocks/BackgroundJobCard";
+import { BG_TASK_NOTIFICATION_TYPE } from "../bg-task-notification";
+import { bgTaskEntriesFromMessage } from "../bg-task-registry";
 import { appResourceCrossOrigin, appResourceUrl } from "../base-url";
 import type { EditPromptAttachment } from "../question-attachments";
-import { useI18n, useT } from "../i18n";
+import { useT } from "../i18n";
 import { parseSkillBlock } from "../skill-block";
 import { isRasterImage } from "../image-paste";
 import { openImageLightbox } from "../image-lightbox-bridge";
@@ -18,8 +20,10 @@ import { hasMessageWidget } from "../plugin-fence";
 import type { UiSlotEntry } from "../ui-slots";
 import { isAbortedTurn } from "../aborted-turn";
 import { formatDuration } from "../tool-time";
+import { HostIcon } from "../host-icon";
 
 import { AttachmentCard, CompactionCard, SkillCard } from "../features/messages/blocks/AuxCards";
+import { queuedAttIconName } from "../features/messages/list/MessageListBanners";
 import { Block } from "../features/messages/blocks/ContentBlock";
 import { useMessageActions } from "../features/messages/use-message-actions";
 import { useMessageEdit } from "../features/messages/use-message-edit";
@@ -88,6 +92,11 @@ interface MessageProps {
 	uiToolCardFooter?: UiSlotEntry[];
 	onUiAction?: (item: UiSlotEntry, value?: string) => void;
 	readOnly?: boolean;
+}
+
+/** 编辑态附件图标：路径类按引用方式区分（浏览器页 / 链接引用 / 普通附件），文本类一律文件图标。 */
+function editAttIconName(kind: string, mode?: string): string {
+	return kind === "path" ? (mode === "page" ? "browser" : mode === "reference" ? "link" : "attachment") : "file";
 }
 
 export const Message = memo(function Message({
@@ -267,12 +276,15 @@ export const Message = memo(function Message({
 		return -1;
 	}, [message.role, message.content]);
 
+	// 「一条消息 → 条目」只有 `bgTaskEntriesFromMessage()` 一个入口（先按载荷形状读 `details.job`，
+	// 再退回老插件快照与 XML 正文）。卡片自己解析只认插件快照 → keel 自己的终态通知
+	// （`[Background job …]` + `details.job`）认不出，日志尾巴就会原样摊在对话里。
 	const bgTaskNotification = useMemo(
 		() =>
 			message.role === "custom" && message.customType === BG_TASK_NOTIFICATION_TYPE
-				? bgTaskFromMessage(userText, message.details)
+				? (bgTaskEntriesFromMessage(message)[0] ?? null)
 				: null,
-		[message.role, message.customType, message.details, userText],
+		[message],
 	);
 
 	const collabMeta = useMemo(() => {
@@ -417,13 +429,7 @@ export const Message = memo(function Message({
 											) : (
 												<span className="msg-editor-file">
 													<span className="msg-editor-file-icon">
-														{kind === "path"
-															? att.mode === "page"
-																? "🌐"
-																: att.mode === "reference"
-																	? "🔗"
-																	: "📎"
-															: "📄"}
+														<HostIcon name={editAttIconName(kind, att.mode)} />
 													</span>
 													<span className="msg-editor-file-name">{att.name ?? att.path?.split("/").pop()}</span>
 												</span>
@@ -628,15 +634,7 @@ export const Message = memo(function Message({
 											}
 										>
 											<span className="queued-att-icon">
-												{att.type === "image" || att.type === "vision-bridge"
-													? "🖼️"
-													: att.type === "folder"
-														? "📁"
-														: att.type === "page"
-															? "🌐"
-															: att.type === "conversation"
-																? "💬"
-																: "📎"}
+												<HostIcon name={queuedAttIconName(att.type)} />
 											</span>
 											<span className="queued-att-name">{att.name}</span>
 										</span>
@@ -773,44 +771,6 @@ export const Message = memo(function Message({
 		</div>
 	);
 });
-
-function BackgroundJobCard({
-	details,
-}: {
-	details: {
-		jobId?: string;
-		ok?: boolean;
-		exitCode?: number | null;
-		reason?: string;
-		reasonText?: string;
-		reasonEn?: string;
-		command?: string;
-		logPath?: string;
-		tail?: string;
-	};
-}) {
-	const t = useT();
-	const { locale } = useI18n();
-	const ok = details.ok ?? details.exitCode === 0;
-	const reason = locale.startsWith("zh")
-		? details.reasonText || details.reasonEn || details.reason
-		: details.reasonEn || details.reasonText || details.reason;
-	return (
-		<div className="bashblock">
-			<div className="bashblock-command">
-				<span className="bashblock-prompt">$</span>
-				<code>{details.command || details.jobId}</code>
-				<span className={`bashblock-exit ${ok ? "ok" : "err"}`}>{ok ? t("done") : t("error")}</span>
-				{details.exitCode !== undefined && details.exitCode !== null && (
-					<span className={`bashblock-exit ${ok ? "ok" : "err"}`}>{t("exitCode", { code: details.exitCode })}</span>
-				)}
-			</div>
-			{reason && <div className="trunc-note">{reason}</div>}
-			{details.tail && <pre className="bashblock-output">{details.tail}</pre>}
-			{details.logPath && <div className="trunc-note mono">{details.logPath}</div>}
-		</div>
-	);
-}
 
 const EMPTY_MAP = new Map();
 
