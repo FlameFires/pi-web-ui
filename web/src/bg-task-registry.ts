@@ -5,16 +5,13 @@
 //   3. 终态通知（`background-task-notification` custom 消息）：终态权威真值。
 // 判别只看**形状**，不看工具名 —— 工具会改名（`bg_run` → `bg_task`），形状不会；
 // 不另开状态机、不连注册表内部：工具把证据写进转录，转录就是可回放的唯一事实源。
+// **形状 → 条目的分派不在这里**：它在 `bg-task-notification.ts`（`bgTaskEntriesFromDetails` /
+// `bgTaskEntriesFromNotice`）。本模块只决定「哪条消息的哪份载荷/正文」进入派生，不再判一次形状。
 // 后发生的证据覆盖先发生的（同一 id 后到者赢）；「已清除」只影响终态条目，运行中永远可见。
 import type { BgTaskEntry } from "./bg-task-entry";
 import { isTerminalBgStatus } from "./bg-task-entry";
 import { parseBgTaskList, type BgTaskItem } from "./bg-task-list";
-import {
-	BG_TASK_NOTIFICATION_TYPE,
-	bgTaskFromJobRow,
-	bgTaskFromMessage,
-	bgTaskFromSnapshot,
-} from "./bg-task-notification";
+import { BG_TASK_NOTIFICATION_TYPE, bgTaskEntriesFromDetails, bgTaskEntriesFromNotice } from "./bg-task-notification";
 import type { UiMessage } from "./types";
 
 /**
@@ -40,38 +37,6 @@ function messageText(message: UiMessage): string {
 	let out = "";
 	for (const block of message.content) {
 		if (block.type === "text" && typeof block.text === "string") out += `${out ? "\n" : ""}${block.text}`;
-	}
-	return out;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return !!value && typeof value === "object" && !Array.isArray(value);
-}
-
-/**
- * 一条消息的 details 贡献的条目（可能 0 条、1 条或多条）。
- *
- * 顺序是有意的：**先规范 job 行，再老插件快照** —— 新转录里三种工具发的都是 job 行，
- * 老转录里才有 `task/tasks` 那一套。
- */
-export function bgTaskEntriesFromDetails(details: unknown): BgTaskEntry[] {
-	if (!isRecord(details)) return [];
-	const out: BgTaskEntry[] = [];
-	const single = bgTaskFromJobRow(details.job);
-	if (single) out.push(single);
-	if (Array.isArray(details.jobs)) {
-		for (const item of details.jobs) {
-			const entry = bgTaskFromJobRow(item);
-			if (entry) out.push(entry);
-		}
-	}
-	const legacy = bgTaskFromSnapshot(details.task);
-	if (legacy) out.push(legacy);
-	if (Array.isArray(details.tasks)) {
-		for (const item of details.tasks) {
-			const entry = bgTaskFromSnapshot(item);
-			if (entry) out.push(entry);
-		}
 	}
 	return out;
 }
@@ -102,16 +67,17 @@ export function bgTaskEntriesFromToolResult(input: {
 	return bgTaskEntriesFromText(input.text ?? "");
 }
 
-/** 一条消息贡献的条目（可能 0 条、1 条或多条）。 */
+/**
+ * 一条消息贡献的条目（可能 0 条、1 条或多条）。
+ *
+ * 两个分支都只是「选哪份正文/载荷」：载荷形状 → 条目的分派只有一处，在
+ * `bg-task-notification.ts` 的 `bgTaskEntriesFromNotice()`（通知消息）与
+ * `bgTaskEntriesFromDetails()`（工具回执）。这里不再判一次形状。
+ */
 export function bgTaskEntriesFromMessage(message: UiMessage): BgTaskEntry[] {
 	if (message.role === "custom") {
 		if (message.customType !== BG_TASK_NOTIFICATION_TYPE) return [];
-		// `details` 里装的是**规范 job 行**（`{job}`），与工具回执走同一投影；
-		// 老插件会把快照直接塞进 details（没有 `job/task` 这两层）→ 兜底回旧解析。
-		const byShape = bgTaskEntriesFromDetails(message.details);
-		if (byShape.length > 0) return byShape;
-		const entry = bgTaskFromMessage(messageText(message), message.details);
-		return entry ? [entry] : [];
+		return bgTaskEntriesFromNotice(messageText(message), message.details);
 	}
 	if (message.role !== "toolResult") return [];
 	return bgTaskEntriesFromToolResult({

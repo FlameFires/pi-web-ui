@@ -55,6 +55,8 @@ npm test             # Vitest 快池（快慢分层见下文「两个池」，�
 npm run test:changed # 开发回路：只跑受 Git 改动影响的文件（改叶子模块时几秒~几十秒）
 npm run test:integration # 重型集成池：真 git / 真子进程 / 真 Hub（≈170s）
 npm run test:all     # 两池都跑（提交前/CI 的完整门禁）
+npm run test:browser # Vitest Browser Mode（tests/browser：真实 Chromium 组件/主题/多端排版 + 内存 WS 快照沙盒）
+npm run test:e2e     # Playwright 全栈 E2E（tests/e2e-pw + Mock LLM SSE：流式对话/工具调用/错误恢复/Trace 回放；先 npm run build）
 npm run test:smoke   # UI E2E 旅程（tests/e2e-ui：真起服务 + 无头 Chromium，8 条旅程 / 76 项断言；先 npm run build）
 ```
 

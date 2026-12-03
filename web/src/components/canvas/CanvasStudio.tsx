@@ -1,4 +1,5 @@
 import { useT } from "../../i18n";
+import { HostIcon } from "../../host-icon";
 import { formatCanvasMessage } from "./canvas-i18n";
 /**
  * CanvasStudio.tsx — 智能体画布工作室 (Canvas Studio) 主视窗。
@@ -1498,7 +1499,9 @@ export function CanvasStudio({
 			</div>
 			{graph.nodes.length === 0 && (
 				<div className="canvas-empty-state">
-					<div className="canvas-empty-icon">🎨</div>
+					<div className="canvas-empty-icon">
+						<HostIcon name="palette" />
+					</div>
 					<h3 className="canvas-empty-title">{t("canvas.studio.emptyTitle")}</h3>
 					<p className="canvas-empty-desc">{t("canvas.studio.emptyHint")}</p>
 					<div className="canvas-empty-actions">

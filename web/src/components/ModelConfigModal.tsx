@@ -10,6 +10,7 @@ import {
 	FiTrash2,
 	FiX,
 } from "react-icons/fi";
+import { HostIcon } from "../host-icon";
 import { THINKING_VALUES, THINKING_PRESET_PROFILES, THINKING_FORMAT_OPTIONS, PRESET_BUDGETS } from "../thinking-levels";
 import type {
 	ProviderKeyInfo,
@@ -814,7 +815,7 @@ export function ModelConfigModal({
 																			}}
 																			title={t("modelConfigApplyPresetTitle", { name: preset.name })}
 																		>
-																			🏷️ {preset.name}
+																			<HostIcon name="tag" /> {preset.name}
 																		</button>
 																		<button
 																			type="button"

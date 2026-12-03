@@ -18,7 +18,7 @@ import {
 } from "react-icons/fi";
 import { appSend } from "../../app-globals";
 import { isZhLocale, useI18n, useT } from "../../i18n";
-import { PluginIcon } from "../../plugin-icon";
+import { hostEntryIcon } from "../../host-icon";
 import type {
 	UiExtensionInfo,
 	UiExtensionInventoryEntry,
@@ -752,9 +752,7 @@ export function PluginsTab({
 								<div key={e.id} className={`smart-plugin-row${isExpanded ? " expanded" : ""}`}>
 									<div className="smart-row-wrapper">
 										<div className="smart-row-main" onClick={() => setExpandedPluginId(isExpanded ? null : e.id)}>
-											<div className="smart-plugin-icon">
-												<PluginIcon icon={e.icon} iconSvg={e.iconSvg} />
-											</div>
+											<div className="smart-plugin-icon">{hostEntryIcon({ icon: e.icon, iconSvg: e.iconSvg })}</div>
 											<div className="smart-plugin-info">
 												<div className="smart-plugin-title-row">
 													<span className="smart-plugin-name">{name}</span>

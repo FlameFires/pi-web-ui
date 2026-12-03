@@ -9,6 +9,7 @@ import {
 	type PatchApplyReport,
 } from "../../hashline-engine.js";
 import { PATCH_TOOL_NAME } from "../../tool-names.js";
+import { isRemoteWorkspaceUri, restoreWorkspaceUriFromSessionDir } from "../../remote-workspace.js";
 
 /**
  * `patch` 工具（老实现 `server/patch-tool.ts` 搬进内核）：Hashline 补丁的应用入口。
@@ -56,6 +57,25 @@ Success returns the next anchor tag and live LSP diagnostics.`,
 		}),
 		async execute(_callId, params: { patch: string; timeout?: number }) {
 			const L = getLang();
+			if (isRemoteWorkspaceUri(restoreWorkspaceUriFromSessionDir(cwd))) {
+				return {
+					content: [
+						{
+							type: "text" as const,
+							text: pick(
+								L,
+								"错误：远程 SSH 工作区不支持 patch 工具，请改用 edit 或 write 工具。",
+								"Error: patch is not supported on remote SSH workspaces; use edit or write instead.",
+							),
+						},
+					],
+					details: {
+						ok: false,
+						summary: "Unsupported on remote SSH workspace",
+						results: [],
+					} as PatchApplyReport,
+				};
+			}
 			const patchText = typeof params?.patch === "string" ? params.patch : "";
 			if (!patchText.trim()) {
 				const emptyReport: PatchApplyReport = {

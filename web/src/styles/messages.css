@@ -506,6 +506,11 @@
 	color: var(--accent);
 }
 
+/* 插槽条目右键菜单锚点（`web/src/ui-entry-menu.tsx`）：`display: contents` 不生成盒子，
+   父级 flex 布局与 `> *` 规则视同没有这一层。 */
+.ui-entry-anchor {
+	display: contents;
+}
 .slot-toolbar,
 .lp-slot-sessions,
 .lp-slot-project,
@@ -701,14 +706,20 @@ select.notice-select:hover {
 	border-color: var(--accent);
 	box-shadow: 0 0 0 2px rgba(139, 92, 246, 0.25);
 }
+/* 拖拽覆盖层：回形针用内联 SVG mask 画（禁 emoji——字形随系统字体变脸，也不吃主题色）。 */
 .msg-editor.drag-over::after {
-	content: "📎";
+	content: "";
 	position: absolute;
 	inset: 0;
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	font-size: 28px;
+	background-color: var(--accent);
+	-webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48'/%3E%3C/svg%3E");
+	mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48'/%3E%3C/svg%3E");
+	-webkit-mask-position: center;
+	mask-position: center;
+	-webkit-mask-repeat: no-repeat;
+	mask-repeat: no-repeat;
+	-webkit-mask-size: 32px 32px;
+	mask-size: 32px 32px;
 	pointer-events: none;
 	z-index: 2;
 }

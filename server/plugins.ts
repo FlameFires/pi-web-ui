@@ -728,19 +728,25 @@ interface Sender {
 	send: (msg: ServerMessage) => void;
 }
 
-/** 超过这个体积的 payload 不记指纹（不值得为它长期占内存，宁可直接发）。 */
-const PLUGIN_DATA_DEDUPE_MAX_BYTES = 256 * 1024;
+/** 超过这个体积的 payload 不记指纹（避免超大载荷序列化/哈希开销）。 */
+const PLUGIN_DATA_DEDUPE_MAX_BYTES = 8 * 1024 * 1024;
+/** 超过该长度改存 SHA-256 短摘要，避免在内存里长期保留大 JSON。 */
+const PLUGIN_DATA_HASH_THRESHOLD = 4096;
 /** 每个连接最多跟踪多少个插件的上一次 payload。 */
 const PLUGIN_DATA_DEDUPE_TRACKED = 64;
 
 /**
  * 状态推送的内容指纹；`null` = 不参与抑制（循环引用 / 过大）。
- * 直接存序列化结果：比再算一层哈希便宜，字符串比较本身是原生实现的。
+ * 短载荷直接存序列化结果；大载荷存 SHA-256 摘要，以几十字节内存实现 MB 级去重。
  */
 function pluginDataFingerprint(payload: unknown): string | null {
 	try {
 		const json = JSON.stringify(payload) ?? "";
-		return json.length > PLUGIN_DATA_DEDUPE_MAX_BYTES ? null : json;
+		if (json.length > PLUGIN_DATA_DEDUPE_MAX_BYTES) return null;
+		if (json.length > PLUGIN_DATA_HASH_THRESHOLD) {
+			return `h:${createHash("sha256").update(json).digest("hex")}`;
+		}
+		return json;
 	} catch {
 		return null;
 	}

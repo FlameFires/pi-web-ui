@@ -57,6 +57,7 @@ import {
 	normalizePathKey,
 	RECENT_PROJECTS_MAX,
 	type ClientState,
+	type ConversationOrderState,
 	type MarkerSettings,
 } from "../packages/keel/src/projects-schema.js";
 
@@ -1500,5 +1501,63 @@ export class ClientStateStore {
 			if (Object.keys(map).length === 0) delete all[ClientStateStore.GLOBAL_SETTINGS_KEY]!.sessionTitles;
 			this.save();
 		}
+	}
+
+	getConversationOrder(): ConversationOrderState {
+		const raw = this.load()[ClientStateStore.GLOBAL_SETTINGS_KEY]?.conversationOrder;
+		if (!raw) return { version: 0, entries: [] };
+		const version =
+			typeof raw.version === "number" && Number.isFinite(raw.version) && raw.version > 0 ? Math.floor(raw.version) : 0;
+		const entries: [string, number][] = [];
+		if (Array.isArray(raw.entries)) {
+			for (const pair of raw.entries) {
+				if (!Array.isArray(pair) || pair.length < 2) continue;
+				const [key, val] = pair;
+				if (typeof key !== "string" || !key || key.includes("]:conversation:")) continue;
+				if (typeof val !== "number" || !Number.isFinite(val) || val <= 0) continue;
+				entries.push([key, val]);
+			}
+		}
+		return { version, entries };
+	}
+
+	mergeConversationOrder(patch: Partial<ConversationOrderState> | null | undefined): ConversationOrderState {
+		const current = this.getConversationOrder();
+		const merged = new Map<string, number>(current.entries);
+		let version = current.version;
+		let changed = false;
+
+		if (typeof patch?.version === "number" && Number.isFinite(patch.version) && patch.version > version) {
+			version = Math.floor(patch.version);
+			changed = true;
+		}
+		if (Array.isArray(patch?.entries)) {
+			for (const pair of patch.entries) {
+				if (!Array.isArray(pair) || pair.length < 2) continue;
+				const [key, val] = pair;
+				if (typeof key !== "string" || !key || key.includes("]:conversation:")) continue;
+				if (typeof val !== "number" || !Number.isFinite(val) || val <= 0) continue;
+				const prev = merged.get(key) ?? 0;
+				if (val > prev) {
+					merged.set(key, val);
+					changed = true;
+				}
+				if (val > version) {
+					version = Math.floor(val);
+					changed = true;
+				}
+			}
+		}
+
+		// Cap at 512 most recently promoted entries so client-state.json stays bounded.
+		const entries = [...merged.entries()].sort((a, b) => a[1] - b[1]).slice(-512);
+		const next: ConversationOrderState = { version, entries };
+		if (changed) {
+			const all = this.load();
+			const state = (all[ClientStateStore.GLOBAL_SETTINGS_KEY] ??= { projects: [] });
+			state.conversationOrder = next;
+			this.save();
+		}
+		return next;
 	}
 }

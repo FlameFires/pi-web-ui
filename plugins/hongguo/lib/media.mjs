@@ -16,7 +16,9 @@ export function cdnUrl(raw, base) {
 		url.password ||
 		url.port
 	) {
-		throw Object.assign(new Error("不支持的媒体来源"), { status: 403 });
+		// 带上主机名：不然这条 403 只有「不支持的媒体来源」六个字，上游换了 CDN 域名时
+		// 既看不出是哪家 CDN，也无法判断该不该把它加进允许名单。
+		throw Object.assign(new Error(`不支持的媒体来源（${url.hostname}）`), { status: 403 });
 	}
 	return url.href;
 }

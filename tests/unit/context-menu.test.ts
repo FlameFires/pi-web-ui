@@ -5,6 +5,7 @@ import {
 	clampMenuPosition,
 	closeContextMenu,
 	contextMenuGlyph,
+	contextMenuIconName,
 	contextMenuItems,
 	contextMenuRows,
 	evaluateWhen,
@@ -304,19 +305,26 @@ describe("buildWhenContext（按槽位 + target 现场构造）", () => {
 	});
 });
 
-describe("contextMenuGlyph", () => {
-	it("宿主词表名 → 字形；插件 emoji 原样；认不出的英文名不画", () => {
-		expect(contextMenuGlyph("folder")).toBe("📁");
-		expect(contextMenuGlyph("markdown")).toBe("📄");
-		expect(contextMenuGlyph("image")).toBe("🖼");
-		expect(contextMenuGlyph("branch")).toBe("⚚");
-		expect(contextMenuGlyph("undo")).toBe("↺");
-		expect(contextMenuGlyph("volume")).toBe("🔊");
-		expect(contextMenuGlyph("X")).toBe("✕");
-		expect(contextMenuGlyph("🗑")).toBe("🗑");
+describe("contextMenuIconName / contextMenuGlyph", () => {
+	it("宿主词表名 → 图标名（渲染层画 SVG）", () => {
+		for (const name of ["folder", "markdown", "image", "branch", "undo", "volume", "x"]) {
+			expect(contextMenuIconName(name)).toBe(name.toLowerCase());
+		}
+		expect(contextMenuIconName("X")).toBe("x");
+	});
+
+	it("认不出的英文名 → 既不画图标也不画字形", () => {
+		expect(contextMenuIconName("folder-open")).toBeUndefined();
 		expect(contextMenuGlyph("folder-open")).toBe("");
+		expect(contextMenuIconName(undefined)).toBeUndefined();
 		expect(contextMenuGlyph(undefined)).toBe("");
+		expect(contextMenuIconName("  ")).toBeUndefined();
 		expect(contextMenuGlyph("  ")).toBe("");
+	});
+
+	it("第三方插件写死的自绘字符原样透传，词表名不再走字形", () => {
+		expect(contextMenuGlyph("🗑")).toBe("🗑");
+		expect(contextMenuGlyph("folder")).toBe("");
 	});
 });
 

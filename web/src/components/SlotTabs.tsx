@@ -1,9 +1,10 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { JSX } from "react";
-import { PluginIcon } from "../plugin-icon";
+import { hostEntryIcon } from "../host-icon";
 import { PluginPage } from "./PluginPage";
 import type { UiPluginInfo } from "../types";
 import type { UiSlotEntry } from "../ui-slots";
+import { useUiEntryMenu } from "../ui-entry-menu";
 
 export interface SlotTab {
 	id: string;
@@ -14,6 +15,8 @@ export interface SlotTab {
 	iconOnly?: boolean;
 	element?: ReactNode;
 	hint?: string;
+	/** 对应插槽条目：右键标签即「隐藏」（设置页里同一条）。 */
+	entry?: UiSlotEntry;
 	pluginPage?: { plugin: UiPluginInfo; entry: UiSlotEntry };
 }
 
@@ -48,8 +51,15 @@ function saveActiveId(storageKey: string, id: string): void {
 	} catch {}
 }
 
-function isGlyphIcon(icon: string): boolean {
-	return icon.length > 0 && !/[a-z]/i.test(icon);
+/** 插件页签图标：只走 hostEntryIcon（iconSvg > 词表名 > 第三方自绘字符）。 */
+function SlotTabIcon({ icon, iconSvg }: { icon?: string; iconSvg?: string }) {
+	const node = hostEntryIcon({ icon, iconSvg });
+	if (!node) return null;
+	return (
+		<span className="slot-tab-icon" aria-hidden="true">
+			{node}
+		</span>
+	);
 }
 
 function labelOf(tab: SlotTab): string {
@@ -68,6 +78,7 @@ export function SlotTabs({
 	onActiveChange,
 }: SlotTabsProps): JSX.Element | null {
 	const baseId = useId();
+	const openEntryMenu = useUiEntryMenu();
 	const [activeId, setActiveId] = useState<string>(() => loadActiveId(storageKey, tabs) ?? tabs[0]?.id ?? "");
 	const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 	const savedRef = useRef<string>("");
@@ -139,6 +150,7 @@ export function SlotTabs({
 					{tabs.map((tab, i) => {
 						const selected = i === activeIndex;
 						const tabLabel = labelOf(tab);
+						const tabEntry = tab.entry ?? tab.pluginPage?.entry;
 						return (
 							<button
 								key={tab.id}
@@ -156,16 +168,15 @@ export function SlotTabs({
 								}}
 								onClick={() => selectTab(tab)}
 								onKeyDown={(e) => onKeyDown(e, i)}
+								onContextMenu={tabEntry ? (event) => openEntryMenu(event, tabEntry) : undefined}
 							>
 								{tab.iconNode ? (
 									<span className="slot-tab-icon" aria-hidden="true">
 										{tab.iconNode}
 									</span>
-								) : tab.iconSvg ? (
-									<PluginIcon iconSvg={tab.iconSvg} className="slot-tab-icon" />
-								) : tab.icon && isGlyphIcon(tab.icon) ? (
-									<span className="slot-tab-icon">{tab.icon}</span>
-								) : null}
+								) : (
+									<SlotTabIcon icon={tab.icon} iconSvg={tab.iconSvg} />
+								)}
 								{!tab.iconOnly && <span className="slot-tab-label">{tabLabel}</span>}
 							</button>
 						);

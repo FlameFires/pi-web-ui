@@ -17,6 +17,7 @@ import {
 import type { RoleField } from "./CanvasTypes";
 import type { ReactNode } from "react";
 import { useT } from "../../i18n";
+import { HostIcon } from "../../host-icon";
 import { formatCanvasMessage } from "./canvas-i18n";
 import { ModelThinking } from "../ModelThinking";
 import { UniversalPathPicker } from "../UniversalPathPicker";
@@ -188,7 +189,7 @@ export function CanvasNodeCard({
 						{installedSkills && installedSkills.length > 0 ? (
 							installedSkills.map((s) => (
 								<option key={s.name} value={s.name} title={s.description}>
-									📦 {s.name}
+									{s.name}
 								</option>
 							))
 						) : (
@@ -196,7 +197,7 @@ export function CanvasNodeCard({
 								{t("canvas.skills.noneDetectedShort")}
 							</option>
 						)}
-						{strVal && !installedSkills?.some((s) => s.name === strVal) && <option value={strVal}>📦 {strVal}</option>}
+						{strVal && !installedSkills?.some((s) => s.name === strVal) && <option value={strVal}>{strVal}</option>}
 					</select>
 				);
 			} else {
@@ -367,7 +368,9 @@ export function CanvasNodeCard({
 				onLostPointerCapture={() => setIsDragging(false)}
 			>
 				<div className="canvas-node-title-group">
-					<span className="canvas-role-icon">{roleMeta.icon}</span>
+					<span className="canvas-role-icon">
+						<HostIcon name={roleMeta.icon} />
+					</span>
 					<input
 						type="text"
 						className="canvas-node-title-input"
@@ -404,7 +407,7 @@ export function CanvasNodeCard({
 						}}
 						title={t("canvas.node.pstackSkill", { name: String(node.config?.skill || "poteto-mode") })}
 					>
-						🥔 {String(node.config?.skill || "poteto-mode")}
+						<HostIcon name="flask" /> {String(node.config?.skill || "poteto-mode")}
 					</div>
 				)}
 				{node.role === "skill" && node.config?.skillName && (
@@ -421,7 +424,7 @@ export function CanvasNodeCard({
 						}}
 						title={t("canvas.node.skillPersona", { name: String(node.config?.skillName) })}
 					>
-						✨ {String(node.config?.skillName)}
+						<HostIcon name="sparkles" /> {String(node.config?.skillName)}
 					</div>
 				)}
 			</div>
@@ -480,7 +483,7 @@ export function CanvasNodeCard({
 							.filter((m) => isRoleImplemented(m.role) || m.role === node.role)
 							.map((m) => (
 								<option key={m.role} value={m.role}>
-									{m.icon} {m.label}
+									{m.label}
 								</option>
 							))}
 					</select>
@@ -658,7 +661,9 @@ export function CanvasNodeCard({
 						{branchOutPorts.map((bd) => (
 							<div key={bd.key} className="canvas-branch-row" title={outPortTip(bd.key)}>
 								<span className="canvas-branch-label">
-									{bd.key === "true" ? "✓ " : bd.key === "false" ? "✗ " : bd.key === "approve" ? "✓ " : "↺ "}
+									<HostIcon
+										name={bd.key === "false" ? "x" : bd.key === "true" || bd.key === "approve" ? "check" : "repeat"}
+									/>{" "}
 									{bd.label}
 								</span>
 								<div

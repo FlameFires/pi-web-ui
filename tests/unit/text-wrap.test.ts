@@ -99,6 +99,10 @@ const SINGLE_LINE_IN_ROW = [
 	".msg-collapsed-chip",
 	".question-collapsed-preview",
 	".dialog-title",
+	// 计划步骤 / 问卷条目：默认单行收着，全文走 title 悬浮提示
+	".plan-board-row-text",
+	".question-option .set-row-name",
+	".question-option .set-row-desc",
 ];
 
 const ROW_CONTAINERS = [".goalbar", ".goalbar-row", ".goalbar-active-row", ".bashblock-command"];

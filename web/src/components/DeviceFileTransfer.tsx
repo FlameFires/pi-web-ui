@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { requestJson } from "../api-client";
 import { useT } from "../i18n";
+import { HostIcon } from "../host-icon";
 import type { GroupDevice } from "../device-group-messages";
 
 export interface TransferFilePreview {
@@ -342,7 +343,9 @@ export function DeviceFileTransfer({
 	return (
 		<details className="dft-panel" open={transfers.length > 0}>
 			<summary className="dft-summary">
-				<span className="dft-title-icon">📦</span>
+				<span className="dft-title-icon">
+					<HostIcon name="package" />
+				</span>
 				<span>{t("deviceFileTransferTitle")}</span>
 				{transfers.length > 0 && (
 					<span className="dft-badge">
@@ -531,9 +534,9 @@ export function DeviceFileTransfer({
 												{previewFiles.map((file) => (
 													<div key={file.path} className={`dft-file-row dft-file-${file.status}`}>
 														<span className="dft-file-status-icon">
-															{file.status === "create" && "➕"}
-															{file.status === "identical" && "✓"}
-															{file.status === "conflict" && "⚠️"}
+															{file.status === "create" && <HostIcon name="plus" />}
+															{file.status === "identical" && <HostIcon name="check" />}
+															{file.status === "conflict" && <HostIcon name="alert" />}
 														</span>
 														<span className="dft-file-path" title={file.path}>
 															{file.path}

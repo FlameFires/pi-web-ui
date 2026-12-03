@@ -324,12 +324,19 @@
 
 .uc-row {
 	display: flex;
-	align-items: center;
-	gap: 10px;
+	flex-direction: column;
+	gap: 4px;
 	padding: 3px 0;
 	border-top: 1px dashed var(--border-soft);
 	font-size: 12px;
 	color: var(--text-dim);
+}
+
+.uc-row-main {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-width: 0;
 }
 
 .uc-row:first-child {

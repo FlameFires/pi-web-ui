@@ -66,12 +66,12 @@ describe("plugin broadcast 去重", () => {
 		expect(second).toHaveLength(1);
 	});
 
-	it("超过体积上限的 payload 不记指纹，照常直发", () => {
+	it("大体积 payload 通过短摘要照常去重（不重复扇出）", () => {
 		const got = connect();
 		const huge = { blob: "x".repeat(300 * 1024) };
 		mgr.broadcast("p", huge);
 		mgr.broadcast("p", huge);
-		expect(got).toHaveLength(2);
+		expect(got).toHaveLength(1);
 	});
 
 	it("循环引用不炸，退化为直发", () => {

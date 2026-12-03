@@ -1,4 +1,5 @@
 import { useMemo, type ReactNode } from "react";
+import { HostIcon } from "../../host-icon";
 import { useT } from "../../i18n";
 import type { ToolInspectorState } from "../../tool-inspector-state";
 import { formatDuration, formatTimeFull } from "../../tool-time";
@@ -45,6 +46,7 @@ export function resolveInspectorStatus(
 ): {
 	isRunning: boolean;
 	badgeClass: "run" | "err" | "ok";
+	/** 状态图标：宿主词表名（渲染层画 `<HostIcon />`），不存 JSX —— 数据层只放名字。 */
 	statusIcon: string;
 	badgeText: string;
 	footerText: string;
@@ -52,7 +54,7 @@ export function resolveInspectorStatus(
 	const isError = state.isError ?? false;
 	const isRunning = state.statusClass === "run" && !isError;
 	const badgeClass: "run" | "err" | "ok" = isError ? "err" : isRunning ? "run" : "ok";
-	const statusIcon = isError ? "✕" : isRunning ? "⟳" : "✓";
+	const statusIcon = isError ? "x" : isRunning ? "hourglass" : "check";
 
 	let badgeText: string;
 	if (isError) {
@@ -104,13 +106,17 @@ export function InspectorRawBody({
 	return (
 		<div className="file-diff-raw-body">
 			<div className="file-diff-raw-section">
-				<div className="file-diff-raw-title">⚡ {t("toolInspectorArgs")}</div>
+				<div className="file-diff-raw-title">
+					<HostIcon name="zap" /> {t("toolInspectorArgs")}
+				</div>
 				<pre className="file-diff-pre">{args || t("toolInspectorNoArgs")}</pre>
 			</div>
 			{formattedDetails && (
 				<div className="file-diff-raw-section">
 					<div className="file-diff-raw-title">
-						<span>⚙ {t("toolInspectorDetails")}</span>
+						<span>
+							<HostIcon name="settings" /> {t("toolInspectorDetails")}
+						</span>
 						<span className="file-diff-raw-count">{detailsKeysCount} keys</span>
 					</div>
 					<pre className="file-diff-pre">{formattedDetails}</pre>

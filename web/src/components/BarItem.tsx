@@ -2,7 +2,6 @@ import { useEffect, useRef, type MouseEvent as ReactMouseEvent, type ReactNode }
 import {
 	FiActivity,
 	FiBox,
-	FiCommand,
 	FiEye,
 	FiFeather,
 	FiFolder,
@@ -26,11 +25,10 @@ import {
 	LuWorkflow,
 } from "react-icons/lu";
 import { BROWSER_PAGE_TOOL_NAME } from "../../../server/tool-manager.js";
-import { appSend, useAppGlobals } from "../app-globals";
+import { appSend } from "../app-globals";
 import { useBgTasks } from "../bg-task-state";
 import { focusComposer } from "../composer-bridge";
 import { isDesktopShell } from "../desktop";
-import { openBarItemContextMenu } from "../features/bar/bar-context-menu";
 import { resolvePluginBarButton } from "../features/bar/bar-plugin-button";
 import { BarLanguageMenu, BarThemeMenu, BarUpdateChip } from "../features/bar/BarMenus";
 import {
@@ -45,6 +43,7 @@ import {
 } from "../features/bar/BarStatusItems";
 import type { BarButtonDescriptor, BarHostProps, BarItemProps, BarItemTheme, ViewName } from "../features/bar/types";
 import { useT } from "../i18n";
+import { useUiEntryMenu } from "../ui-entry-menu";
 import { saveQuietModeSettings, useQuietMode } from "../quiet-mode";
 import { resolveProjectDisplayName } from "../title-settings";
 import { BrandDeviceMenu } from "./BrandDeviceMenu";
@@ -72,19 +71,18 @@ export function BarItem({
 	isPluginMenuOpen,
 	isProjectPickerOpen,
 	onUiAction,
-	uiContextEntries,
 	dropdownProps,
 	zenMode,
 	onToggleZenMode,
 	onOpenSandboxModal,
-	onCreateCli,
 }: BarItemProps) {
 	const t = useT();
-	const { tabs } = useAppGlobals();
 	const quietMode = useQuietMode();
 	const bgTasks = useBgTasks(chat.state?.messages, chat.state?.conversationId);
-	const layout = chat.settings?.uiLayout;
 	const state = chat.state;
+	// 栏位条目的右键菜单（隐藏 / 换栏位 / 恢复）走全站唯一实现，layout 与插件菜单项由
+	// `UiEntryMenuProvider` 注入，不再由这里逐层传。
+	const openEntryMenu = useUiEntryMenu();
 
 	const cwdClickTimerRef = useRef<number | null>(null);
 	useEffect(() => {
@@ -96,7 +94,7 @@ export function BarItem({
 	}, []);
 
 	const handleContextMenu = (event: ReactMouseEvent) => {
-		openBarItemContextMenu({ event, entry, bar, layout, uiContextEntries, t });
+		openEntryMenu(event, entry, bar);
 	};
 
 	const id = entry.id;
@@ -306,14 +304,6 @@ export function BarItem({
 				appSend({ type: "new_chat" });
 				focusComposer();
 			};
-			break;
-		case "host:new-cli":
-			if (!onCreateCli || (tabs && !tabs.includes("terminal"))) return null;
-			iconNode = <FiCommand className="bar-item-icon" />;
-			labelText = named(t("nativeCli"));
-			extraClasses = "chip native-cli-inline-button";
-			tipOverride = t("nativeCliCreate");
-			onClick = () => onCreateCli();
 			break;
 		case "host:new-ephemeral-chat":
 			iconNode = <LuMessageSquareDashed className="bar-item-icon" />;

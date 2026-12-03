@@ -13,6 +13,7 @@ import {
 } from "../../../../server/prompt-composer.js";
 import { appSend } from "../../app-globals";
 import { useT } from "../../i18n";
+import { HostIcon } from "../../host-icon";
 import { reconcileOverrideDraft, releaseConfirmedDrafts } from "../../settings-sync";
 import type { UiSettingsState } from "../../types";
 import { CopyButton } from "../copy-button";
@@ -387,7 +388,9 @@ export function PromptTab({
 									{t("settingsPromptContextTotal", { n: totalContextTokenEstimate.toLocaleString() })}
 								</span>
 							</div>
-							<span className="set-token-safe-badge">🛡️ {t("settingsContextSafeZone")}</span>
+							<span className="set-token-safe-badge">
+								<HostIcon name="shield" /> {t("settingsContextSafeZone")}
+							</span>
 						</div>
 						<div className="set-token-bar-track">
 							<div

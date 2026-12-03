@@ -1094,6 +1094,21 @@ export interface NativeCliConfig {
 	model?: { provider: string; id: string };
 }
 
+/**
+ * 「我的 CLI」：用户存下来的**自定义 CLI 启动配置**。
+ * 存的是可执行文件 + 参数，不是会话：点一下按同一份配置开一个新 CLI 对话（`new_cli_chat`）。
+ * 落盘单源 `server/custom-cli-store.ts`，读写走 HTTP（`/api/custom-clis`），不进会话快照。
+ */
+export interface SavedCustomCli {
+	id: string;
+	/** 下拉里显示的名字（默认取可执行文件名）。 */
+	name: string;
+	executable: string;
+	args: string[];
+	createdAt: number;
+	updatedAt: number;
+}
+
 export interface TerminalInfo {
 	id: string;
 	title: string;
@@ -1393,7 +1408,7 @@ export type ClientMessage =
 	| { type: "switch_conversation"; id: string; engine?: EngineId }
 	| { type: "take_over_conversation"; owner: string; id: string }
 	| { type: "peek_elsewhere_question"; owner: string; id: string }
-	| { type: "navigate_question"; id: string }
+	| { type: "navigate_question"; id: string; owner?: string }
 	| { type: "list_projects" }
 	| { type: "list_files"; path?: string }
 	| { type: "read_file"; path: string }

@@ -54,6 +54,7 @@ import { homedir } from "node:os";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { registerTtsRoutes } from "./tts-routes.js";
 import { registerConversationImportRoutes } from "./conversation-import-routes.js";
+import { registerCustomCliRoutes } from "./custom-cli-routes.js";
 import express, { type Response } from "express";
 import { mobileCors, mobileOriginAuthorized } from "./mobile-origin.js";
 import { createMobilePushService } from "./mobile-push.js";
@@ -853,6 +854,7 @@ app.post("/__pi/session/revoke", (req, res) => {
 mobilePush.registerRoutes(app);
 registerTtsRoutes(app);
 registerConversationImportRoutes(app, { dataDir: DATA_DIR });
+registerCustomCliRoutes(app, { dataDir: DATA_DIR });
 registerCanvasMediaRoutes(app, DATA_DIR);
 
 // Shared state store already initialized above before CWD resolution.
@@ -927,6 +929,13 @@ let currentDefaultEngine: EngineId =
 								? "pi"
 								: (sharedStateStore.getDefaultEngine() ?? "pi");
 const clientEngines = new Map<string, EngineId>();
+
+/**
+ * 连接级「跟着对话切引擎」钩子：跨引擎把某条对话接管到本页之后，页面必须真的切到那台引擎，
+ * 否则接手的是后台引擎里的对话、主聊天区还停在原来那台（用户看着像「点了过户没反应」）。
+ * 只有建 broker 的连接登一个（broker 是引擎活动态的唯一持有者）；没有 broker 的连接无引擎可切。
+ */
+const engineFollowerHooks = new Map<string, (engine: EngineId) => void>();
 
 function resolveClientEngine(clientId: string): EngineId {
 	const mem = clientEngines.get(clientId);
@@ -1327,6 +1336,13 @@ app.put("/api/file-manager", (req, res) => {
 
 app.get("/api/themes", (_req, res) => {
 	res.json({ themes: listThemes(BUILTIN_THEMES_DIR, USER_THEMES_DIR) });
+});
+app.get("/api/conversation-order", (_req, res) => {
+	res.json(sharedStateStore.getConversationOrder());
+});
+app.put("/api/conversation-order", (req, res) => {
+	const body = (req.body ?? {}) as { version?: number; entries?: [string, number][] };
+	res.json(sharedStateStore.mergeConversationOrder(body));
 });
 app.get("/api/themes/catalog", (_req, res) => {
 	res.json({
@@ -1928,6 +1944,8 @@ import {
 	internalMcpRegistry,
 } from "./universal/index.js";
 import { MultiEngineBroker } from "./multi-engine.js";
+import { ENGINE_CATALOG } from "./engine-catalog.js";
+import { findEngineHoldingClient, resolveOwnerRoute, type EngineHolder } from "./engine-owner-route.js";
 import { DurableAgentService } from "./durable/index.js";
 import {
 	probeAllEngines,
@@ -1992,16 +2010,27 @@ function coreWebUiOf(
 	return created;
 }
 
-function activeEngines(): EngineService[] {
-	const list: EngineService[] = [];
-	if (piServiceInstance) list.push(piServiceInstance);
-	if (claudeServiceInstance) list.push(claudeServiceInstance);
-	if (codexServiceInstance) list.push(codexServiceInstance);
-	if (agyServiceInstance) list.push(agyServiceInstance);
-	if (opencodeServiceInstance) list.push(opencodeServiceInstance);
-	if (dshServiceInstance) list.push(dshServiceInstance);
-	if (durableServiceInstance) list.push(durableServiceInstance);
+/**
+ * 活着的引擎实例（身份 + 实例成对）：**引擎清单只在这里**，`activeEngines()` 与跨客户端路由
+ * （`server/engine-owner-route.ts`）都从这一份派生 —— 引擎身份不能另写一张表，否则会漂。
+ */
+function engineHolders(): EngineHolder[] {
+	const list: EngineHolder[] = [];
+	const add = (engine: EngineId, service: EngineService | null): void => {
+		if (service) list.push({ engine, service });
+	};
+	add("pi", piServiceInstance);
+	add("claude", claudeServiceInstance);
+	add("codex", codexServiceInstance);
+	add("agy", agyServiceInstance);
+	add("opencode", opencodeServiceInstance);
+	add("dsh", dshServiceInstance);
+	add("durable", durableServiceInstance);
 	return list;
+}
+
+function activeEngines(): EngineService[] {
+	return engineHolders().map((h) => h.service);
 }
 
 /**
@@ -2144,9 +2173,9 @@ function ensureEngine(engine: EngineId): EngineService {
 					extraProviderIds: () =>
 						(piServiceInstance as { registeredProviderIds?: () => string[] } | null)?.registeredProviderIds?.() ?? [],
 				}),
-			// 远程工作区里的内置写/编辑工具要用 SFTP：只有宿主知道怎么建这些操作。
+			// 远程工作区里的内置工具要用 SSH/SFTP：传入 cwd 可能是 ssh:// URI 或含 .pi-remote-uri 的本地镜像目录。
 			terminalManager: ({ emit, cwd, lang }) => new TerminalManager(emit, cwd, lang),
-			remoteOpsOf: (cwd) => (isRemoteWorkspaceUri(cwd) ? createRemoteSdkOperations(cwd) : undefined),
+			remoteOpsOf: (cwd) => createRemoteSdkOperations(cwd) ?? undefined,
 			settingsFrame: (sinks) =>
 				createCoreSettingsAdapter({
 					...sinks,
@@ -2376,6 +2405,61 @@ function ensureEngine(engine: EngineId): EngineService {
 
 ensureEngine(currentDefaultEngine);
 
+/** 引擎的展示名（只来自引擎目录单源 `ENGINE_CATALOG`）。 */
+function engineLabel(engine: EngineId): string {
+	return ENGINE_CATALOG[engine]?.name ?? engine.toUpperCase();
+}
+
+/** 给某个连接发一条回执：它挂在哪个引擎里就由哪个引擎发（与当前活动引擎无关）。 */
+function noticeToClient(clientId: string, level: "info" | "warning" | "error", text: string, textEn: string): void {
+	for (const holder of engineHolders()) {
+		const cs = holder.service.get(clientId);
+		if (cs) {
+			cs.emitNotice(level, text, textEn);
+			return;
+		}
+	}
+}
+
+/** 跨客户端路由失败时的如实回执（别再报「会话不存在」这种错口径）。 */
+function refuseOwnerRoute(
+	targetId: string,
+	route: Exclude<ReturnType<typeof resolveOwnerRoute>, { kind: "ok" }>,
+	whatZh: string,
+	whatEn: string,
+): void {
+	switch (route.kind) {
+		case "no-owner":
+			noticeToClient(
+				targetId,
+				"warning",
+				"对方已经没有这条对话了（刚结束或被关闭），左栏稍后自动刷新",
+				"That conversation is gone on the other side (just closed); the list refreshes shortly.",
+			);
+			return;
+		case "unsupported": {
+			const name = engineLabel(route.holder.engine);
+			noticeToClient(
+				targetId,
+				"warning",
+				`这条对话在 ${name} 引擎里，该引擎暂不支持${whatZh} —— 请到使用 ${name} 引擎的页面继续操作，或从历史对话里重新打开`,
+				`That conversation lives in the ${name} engine, which does not support ${whatEn} yet — continue on a page using the ${name} engine, or reopen it from History.`,
+			);
+			return;
+		}
+		case "target-detached": {
+			const name = engineLabel(route.holder.engine);
+			noticeToClient(
+				targetId,
+				"warning",
+				`这条对话在 ${name} 引擎里，但当前页面没有挂载 ${name} 引擎（未安装或尚未连接），无法${whatZh}`,
+				`That conversation lives in the ${name} engine, but this page has no ${name} engine attached (not installed or not connected), so ${whatEn} is not possible here.`,
+			);
+			return;
+		}
+	}
+}
+
 const service: EngineService = {
 	attach(clientId, send, sendShared) {
 		return ensureEngine(resolveClientEngine(clientId)).attach(clientId, send, sendShared);
@@ -2520,12 +2604,20 @@ const service: EngineService = {
 		}
 		return false;
 	},
-	takeOverConversation(targetId, ownerId, convId) {
-		const targetSvc = ensureEngine(resolveClientEngine(targetId));
-		if (typeof targetSvc.takeOverConversation === "function") {
-			return targetSvc.takeOverConversation(targetId, ownerId, convId);
+	async takeOverConversation(targetId, ownerId, convId) {
+		// 路由键是**持有者引擎**：那份 runtime（转录 / 在跑的那一轮）只活在持有它的引擎服务里，
+		// 目标页当前活动哪个引擎跟它住哪儿无关（老口径按目标引擎找，跨引擎就误报「会话不存在」）。
+		const route = resolveOwnerRoute(engineHolders(), ownerId, targetId, "takeOverConversation", convId);
+		if (route.kind !== "ok") {
+			refuseOwnerRoute(targetId, route, "过户", "takeover");
+			return false;
 		}
-		return Promise.resolve();
+		const moved = await route.holder.service.takeOverConversation!(targetId, ownerId, convId);
+		// 真的搬过去了就把目标页切到这台引擎（对话在后台引擎里等于「过户后还是看不到」）。
+		if (moved && route.holder.engine !== resolveClientEngine(targetId)) {
+			engineFollowerHooks.get(targetId)?.(route.holder.engine);
+		}
+		return moved;
 	},
 	/**
 	 * 关闭对话：pi 引擎走 daemon 的跨客户端路由（左栏 elsewhere / 离线残骸行都能删）。
@@ -2543,21 +2635,28 @@ const service: EngineService = {
 		return true;
 	},
 	peekElsewhereQuestion(targetId, ownerId, convId) {
-		const targetSvc = ensureEngine(resolveClientEngine(targetId));
-		if (typeof targetSvc.peekElsewhereQuestion === "function") {
-			return targetSvc.peekElsewhereQuestion(targetId, ownerId, convId);
+		const route = resolveOwnerRoute(engineHolders(), ownerId, targetId, "peekElsewhereQuestion", convId);
+		if (route.kind === "ok") {
+			return route.holder.service.peekElsewhereQuestion!(targetId, ownerId, convId);
 		}
+		refuseOwnerRoute(targetId, route, "预览别处的问卷", "previewing questions held elsewhere");
 		return Promise.resolve();
 	},
-	navigateQuestion(targetId, id) {
+	navigateQuestion(targetId, id, ownerId) {
+		// 问卷只可能挂在持有者引擎的等待表里；带 owner 就按它路由，没带才退回目标页活动引擎的老口径。
+		const route = ownerId ? resolveOwnerRoute(engineHolders(), ownerId, targetId, "navigateQuestion") : undefined;
+		if (route?.kind === "ok") {
+			return route.holder.service.navigateQuestion?.(targetId, id) ?? Promise.resolve();
+		}
 		const targetSvc = ensureEngine(resolveClientEngine(targetId));
 		return targetSvc.navigateQuestion?.(targetId, id) ?? Promise.resolve();
 	},
 	answerElsewhereQuestion(targetId, ownerId, id, answers, cancelled, cancelReason) {
-		const targetSvc = ensureEngine(resolveClientEngine(targetId));
-		if (typeof targetSvc.answerElsewhereQuestion === "function") {
-			return targetSvc.answerElsewhereQuestion(targetId, ownerId, id, answers, cancelled, cancelReason);
+		const route = resolveOwnerRoute(engineHolders(), ownerId, targetId, "answerElsewhereQuestion");
+		if (route.kind === "ok") {
+			return route.holder.service.answerElsewhereQuestion!(targetId, ownerId, id, answers, cancelled, cancelReason);
 		}
+		refuseOwnerRoute(targetId, route, "跨页作答", "cross-page answering");
 		return Promise.resolve();
 	},
 	readConversationForPlugins(options) {
@@ -3261,11 +3360,16 @@ wss.on("connection", (ws) => {
 	};
 
 	const windowTap = new MessageWindowTap(sendRaw, readMessageWindowConfig(process.env));
+	let lastSentPluginsEpoch = -1;
 	/**
 	 * 本连接的投递入口。返回 false = 这一帧没送到（视图切换过滤 / 背压），
 	 * 出帧闸据此不把它记成已送达（issue #965）。
 	 */
 	const send = (msg: ServerMessage): boolean | void => {
+		if (msg.type === "plugins") {
+			if (msg.epoch === lastSentPluginsEpoch) return true;
+			lastSentPluginsEpoch = msg.epoch;
+		}
 		if (
 			clientId &&
 			service.sharedConversationTarget?.(clientId) &&
@@ -4041,20 +4145,40 @@ wss.on("connection", (ws) => {
 						send({ type: "tool_prompt", name: msg.name, found: false, unsupported: true });
 					}
 					break;
-				case "open_shared_conversation":
+				case "open_shared_conversation": {
+					// 只读共享视图在本仓**没有任何引擎实现**（它随老 agent-service 下线，协议与前端入口一直在）。
+					// 所以这里不再报「不可用」了事：那句「打开那边的对话」的真实意图是接手（接手后就是普通对话），
+					// 路由到同一套持有者引擎口径；接手不了时由它给出可操作的说明。
 					if (
-						!service.openSharedConversation?.(clientId, msg.owner, msg.id, sendShared, {
+						service.openSharedConversation?.(clientId, msg.owner, msg.id, sendShared, {
 							readOnly: msg.readOnly === true,
 						})
 					) {
+						return;
+					}
+					const holder = findEngineHoldingClient(engineHolders(), msg.owner, msg.id);
+					if (!holder) {
 						send({
 							type: "notice",
-							level: "error",
-							text: "共享对话不可用",
-							textEn: "Shared conversation is unavailable.",
+							level: "warning",
+							text: "这条对话不在本服务器的任何页面里开着（原生 CLI / 远端设备），只读共享视图暂未提供 —— 请在原窗口查看",
+							textEn:
+								"That conversation is not open in any page on this server (native CLI / remote device) and read-only shared views are not implemented yet — check it in the original window.",
+						});
+						return;
+					}
+					if (msg.readOnly) {
+						send({
+							type: "notice",
+							level: "info",
+							text: "只读共享视图暂未提供，已改为由本页接手打开（之后本页就是这条对话的发送方）",
+							textEn:
+								"Read-only shared views are not implemented; opening it here instead — this page becomes the sender for that conversation.",
 						});
 					}
+					void service.takeOverConversation?.(clientId, msg.owner, msg.id);
 					return;
+				}
 				case "open_scheduled_conversation": {
 					// 定时任务的对话就是一条普通对话：直接打开（走 switch_session，不再另做
 					// 「另一处 / 只读共享」）。打开前服务端会让后台持有方放手，避免两个 writer；
@@ -4103,7 +4227,8 @@ wss.on("connection", (ws) => {
 					}
 					break;
 				case "navigate_question":
-					if (typeof service.navigateQuestion === "function") void service.navigateQuestion(clientId, msg.id);
+					if (typeof service.navigateQuestion === "function")
+						void service.navigateQuestion(clientId, msg.id, msg.owner);
 					break;
 				case "peek_elsewhere_question":
 					if (typeof service.peekElsewhereQuestion === "function") {
@@ -4297,6 +4422,10 @@ wss.on("connection", (ws) => {
 						void nextCs.pushProjects();
 					},
 				});
+				// 过户到本页的对话可能属于另一台引擎：搬完就把本页切过去，用户直接看到它。
+				engineFollowerHooks.set(cid, (engine) => {
+					void broker?.switchActiveEngine(engine);
+				});
 			}
 			const helloSvc = ensureEngine(resolveClientEngine(cid));
 			const helloGen = ++attachGen;
@@ -4401,6 +4530,7 @@ wss.on("connection", (ws) => {
 		}
 		if (clientId) {
 			clientTerminals.detach(clientId, send);
+			engineFollowerHooks.delete(clientId);
 		}
 		if (broker) {
 			broker.dispose();

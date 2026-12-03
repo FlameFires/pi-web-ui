@@ -49,7 +49,9 @@
 	gap: 6px;
 }
 
+/* 行本身是定位上下文：编辑/删除按钮悬浮在行右端，不占排版宽度（未悬浮时文字能铺满整列）。 */
 .cmd-item {
+	position: relative;
 	display: flex;
 	align-items: center;
 	gap: 4px;
@@ -116,39 +118,79 @@
 	white-space: nowrap;
 }
 
+/* 悬浮动作：绝对定位在行右端，默认不参与排版（文字不因按钮预留宽度被提前截断）。 */
 .cmd-act {
-	display: inline-flex;
+	position: absolute;
+	right: 32px;
+	top: 50%;
+	transform: translateY(-50%);
+	display: none;
 	align-items: center;
 	justify-content: center;
-	flex-shrink: 0;
 	width: 22px;
 	height: 22px;
 	border: none;
 	border-radius: 5px;
+	/* 透明底：命令文字已在按钮下方淡出（见下方 mask），不需要不透明背板。
+	   也别用 --bg-elev2 / --bg-elev 当底色：它们在某些主题里和行悬浮色相同或更暗，
+	   会让按钮“消失”或变成一个暗色胶囊。 */
 	background: transparent;
-	color: var(--text-faint);
+	color: var(--text-dim);
 	cursor: pointer;
-	opacity: 0;
-	transition: opacity 0.1s;
+	z-index: 1;
+	transition:
+		color 0.1s,
+		background 0.1s;
 	font-size: 11px;
 }
-.cmd-item:hover .cmd-act {
-	opacity: 1;
+.cmd-act.del {
+	right: 6px;
+}
+.cmd-item:hover .cmd-act,
+.cmd-item:focus-within .cmd-act {
+	display: inline-flex;
+}
+/* 按钮浮在文字上：让文字在按钮下方淡出，避免露出半截字。 */
+.cmd-item:hover .cmd-main,
+.cmd-item:focus-within .cmd-main {
+	-webkit-mask-image: linear-gradient(to right, #000 calc(100% - 56px), transparent calc(100% - 44px));
+	mask-image: linear-gradient(to right, #000 calc(100% - 56px), transparent calc(100% - 44px));
+}
+/* 二次确认横幅比图标宽一截，淡出区跟着右移。 */
+.cmd-item:has(.cmd-act.del.confirm) .cmd-main {
+	-webkit-mask-image: linear-gradient(to right, #000 calc(100% - 70px), transparent calc(100% - 58px));
+	mask-image: linear-gradient(to right, #000 calc(100% - 70px), transparent calc(100% - 58px));
 }
 .cmd-act:hover {
 	color: var(--text);
-	background: var(--bg-elev);
+	/* 抬升稿：一律在当前文字色上叠一层，故在任何主题下都比底色亮。 */
+	background: color-mix(in srgb, var(--text) 14%, transparent);
 }
 .cmd-act.del:hover {
 	color: var(--red);
+	background: color-mix(in srgb, var(--red) 18%, transparent);
 }
+/* 二次确认横幅一旦展开就常驻，别因为鼠标移开又变回图标。 */
 .cmd-act.del.confirm {
-	opacity: 1;
+	display: inline-flex;
 	color: var(--red);
 	background: var(--red-soft);
 	border: 1px solid rgba(248, 113, 113, 0.4);
 	width: auto;
 	padding: 0 7px;
+}
+/* 触摸屏没有悬停：改回常驻并给行留出按钮宽度，避免按钮压住命令文字。 */
+@media (hover: none) {
+	.cmd-item {
+		padding-right: 56px;
+	}
+	.cmd-act {
+		display: inline-flex;
+		right: 32px;
+	}
+	.cmd-act.del {
+		right: 6px;
+	}
 }
 
 .cmd-form {

@@ -169,6 +169,7 @@ interface MessageListProps {
 	onUrlJumpDone?: () => void;
 	preview?: boolean;
 	userPromptNonce?: number;
+	active?: boolean;
 }
 
 export const MessageList = memo(function MessageList({
@@ -194,6 +195,7 @@ export const MessageList = memo(function MessageList({
 	onUrlJumpDone,
 	preview = false,
 	userPromptNonce,
+	active = true,
 	messageLabels,
 	readOnly = false,
 	uiMessageActions,
@@ -335,6 +337,7 @@ export const MessageList = memo(function MessageList({
 		searchOpen,
 		quietActive,
 		expanded,
+		active,
 	});
 
 	const streamKeyTrackerRef = useRef<StreamKeyTracker>({
@@ -517,6 +520,7 @@ export const MessageList = memo(function MessageList({
 		hasEarlier,
 		loadEarlier,
 		userPromptNonce,
+		active,
 	});
 
 	const hideQuestionNav = useHideQuestionNav();
@@ -578,7 +582,11 @@ export const MessageList = memo(function MessageList({
 	};
 
 	return (
-		<div className={`messages-wrap${exportImage.open ? " messages-exporting" : ""}`}>
+		<div
+			className={`messages-wrap${exportImage.open ? " messages-exporting" : ""}`}
+			style={active ? undefined : { display: "none" }}
+			aria-hidden={!active || undefined}
+		>
 			<SelectionQuoteButton
 				rootRef={scrollRef}
 				sessionId={state.sessionId}

@@ -1,6 +1,7 @@
 import type { Dispatch, MouseEvent, ReactNode, SetStateAction } from "react";
 import { FiCheck, FiEdit2 } from "react-icons/fi";
 import { HalfRingSpinner } from "../../../components/HalfRingSpinner";
+import { HostIcon } from "../../../host-icon";
 import { useT } from "../../../i18n";
 import { nativeCliRowState } from "../../../native-cli";
 import type { EngineId, SessionSummary } from "../../../types";
@@ -227,7 +228,7 @@ export function HistorySessionRow({
 						<div className="conv-tags-row">
 							{s.pinned && (
 								<span className="pin-badge" title={t("pinnedConversation")}>
-									📌
+									<HostIcon name="pin" />
 								</span>
 							)}
 							{runInfo?.conv?.isEphemeral && (
@@ -235,7 +236,16 @@ export function HistorySessionRow({
 									{t("newChatEphemeral")}
 								</span>
 							)}
-							{categoryTag && <span className={`category-badge-pill ${categoryTag.key}`}>{categoryTag.label}</span>}
+							{categoryTag && (
+								<span className={`category-badge-pill ${categoryTag.key}`}>
+									{categoryTag.key === "fork" && (
+										<>
+											<HostIcon name="fork" />{" "}
+										</>
+									)}
+									{categoryTag.label}
+								</span>
+							)}
 						</div>
 					)}
 				</div>

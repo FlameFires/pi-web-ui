@@ -1,3 +1,4 @@
+import { HostIcon } from "../../host-icon";
 import { useMemo, useState, type ReactNode } from "react";
 import { FiCheck, FiCopy, FiFolder, FiMaximize2, FiMinimize2, FiX } from "react-icons/fi";
 import { openImageLightbox } from "../../image-lightbox-bridge";
@@ -104,7 +105,7 @@ export function ReadInspectorDialog({
 							</span>
 						)}
 						<span className={`file-diff-status-pill ${statusMeta.badgeClass}`}>
-							{statusMeta.statusIcon} {statusMeta.badgeText}
+							<HostIcon name={statusMeta.statusIcon} /> {statusMeta.badgeText}
 						</span>
 					</div>
 
@@ -220,7 +221,7 @@ export function ReadInspectorDialog({
 				<div className="file-diff-inspector-footer">
 					<div className={`file-diff-footer-status ${statusMeta.badgeClass}`}>
 						<span className={`file-diff-status-icon${statusMeta.isRunning ? " spin" : ""}`}>
-							{statusMeta.statusIcon}
+							<HostIcon name={statusMeta.statusIcon} />
 						</span>
 						<span className="file-diff-status-text">
 							{statusMeta.isRunning ? statusMeta.footerText : t("toolInspectorStats", { chars: output.length, lines })}

@@ -198,4 +198,46 @@ describe("page conversation order", () => {
 		order.promote(scope, { id: "a" });
 		expect(listener).toHaveBeenCalledOnce();
 	});
+
+	it("exports persistent session/file keys without ephemeral conversation keys and restores across restarts via hydrate", () => {
+		const persistSpy = vi.fn();
+		const order1 = new ConversationOrder(persistSpy);
+		const older = { id: "c-old", sessionId: "sess-old", sessionFile: "/project/old.jsonl", modified: 100 };
+		const newer = { id: "c-new", sessionId: "sess-new", sessionFile: "/project/new.jsonl", modified: 200 };
+		order1.sort(scope, [newer, older], identity);
+		order1.promote(scope, older);
+		expect(persistSpy).toHaveBeenCalledOnce();
+
+		const exported = order1.exportPersistentState();
+		expect(exported.version).toBe(1);
+		expect(exported.entries.some(([k]) => k.includes("]:conversation:"))).toBe(false);
+		expect(exported.entries.some(([k]) => k.includes("]:session:sess-old"))).toBe(true);
+
+		// Simulate a fresh page/app restart with no sessionStorage and reversed modified timestamps
+		if (typeof sessionStorage !== "undefined") sessionStorage.clear();
+		const order2 = new ConversationOrder();
+		const listener = vi.fn();
+		order2.subscribe(listener);
+		expect(ids(order2.sort(scope, [newer, older], identity))).toEqual(["c-new", "c-old"]);
+
+		order2.hydrate(exported);
+		expect(listener).toHaveBeenCalledOnce();
+		expect(ids(order2.sort(scope, [newer, older], identity))).toEqual(["c-old", "c-new"]);
+	});
+
+	it("persists session/file aliases when a newly promoted conversation gains its session identity later", () => {
+		const persistSpy = vi.fn();
+		const order = new ConversationOrder(persistSpy);
+		const pending = { id: "c-pending", sessionId: "c-pending" };
+		order.observe(scope, [pending], false);
+		order.promote(scope, pending, "prompt-1");
+		expect(order.exportPersistentState().entries).toEqual([]);
+
+		// Session file & real sessionId arrive in a later snapshot
+		order.sort(scope, [{ id: "c-pending", sessionId: "real-sess", sessionFile: "/project/real.jsonl" }], identity);
+		expect(persistSpy).toHaveBeenCalledTimes(2);
+		const exported = order.exportPersistentState();
+		expect(exported.entries.some(([k]) => k.includes("]:session:real-sess"))).toBe(true);
+		expect(exported.entries.some(([k]) => k.includes("]:file:/project/real.jsonl"))).toBe(true);
+	});
 });

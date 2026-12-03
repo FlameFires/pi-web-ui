@@ -7,6 +7,7 @@ import {
 	type ReactNode,
 	type RefObject,
 	type SetStateAction,
+	useEffect,
 	useState,
 } from "react";
 import { createPortal } from "react-dom";
@@ -29,18 +30,20 @@ import {
 import { LuFlaskConical, LuFolder, LuFolderOpen } from "react-icons/lu";
 import { ENGINE_CATALOG } from "../../../../../packages/keel/src/engine-catalog";
 import { appSend } from "../../../app-globals";
-import { isAgentsSectionShown } from "../../../left-sections";
+import { AGENTS_SECTION_ENTRY_ID, isAgentsSectionShown } from "../../../left-sections";
 import { AgentBotsSection } from "../../../components/AgentBotsSection";
 import { DeviceGroupSection } from "../../../components/DeviceGroupSection";
 import { SUPPORTED_ENGINES } from "../../../components/EnginePicker";
 import { HalfRingSpinner } from "../../../components/HalfRingSpinner";
 import { ImportConversationsModal } from "../../../components/ImportConversationsModal";
 import { focusComposer } from "../../../composer-bridge";
+import { deleteCustomCli, fetchCustomClis } from "../../../custom-clis";
 import type { ConvRowItem } from "../../../conv-groups";
 import { useT } from "../../../i18n";
 import { loadProjectClickSwitch } from "../../../project-click-settings";
-import type { EngineId, NativeCliConfig, ProjectSummary, SessionSummary } from "../../../types";
+import type { EngineId, NativeCliConfig, ProjectSummary, SavedCustomCli, SessionSummary } from "../../../types";
 import type { UiSlotEntry } from "../../../ui-slots";
+import { useUiEntryMenu } from "../../../ui-entry-menu";
 import {
 	clearCachedProject,
 	clearLastCwdIfMatches,
@@ -227,7 +230,25 @@ export function ProjectsSection({
 	renderPluginRunning,
 }: ProjectsSectionProps) {
 	const t = useT();
+	const openEntryMenu = useUiEntryMenu();
+	// 「项目」标题行 = `host:lp-projects` 插槽条目：右键即隐藏整个项目分区。
+	const projectsEntry = uiSections?.find((entry) => entry.id === "host:lp-projects");
 	const [importOpen, setImportOpen] = useState(false);
+	const [customClis, setCustomClis] = useState<SavedCustomCli[]>([]);
+
+	// 「我的 CLI」清单是机器级配置（`/api/custom-clis`）：每次开下拉读一次，不在客户端缓存第二份。
+	useEffect(() => {
+		if (!newChatEngineOpen) return;
+		const controller = new AbortController();
+		void fetchCustomClis(controller.signal)
+			.then((list) => {
+				if (!controller.signal.aborted) setCustomClis(list);
+			})
+			.catch(() => {
+				// 清单读失败不该拖掉整个下拉：当作还没有自定义 CLI。
+			});
+		return () => controller.abort();
+	}, [newChatEngineOpen]);
 
 	return (
 		<>
@@ -235,7 +256,10 @@ export function ProjectsSection({
 				className={`lp-section panel-projects ${collapseProjects ? "collapsed" : ""}`}
 				style={!collapseProjects ? { flex: `${effFlex} 1 0px` } : undefined}
 			>
-				<div className="lp-c-top-header">
+				<div
+					className="lp-c-top-header"
+					onContextMenu={projectsEntry ? (event) => openEntryMenu(event, projectsEntry) : undefined}
+				>
 					<div className="lp-new-chat-split" ref={newChatSplitRef}>
 						<button
 							type="button"
@@ -337,6 +361,58 @@ export function ProjectsSection({
 											</div>
 										);
 									})}
+									{customClis.length > 0 && (
+										<>
+											<div className="lp-new-chat-engine-divider" role="separator" />
+											<div className="lp-new-chat-engine-head">{t("customCliSection")}</div>
+											{customClis.map((cli) => (
+												<div
+													key={cli.id}
+													role="menuitem"
+													tabIndex={0}
+													className="lp-new-chat-engine-row lp-custom-cli-row"
+													title={cli.executable}
+													onClick={() => {
+														setNewChatEngineOpen(false);
+														panelSend({
+															type: "new_cli_chat",
+															config: { preset: "custom", executable: cli.executable, args: cli.args },
+															cwd,
+														});
+													}}
+													onKeyDown={(e) => {
+														if (e.key !== "Enter" && e.key !== " ") return;
+														e.preventDefault();
+														setNewChatEngineOpen(false);
+														panelSend({
+															type: "new_cli_chat",
+															config: { preset: "custom", executable: cli.executable, args: cli.args },
+															cwd,
+														});
+													}}
+												>
+													<FiTerminal aria-hidden="true" />
+													<span className="lp-new-chat-engine-name">{cli.name}</span>
+													<span className="lp-new-chat-engine-actions">
+														<button
+															type="button"
+															className="lp-custom-cli-delete"
+															title={t("customCliDelete")}
+															aria-label={t("customCliDelete")}
+															onClick={(e) => {
+																e.stopPropagation();
+																void deleteCustomCli(cli.id)
+																	.then((list) => setCustomClis(list))
+																	.catch(() => {});
+															}}
+														>
+															<FiTrash2 size={12} aria-hidden="true" />
+														</button>
+													</span>
+												</div>
+											))}
+										</>
+									)}
 									{onCreateCli && (
 										<>
 											<div className="lp-new-chat-engine-divider" role="separator" />
@@ -350,23 +426,28 @@ export function ProjectsSection({
 												}}
 											>
 												<FiTerminal size={12} className="lp-new-chat-custom-icon" aria-hidden="true" />
-												<span className="lp-new-chat-engine-name">{t("nativeCliCreate")}…</span>
+												<span className="lp-new-chat-engine-name">{t("nativeCliCreateCustom")}</span>
 											</button>
 										</>
 									)}
+									<div className="lp-new-chat-engine-divider" role="separator" />
+									<button
+										type="button"
+										role="menuitem"
+										className="lp-new-chat-engine-row lp-import-conv-row"
+										title={t("conversationImport.actionTip")}
+										onClick={() => {
+											setNewChatEngineOpen(false);
+											setImportOpen(true);
+										}}
+									>
+										<FiDownload size={12} className="lp-new-chat-custom-icon" aria-hidden="true" />
+										<span className="lp-new-chat-engine-name">{t("conversationImport.action")}</span>
+									</button>
 								</div>,
 								document.body,
 							)}
 					</div>
-					<button
-						type="button"
-						className="lp-section-action lp-c-icon-btn"
-						title={t("conversationImport.actionTip")}
-						aria-label={t("conversationImport.action")}
-						onClick={() => setImportOpen(true)}
-					>
-						<FiDownload />
-					</button>
 					<button
 						type="button"
 						className={`lp-section-action lp-c-icon-btn${searchOpen || filterText ? " active" : ""}`}
@@ -443,7 +524,7 @@ export function ProjectsSection({
 										}}
 									>
 										<FiTerminal style={{ fontSize: "13px" }} />
-										<span>{t("nativeCliCreate")}</span>
+										<span>{t("nativeCliCreateCustom")}</span>
 									</button>
 								)}
 								<button
@@ -972,6 +1053,7 @@ export function ProjectsSection({
 			</div>
 			{isAgentsSectionShown(uiSections) && (
 				<AgentBotsSection
+					entry={uiSections?.find((entry) => entry.id === AGENTS_SECTION_ENTRY_ID)}
 					active={active}
 					activeBotId={activeBotId}
 					cwd={cwd}

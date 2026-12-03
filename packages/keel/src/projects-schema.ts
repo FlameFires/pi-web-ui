@@ -13,6 +13,11 @@ export interface MarkerSettings {
 /** 出厂默认关闭的内联标记（单源：客户端状态默认值、MarkerService 均取此处）。 */
 export const DEFAULT_DISABLED_MARKERS: readonly string[] = ["notify", "action", "suggest"];
 
+export interface ConversationOrderState {
+	version: number;
+	entries: [string, number][];
+}
+
 export interface ClientState {
 	lastCwd?: string;
 	projects: { path: string; lastUsed: number }[];
@@ -37,6 +42,7 @@ export interface ClientState {
 	markers?: MarkerSettings;
 	pinnedSessions?: Record<string, string[]>;
 	sessionTitles?: Record<string, Record<string, string>>;
+	conversationOrder?: ConversationOrderState;
 	locale?: string;
 	engine?: EngineId;
 	defaultEngine?: EngineId;

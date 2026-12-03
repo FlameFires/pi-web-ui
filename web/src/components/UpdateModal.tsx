@@ -9,7 +9,7 @@ import { getDesktopPlatform } from "../desktop";
 import { desktopReleasesUrl, type DesktopUpdaterController } from "../desktop-updater";
 import type { MessageKey } from "../i18n/catalog";
 import type { UpdateAllItem } from "../use-chat";
-import { componentActionable, type UpdateAxis, type UpdateAxisAction, type UpdateCenter } from "../update-verdict";
+import { type UpdateAxis, type UpdateAxisAction, type UpdateCenter, type UpdateComponent } from "../update-verdict";
 import { runtimeErrorKey, shellErrorKey } from "../update-error-keys";
 import "./update-center.css";
 
@@ -19,7 +19,9 @@ import "./update-center.css";
  * 与旧的下拉面板的区别只有两点，但都很关键：
  * 1. **只有一个结论**：顶部那句话 + 主按钮来自 `update-verdict.ts` 的 `resolveUpdateCenter()`，
  *    顶栏 chip / badge 也读同一份结果，所以不会再出现「顶栏说有 1 个更新、面板说已是最新」。
- * 2. **一条通道一张卡**：应用 / 运行时（= pi-web-ui 本体）/ Web 界面（非桌面壳）/ pi 引擎。
+ * 2. **一条通道一张卡**：应用 / 运行时（= pi-web-ui 本体）/ Web 界面（非桌面壳）；
+ *    其余都是「组件」行（插件 / 全局包 / Git 扩展 / 引擎）。pi 引擎就是组件里的一行，
+ *    和 claude / codex 引擎同住一个抽屉，不再单独占一张卡。
  *    没有下一步的项（最新、安装包自带）不出按钮，只出状态，避免把「看起来禁用」当成功能。
  */
 
@@ -29,7 +31,6 @@ export interface UpdateModalProps {
 	center: UpdateCenter;
 	inDesktopShell: boolean;
 	updater: DesktopUpdaterController;
-	updatesAll: UpdateAllItem[] | null;
 	/** 有对话正在跑：安装并重启会打断它。 */
 	busy: boolean;
 	/** 非桌面壳：可选，用来提示「刚发布的版本」。 */
@@ -44,11 +45,7 @@ export interface UpdateModalProps {
 	onCheckNpm: () => void;
 	/** 全量组件重查。 */
 	onCheckAll: () => void;
-	/** pi 引擎的运行态（随包自带 / 装了更新的全局 pi）。 */
-	updatesSdk: { running: string; bundledInUse: boolean; newerInstalled: string | null } | null;
 }
-
-const PI_CORE_PACKAGE = "@earendil-works/pi-coding-agent";
 
 const AXIS_STATE_KEYS = {
 	idle: "updatesStateIdle",
@@ -79,7 +76,8 @@ const ACTION_LABEL = {
 
 const KIND_KEYS = {
 	webui: "kindWebUi",
-	"pi-core": "kindPiCore",
+	// pi 引擎与 claude / codex 引擎同属「机器上装的引擎」，标签也同一个。
+	"pi-core": "kindEngine",
 	engine: "kindEngine",
 	package: "kindPackage",
 	"git-extension": "kindGitExtension",
@@ -194,7 +192,6 @@ export function UpdateModal({
 	center,
 	inDesktopShell,
 	updater,
-	updatesAll,
 	busy,
 	serviceName,
 	restarting,
@@ -203,7 +200,6 @@ export function UpdateModal({
 	onCheckNpm,
 	onCheckAll,
 	latestPublishedAt = null,
-	updatesSdk = null,
 }: UpdateModalProps) {
 	const t = useT();
 	const zIndex = useOverlayZIndex(open);
@@ -225,15 +221,29 @@ export function UpdateModal({
 	const checkedAt = center.axes.find((axis) => axis.checkedAt)?.checkedAt ?? null;
 	const ago = agoFor(checkedAt);
 	const notes = desktop?.notes ?? [];
+	/** 可点的组件行（已按验证层结论过滤）：行内按钮与「全部更新」读同一份。 */
+	const pendingRows: UpdateAllItem[] = center.components.filter((row) => row.button === "npm").map((row) => row.item);
+	/** 抽屉里有能点的东西（更新 / 安装全局引擎）就展开，否则收起来。 */
+	const componentsOpen = center.components.some((row) => row.button !== null);
 
-	const coreItem = (): UpdateAllItem =>
-		updatesAll?.find((item) => item.kind === "pi-core") ?? {
-			name: PI_CORE_PACKAGE,
-			kind: "pi-core",
-			current: "",
-			latest: null,
-			upToDate: false,
-		};
+	/** 组件行的名字：pi 引擎显示「pi 引擎」（包名太长，且它就是用户眼里的引擎）。 */
+	const componentLabel = (item: UpdateAllItem): string =>
+		item.kind === "pi-core" ? t("piEngineName") : itemLabel(item);
+
+	/** 轴的 npm 动作参数：轴自己知道它更新的是哪个包，弹窗不再猜名字。 */
+	const webuiItem = (axis: UpdateAxis): UpdateAllItem => ({
+		name: axis.packageName ?? "",
+		kind: "webui",
+		current: axis.current ?? "",
+		latest: axis.target,
+		upToDate: false,
+	});
+
+	const runComponent = (row: UpdateComponent) => {
+		const name = componentLabel(row.item);
+		if (row.button === "install-global") onRunNpmUpdate([row.item], "installGlobalEngineTabTitle", { name });
+		else onRunNpmUpdate([row.item], "updatePkgTabTitle", { name });
+	};
 
 	const run = (action: UpdateAxisAction, axis?: UpdateAxis) => {
 		switch (action) {
@@ -266,26 +276,11 @@ export function UpdateModal({
 				window.open(desktopReleasesUrl(desktop?.targetVersion ?? null), "_blank", "noopener,noreferrer");
 				return;
 			case "npm": {
-				if (axis?.id === "core") {
-					const item = coreItem();
-					const hasRow = updatesAll?.some((entry) => entry.kind === "pi-core") ?? false;
-					onRunNpmUpdate([item], hasRow ? "updatePkgTabTitle" : "installGlobalEngineTabTitle", {
-						name: item.name,
-					});
-					return;
-				}
 				if (axis?.id === "webui" || axis?.id === "runtime") {
-					const item = updatesAll?.find((entry) => entry.kind === "webui") ?? {
-						name: "keel-agent",
-						kind: "webui" as const,
-						current: axis.current ?? "",
-						latest: axis.target,
-						upToDate: false,
-					};
-					onRunNpmUpdate([item], "updateTabTitle");
+					if (axis.packageName) onRunNpmUpdate([webuiItem(axis)], "updateTabTitle");
 					return;
 				}
-				const actionable = center.components.filter(componentActionable);
+				const actionable = center.components.filter((row) => row.button === "npm").map((row) => row.item);
 				if (actionable.length > 0) onRunNpmUpdate(actionable, "updateAllTabTitle");
 				return;
 			}
@@ -294,9 +289,6 @@ export function UpdateModal({
 
 	const actionLabel = (axis: UpdateAxis, action: UpdateAxisAction): MessageKey => {
 		if (action === "check" && axis.state === "error") return "updateDesktopRetry";
-		// 引擎轴的 npm 动作有两种语义：清单里没这条（只是机器上装了更新的全局 pi）→ 「安装全局引擎」。
-		if (action === "npm" && axis.id === "core" && !updatesAll?.some((item) => item.kind === "pi-core"))
-			return "installGlobalEngineBtn";
 		return ACTION_LABEL[action];
 	};
 
@@ -347,24 +339,6 @@ export function UpdateModal({
 					? t("updateJustPublished", { version: axis.target ?? "" })
 					: null;
 			return [justPublished, t("updateTerminalHint")].filter(Boolean).join(" · ");
-		}
-		if (axis.id === "core" && axis.error) return t("piCoreUndetected");
-		if (axis.id === "core") {
-			const split =
-				updatesSdk?.newerInstalled != null
-					? `${t("piCoreSplitRun", { running: updatesSdk.running })} · ${t("piSdkSplitNote", {
-							running: updatesSdk.running,
-							installed: updatesSdk.newerInstalled,
-						})}`
-					: null;
-			// 「随包自带」只在清单里没有 pi-core 行、或那条行确实旧了时才提醒：
-			// 有行而且已是最新时不该再嗡一声（旧面板的 bundledRelevant 语义）。
-			const coreRow = updatesAll?.find((item) => item.kind === "pi-core");
-			const bundled =
-				updatesSdk?.bundledInUse && (!coreRow || !coreRow.upToDate)
-					? t("piSdkBundledNote", { running: updatesSdk.running })
-					: null;
-			return [split, bundled].filter(Boolean).join(" · ") || null;
 		}
 		return null;
 	};
@@ -511,64 +485,67 @@ export function UpdateModal({
 
 					<ul className="uc-axes">{center.axes.map(renderAxis)}</ul>
 
-					<details className="uc-fold" open={center.pendingCount > 0}>
+					<details className="uc-fold" open={componentsOpen}>
 						<summary>
 							{center.components.length === 0
 								? t("updatesComponentsTitle")
-								: center.components.some(componentActionable)
-									? `${t("updatesAllTitle")} · ${t("updatesComponentsCount", { n: center.components.filter(componentActionable).length })}`
+								: pendingRows.length > 0
+									? `${t("updatesAllTitle")} · ${t("updatesComponentsCount", { n: pendingRows.length })}`
 									: t("updatesComponentsLatest")}
 						</summary>
 						<div className="uc-rows">
 							{center.components.length === 0 ? (
 								<div className="uc-empty">{t("updatesNoComponents")}</div>
 							) : (
-								center.components.map((item) => {
-									const actionable = componentActionable(item);
+								center.components.map((row) => {
+									const item = row.item;
 									return (
 										<div className="uc-row" key={`${item.kind}:${item.name}`}>
-											<span className="uc-row-name" title={item.name}>
-												{itemLabel(item)}
-											</span>
-											<span className="uc-pill plain">{t(KIND_KEYS[item.kind])}</span>
-											<span className="uc-row-vers">
-												{item.error
-													? t("updateCheckFailed")
-													: item.upToDate || !item.latest
-														? shortVersion(item.current)
-														: `${shortVersion(item.current)} → ${shortVersion(item.latest)}`}
-											</span>
-											{actionable ? (
-												<button
-													type="button"
-													className="uc-btn sm"
-													onClick={() => onRunNpmUpdate([item], "updatePkgTabTitle", { name: itemLabel(item) })}
-												>
-													{t("updateBtn")}
-												</button>
-											) : (
-												<span className={`uc-pill tone-${item.error ? "err" : item.upToDate ? "ok" : "muted"}`}>
-													{item.error
-														? t("updatesStateError")
-														: item.upToDate
-															? t("updatesStateLatest")
-															: t("updatesStateChecking")}
+											<div className="uc-row-main">
+												<span className="uc-row-name" title={item.name}>
+													{componentLabel(item)}
 												</span>
-											)}
+												<span className="uc-pill plain">{t(KIND_KEYS[item.kind])}</span>
+												<span className="uc-row-vers">
+													{item.error
+														? t("updateCheckFailed")
+														: item.upToDate || !item.latest
+															? shortVersion(item.current)
+															: `${shortVersion(item.current)} → ${shortVersion(item.latest)}`}
+												</span>
+												{row.button ? (
+													<button type="button" className="uc-btn sm" onClick={() => runComponent(row)}>
+														{t(row.button === "install-global" ? "installGlobalEngineBtn" : "updateBtn")}
+													</button>
+												) : (
+													<span className={`uc-pill tone-${item.error ? "err" : item.upToDate ? "ok" : "muted"}`}>
+														{item.error
+															? t("updatesStateError")
+															: item.upToDate
+																? t("updatesStateLatest")
+																: t("updatesStateChecking")}
+													</span>
+												)}
+											</div>
+											{row.hints.length > 0 ? (
+												<div className="uc-hint">{row.hints.map((hint) => t(hint.key, hint.vars)).join(" · ")}</div>
+											) : null}
 										</div>
 									);
 								})
 							)}
-							{center.components.filter(componentActionable).length > 1 ? (
+							{pendingRows.length > 1 ? (
 								<div className="uc-row">
-									<span className="uc-row-name">{t("updatesAllTitle")}</span>
-									<button
-										type="button"
-										className="uc-btn sm primary"
-										onClick={() => onRunNpmUpdate(center.components.filter(componentActionable), "updateAllTabTitle")}
-									>
-										{t("updateAllBtn")}
-									</button>
+									<div className="uc-row-main">
+										<span className="uc-row-name">{t("updatesAllTitle")}</span>
+										<button
+											type="button"
+											className="uc-btn sm primary"
+											onClick={() => onRunNpmUpdate(pendingRows, "updateAllTabTitle")}
+										>
+											{t("updateAllBtn")}
+										</button>
+									</div>
 								</div>
 							) : null}
 						</div>

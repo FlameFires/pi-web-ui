@@ -15,6 +15,7 @@ import {
 } from "react-icons/fi";
 import { apiFetch, readApiFailure, requestJson } from "../api-client";
 import { useT } from "../i18n";
+import { HostIcon } from "../host-icon";
 import type { MessageKey } from "../i18n/catalog";
 import type { GroupWebhook, GroupWebhookEventType } from "../device-group-messages";
 
@@ -295,7 +296,9 @@ export function GroupWebhooks({ roomId, disabled = false }: GroupWebhooksProps) 
 				<div className="group-webhooks-loading">{t("groupWebhooksLoading")}</div>
 			) : webhooks.length === 0 ? (
 				<div className="group-webhooks-empty">
-					<div className="group-webhooks-empty-icon">🔗</div>
+					<div className="group-webhooks-empty-icon">
+						<HostIcon name="link" />
+					</div>
 					<h4>{t("groupWebhooksEmptyTitle")}</h4>
 					<p>{t("groupWebhooksEmptyDesc")}</p>
 				</div>
@@ -315,14 +318,14 @@ export function GroupWebhooks({ roomId, disabled = false }: GroupWebhooksProps) 
 										className={`mode-btn ${incomingUrlMode === "hub" ? "active" : ""}`}
 										onClick={() => setIncomingUrlMode("hub")}
 									>
-										🌐 {t("groupWebhooksModeHub")}
+										<HostIcon name="browser" /> {t("groupWebhooksModeHub")}
 									</button>
 									<button
 										type="button"
 										className={`mode-btn ${incomingUrlMode === "direct" ? "active" : ""}`}
 										onClick={() => setIncomingUrlMode("direct")}
 									>
-										💻 {t("groupWebhooksModeDirect")}
+										<HostIcon name="laptop" /> {t("groupWebhooksModeDirect")}
 									</button>
 								</div>
 							</div>
@@ -665,7 +668,9 @@ function WebhookEditModal({
 				<div className="gwm-header">
 					<div className="gwm-title-box">
 						<h3>
-							<span className="gwm-title-icon">🔗</span>{" "}
+							<span className="gwm-title-icon">
+								<HostIcon name="link" />
+							</span>{" "}
 							{isEditing ? t("groupWebhooksModalEditTitle") : t("groupWebhooksModalNewTitle")}
 						</h3>
 						<p className="gwm-subtitle">{t("groupWebhooksModalSubtitle")}</p>
@@ -702,7 +707,9 @@ function WebhookEditModal({
 									>
 										<span className="gwm-type-check">✓</span>
 										<div className="gwm-type-card-head">
-											<span className="gwm-type-icon incoming">📥</span>
+											<span className="gwm-type-icon incoming">
+												<HostIcon name="inbox" />
+											</span>
 											<span className="gwm-type-name">{t("groupWebhooksIncomingName")}</span>
 										</div>
 										<p className="gwm-type-desc">{t("groupWebhooksIncomingDesc")}</p>
@@ -716,7 +723,9 @@ function WebhookEditModal({
 									>
 										<span className="gwm-type-check">✓</span>
 										<div className="gwm-type-card-head">
-											<span className="gwm-type-icon outgoing">📤</span>
+											<span className="gwm-type-icon outgoing">
+												<HostIcon name="outbox" />
+											</span>
 											<span className="gwm-type-name">{t("groupWebhooksOutgoingName")}</span>
 										</div>
 										<p className="gwm-type-desc">{t("groupWebhooksOutgoingDesc")}</p>

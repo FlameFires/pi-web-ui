@@ -157,12 +157,9 @@
 		gap: 2px;
 	}
 
-	.terminal-dock-position,
-	.terminal-dock-drag {
-		width: 24px !important;
-		height: 24px !important;
-		padding: 0 !important;
-	}
+	/* 三颗停靠键不再自己写尺寸/内边距：几何（24×24、padding 0、字号 13px）由容器
+	 * `.td-actions .icon-btn` / `.bottom-dock .bd-acts .icon-btn` 单源给出；
+	 * 写两套 `!important` 只会掩盖 UA 内边距泄漏的真正原因。 */
 
 	.terminal-dock-position.on {
 		color: var(--accent);
@@ -539,6 +536,10 @@
 	.td-actions .icon-btn {
 		width: 24px;
 		height: 24px;
+		/* 必须显式清零：`<button>` 的 UA 内边距是 `1px 6px`，不清零时 24px 盒的内容区只剩 12px，
+		 * 13px 的图标塞不进去就被顶右 0.67px（左 6 / 右 4.67）——一排里只有这几颗偏，
+		 * 看起来就是「按钮对齐了、图标没居中」。 */
+		padding: 0;
 		border-radius: 5px;
 		display: grid;
 		place-items: center;
@@ -870,6 +871,8 @@
 	.bottom-dock .bd-acts .icon-btn {
 		width: 24px;
 		height: 24px;
+		/* 同 .td-actions .icon-btn：清零 UA 内边距，图标才落在键盒正中 */
+		padding: 0;
 		border-radius: 5px;
 		display: grid;
 		place-items: center;
@@ -1146,6 +1149,8 @@
 	.gd-titlebar .gd-actions .icon-btn {
 		width: 25px;
 		height: 25px;
+		/* 同 .td-actions .icon-btn：清零 UA 内边距，图标才落在键盒正中 */
+		padding: 0;
 		border-radius: 5px;
 		display: grid;
 		place-items: center;

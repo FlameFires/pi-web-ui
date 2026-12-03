@@ -273,3 +273,38 @@
 .icon-editor-tray .icon-editor-chip {
 	border-style: dashed;
 }
+
+/* 宿主图标（`web/src/host-icon.tsx` 的 HostIcon / hostEntryIcon）。
+ * 尺寸吃 font-size、颜色吃 currentColor、基线统一 -0.125em：emoji 时代靠字体自带基线，
+ * 换平台就歪，且不跟主题色走 —— 所以图标一律是 SVG。 */
+.host-icon {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 1em;
+	height: 1em;
+	flex: none;
+	vertical-align: -0.125em;
+}
+.host-icon svg {
+	width: 100%;
+	height: 100%;
+	display: block;
+}
+
+/* 右键菜单图标槽：固定宽度，条目之间的图标列才对得齐（原来是 emoji，宽度随字形漂移）。 */
+.ctx-menu-icon {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 15px;
+	height: 15px;
+	min-width: 15px;
+	flex: none;
+	color: var(--text-dim);
+}
+.ctx-menu-icon svg {
+	width: 100%;
+	height: 100%;
+	display: block;
+}

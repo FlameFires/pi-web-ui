@@ -11,6 +11,15 @@ import type { ConversationSummary } from "./protocol.js";
  */
 export type ConversationRowKind = "open" | "history";
 
+/**
+ * 还没被命名过的默认标题（引擎按首条用户消息改写标题之前的样子）。
+ * 单源：左栏「空白对话不出行」的判定（`app/conversation-content.ts`）、universal 席位的行判定都读它。
+ */
+export function isDefaultConversationTitle(title?: string): boolean {
+	const t = (title ?? "").trim();
+	return !t || t === "新对话" || t === "New chat" || t === "New Chat" || t === "对话" || t === "Chat";
+}
+
 export interface ConversationRowInput {
 	/** 引擎侧对话是否有正在生成的回合 */
 	isStreaming?: boolean;

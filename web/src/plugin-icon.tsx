@@ -128,12 +128,15 @@ export function PluginIcon({
 	className?: string;
 }): JSX.Element | null {
 	const safe = sanitizeIconSvg(iconSvg);
+	// 调用方的类名是**追加**在单源类名之后：解析层（如栏位条目）靠 `plugin-icon-*` 认图标，
+	// 调用方靠自己的类（`bar-item-icon`）管尺寸；两者落在同一个元素上，绝不另包一层。
+	const withClass = (base: string) => (className ? `${className} ${base}` : base);
 	if (safe) {
-		return <span className={className ?? "plugin-icon-svg"} aria-hidden dangerouslySetInnerHTML={{ __html: safe }} />;
+		return <span className={withClass("plugin-icon-svg")} aria-hidden dangerouslySetInnerHTML={{ __html: safe }} />;
 	}
 	if (icon) {
 		return (
-			<span className={className ? `${className} plugin-icon-glyph` : "plugin-icon-glyph"} aria-hidden>
+			<span className={withClass("plugin-icon-glyph")} aria-hidden>
 				{icon}
 			</span>
 		);

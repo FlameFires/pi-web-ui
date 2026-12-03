@@ -3,9 +3,8 @@ import type { ClientMessage, UiPendingQuestion, UiQueuedQuestion } from "./types
 export type QuestionQueueMode = "queue" | "all" | "manual";
 
 export function questionNavigation(question: QueueQuestion): ClientMessage | undefined {
-	if (question.global && question.owner && question.conversationId)
-		return { type: "open_shared_conversation", owner: question.owner, id: question.conversationId };
-	if (question.owner) return { type: "navigate_question", id: question.id };
+	// 问卷永远只挂在**持有者**那个页面里：带 owner 跳过去（服务端按持有者引擎路由，必要时接手）。
+	if (question.owner) return { type: "navigate_question", id: question.id, owner: question.owner };
 	const id = question.conversationId ?? question.rootConversationId;
 	return id ? { type: "switch_conversation", id } : undefined;
 }

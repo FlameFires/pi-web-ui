@@ -5,6 +5,7 @@ import { DeviceGroupMembers } from "./DeviceGroupMembers";
 import { DeviceGroupBotDialog } from "./DeviceGroupBotDialog";
 import { DeviceGroupEditDialog } from "./DeviceGroupEditDialog";
 import { useT } from "../i18n";
+import { useUiEntryMenu } from "../ui-entry-menu";
 import { openContextMenu } from "../context-menu-state";
 import type { UiSlotEntry } from "../ui-slots";
 import { hostEntryIcon } from "../host-icon";
@@ -153,6 +154,7 @@ export function DeviceGroupSection({
 	autoHeight?: boolean;
 }) {
 	const t = useT();
+	const openEntryMenu = useUiEntryMenu();
 	const title = entry?.labelExplicit ? entry.label : t("deviceGroups");
 	const [collapsed, setCollapsed] = useState(false);
 	const [addingBots, setAddingBots] = useState<SidebarDeviceGroup | null>(null);
@@ -415,7 +417,11 @@ export function DeviceGroupSection({
 			aria-label={title}
 			style={!collapsed && flex !== undefined ? { flex: `${flex} 1 0px` } : undefined}
 		>
-			<div className="lp-section-header">
+			<div
+				className="lp-section-header"
+				// 右键标题行 = 隐藏整个「群组」分区（与设置页的插槽条目同一件事）。
+				onContextMenu={entry ? (event) => openEntryMenu(event, entry) : undefined}
+			>
 				<button
 					type="button"
 					className="lp-section-title panel-section-title"

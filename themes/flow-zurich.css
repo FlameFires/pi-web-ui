@@ -2,6 +2,8 @@
 /* theme-name-en: Pure Flow · Zurich Monochrome Pro */
 /* theme-group: builtin */
 
+@import "./bases/flow-base.css";
+
 :root {
 	color-scheme: dark;
 	--flow-shadow: #000000;
@@ -119,8 +121,6 @@
 	--inputbox-bg: #0a0a0a;
 	--menu-bg: #121212;
 }
-
-@import "./bases/flow-base.css";
 
 .hljs {
 	color: #ffffff;

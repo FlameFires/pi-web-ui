@@ -702,9 +702,26 @@
 }
 
 .composer-tools-left > .dropdown,
-.composer-tools-center > .dropdown {
+.composer-tools-center > .dropdown,
+.composer-tools-left > .ui-entry-anchor > .dropdown,
+.composer-tools-center > .ui-entry-anchor > .dropdown {
 	flex-shrink: 1;
 	min-width: 0;
+}
+
+/* 窄屏下一格对齐：锚点是 `display: contents`（不生成盒子），所以原本打在 `.composer-tools-left > *`
+   上的尺寸要落到锚点的子节点上，否则手机端工具栏按钮不会缩成方块。 */
+@media (max-width: 560px) {
+	.composer-tools-left > .ui-entry-anchor > *:not(select):not(.group-plan-toggle),
+	.composer-tools-center > .ui-entry-anchor > *:not(select) {
+		flex: 1 1 0;
+		min-width: 24px;
+		max-width: 44px;
+		height: auto;
+		min-height: 30px;
+		aspect-ratio: 1 / 1;
+		align-self: center;
+	}
 }
 .composer-tools .chip > svg {
 	flex-shrink: 0;

@@ -16,6 +16,7 @@ import type { AppSendContext } from "../app-globals";
 import type { BarHostProps, ViewName } from "../components/BarItem";
 import type { BottomDockTab } from "../components/BottomDock";
 import { ChatInput } from "../components/ChatInput";
+import { HostIcon } from "../host-icon";
 import { ContextMenu } from "../components/ContextMenu";
 import { DeferredMount } from "../components/DeferredMount";
 import { Dialog } from "../components/Dialog";
@@ -46,6 +47,7 @@ import { renderSlotToolbar } from "../slot-toolbar";
 import { saveTerminalDockPrefs, useTerminalDock } from "../terminal-dock";
 import type { ClientMessage, UiMessage, UiPluginInfo } from "../types";
 import { HIDDEN_FROM_LAYOUT_ITEM_IDS, type buildUiSlots, type UiSlotEntry } from "../ui-slots";
+import { UiEntryMenuProvider, useUiEntryMenu } from "../ui-entry-menu";
 import type { ChatState, Notice, useChat } from "../use-chat";
 import { NoticeToast } from "./NoticeToast";
 import { PanelRail, ResizeHandle } from "./PanelChrome";
@@ -351,6 +353,7 @@ export function WorkspaceShell({
 	children,
 }: WorkspaceShellProps) {
 	const t = useT();
+	const openEntryMenu = useUiEntryMenu();
 	const terminalDock = useTerminalDock();
 	const terminalSide = isMobile ? "bottom" : terminalDock.side;
 
@@ -369,7 +372,7 @@ export function WorkspaceShell({
 	const onJumpDone = useCallback(() => setSearchJump(null), [setSearchJump]);
 	const onUrlJumpDone = useCallback(() => setUrlJump(null), [setUrlJump]);
 
-	return (
+	const shell = (
 		<div
 			className={`app${zenMode ? " zen-mode" : ""}`}
 			data-pi-anchor="app"
@@ -415,7 +418,9 @@ export function WorkspaceShell({
 			)}
 			{appDragOver && (
 				<div className="app-drop-overlay" aria-hidden>
-					<span>📎 {t("dropHereToAttach")}</span>
+					<span>
+						<HostIcon name="attachment" /> {t("dropHereToAttach")}
+					</span>
 				</div>
 			)}
 			<TopBar
@@ -428,8 +433,6 @@ export function WorkspaceShell({
 				plugins={enabledPlugins}
 				uiPrimary={uiPrimary}
 				uiOverflow={uiOverflow}
-				uiContextTopbar={uiSlots["contextmenu.topbar"]}
-				onCreateCli={openNativeCliCreate}
 				onUiAction={onUiAction}
 				zenMode={zenMode}
 				onToggleZenMode={toggleZenMode}
@@ -474,7 +477,11 @@ export function WorkspaceShell({
 					onClose={() => setIconEditOpen(false)}
 				/>
 			)}
-			{chat.protocolMismatch && <div className="protocol-banner">⚠ {t("protocolMismatch")}</div>}
+			{chat.protocolMismatch && (
+				<div className="protocol-banner">
+					<HostIcon name="alert" /> {t("protocolMismatch")}
+				</div>
+			)}
 			<div className="notices">
 				{chat.notices.map((n) => (
 					<NoticeToast key={n.id} notice={n} onDismiss={dismissNotice} />
@@ -525,6 +532,7 @@ export function WorkspaceShell({
 									className="btn btn-slot notice-select"
 									title={entry.hint ?? entry.label}
 									aria-label={entry.label}
+									onContextMenu={(event) => openEntryMenu(event, entry)}
 									value={
 										entry.options.some((o) => o.value === entry.value)
 											? (entry.value as string)
@@ -545,6 +553,7 @@ export function WorkspaceShell({
 									className="btn btn-slot"
 									title={entry.hint ?? entry.label}
 									onClick={() => onUiAction(entry)}
+									onContextMenu={(event) => openEntryMenu(event, entry)}
 								>
 									{entry.icon ? `${entry.icon} ` : ""}
 									{entry.badge ?? entry.label}
@@ -797,70 +806,106 @@ export function WorkspaceShell({
 
 														{chat.state.isEphemeral && (
 															<div className="ephemeral-banner">
-																<span>🎭 {t("ephemeralBannerText")}</span>
+																<span>
+																	<HostIcon name="feather" /> {t("ephemeralBannerText")}
+																</span>
 																<button
 																	type="button"
 																	className="ephemeral-save"
 																	onClick={() => send({ type: "persist_conversation", id: activeConvId })}
 																>
-																	💾 {t("saveEphemeral")}
+																	<HostIcon name="save" /> {t("saveEphemeral")}
 																</button>
 															</div>
 														)}
-														<MessageList
-															quickAskTranslateEnabled={chat.settings?.quickAskTranslateEnabled !== false}
-															uiMessageActions={uiSlots["message.actions"]}
-															uiContextMessage={uiSlots["contextmenu.message"]}
-															uiContextToolCall={uiSlots["contextmenu.toolcall"]}
-															uiToolCardFooter={uiSlots["tool.card.footer"]}
-															uiChatEmpty={uiChatEmpty}
-															onUiAction={onUiAction}
-															key={
-																chat.transition?.previewMessages?.length
-																	? (chat.transition.previewConversationId ?? chat.transition.target)
-																	: (chat.state.conversationId ?? "boot")
-															}
-															preview={Boolean(chat.transition?.previewMessages?.length)}
-															state={
-																chat.transition?.previewMessages?.length
-																	? {
-																			...chat.state,
-																			conversationId: chat.transition.previewConversationId ?? chat.transition.target,
-																			sessionFile: chat.transition.previewSessionFile,
-																			historyStart: 0,
-																			historyTotal: chat.transition.previewMessages.length,
-																			messages: chat.transition.previewMessages,
-																			streamingMessage: null,
-																			isStreaming: false,
-																			pendingQuestion: null,
-																			pendingApproval: null,
-																		}
-																	: chat.state
-															}
-															liveOutputs={chat.liveOutputs}
-															toolStatuses={chat.toolStatuses}
-															onEdit={onEditMessage}
-															onKillBash={onKillBash}
-															onRetry={onRetry}
-															onRemoveQueued={onRemoveQueued}
-															onRecallQueued={onRecallQueued}
-															thinkingWrap={chat.settings?.thinkingWrap ?? true}
-															toolsWrap={chat.settings?.toolsWrap ?? true}
-															toolImages={chat.settings?.toolImagesEnabled ?? true}
-															keepRecent={chat.settings?.keepRecentMessages}
-															reversePagination={chat.settings?.reversePagination ?? false}
-															minimalNewChat={chat.settings?.minimalNewChat ?? false}
-															reasking={
-																!!chat.reaskConversationId && chat.reaskConversationId === chat.state?.conversationId
-															}
-															jumpTarget={searchJump}
-															onJumpDone={onJumpDone}
-															urlJumpMessageId={
-																urlJump && urlJump.sessionId === chat.state.sessionId ? urlJump.messageId : null
-															}
-															onUrlJumpDone={onUrlJumpDone}
-															userPromptNonce={userPromptNonce}
-														/>
+														{(() => {
+															const hasPreview = Boolean(chat.transition?.previewMessages?.length);
+															const curConvId = chat.state.conversationId ?? "boot";
+															const recentIds = (chat.cachedStateOrder ?? []).filter(
+																(id) => id !== curConvId && Boolean(chat.cachedStates?.[id]),
+															);
+															const keepIds = [...recentIds.slice(-2), curConvId];
+															const previewConvId = hasPreview
+																? (chat.transition!.previewConversationId ?? chat.transition!.target)
+																: null;
+															const renderPane = (
+																paneKey: string,
+																paneState: NonNullable<ChatState["state"]>,
+																isPaneActive: boolean,
+																isPreview: boolean,
+															) => (
+																<MessageList
+																	key={paneKey}
+																	active={isPaneActive}
+																	preview={isPreview}
+																	quickAskTranslateEnabled={chat.settings?.quickAskTranslateEnabled !== false}
+																	uiMessageActions={uiSlots["message.actions"]}
+																	uiContextMessage={uiSlots["contextmenu.message"]}
+																	uiContextToolCall={uiSlots["contextmenu.toolcall"]}
+																	uiToolCardFooter={uiSlots["tool.card.footer"]}
+																	uiChatEmpty={uiChatEmpty}
+																	onUiAction={onUiAction}
+																	state={paneState}
+																	liveOutputs={chat.liveOutputs}
+																	toolStatuses={chat.toolStatuses}
+																	onEdit={onEditMessage}
+																	onKillBash={onKillBash}
+																	onRetry={onRetry}
+																	onRemoveQueued={onRemoveQueued}
+																	onRecallQueued={onRecallQueued}
+																	thinkingWrap={chat.settings?.thinkingWrap ?? true}
+																	toolsWrap={chat.settings?.toolsWrap ?? true}
+																	toolImages={chat.settings?.toolImagesEnabled ?? true}
+																	keepRecent={chat.settings?.keepRecentMessages}
+																	reversePagination={chat.settings?.reversePagination ?? false}
+																	minimalNewChat={chat.settings?.minimalNewChat ?? false}
+																	reasking={
+																		!isPreview &&
+																		!!chat.reaskConversationId &&
+																		chat.reaskConversationId === paneState.conversationId
+																	}
+																	jumpTarget={isPaneActive ? searchJump : null}
+																	onJumpDone={onJumpDone}
+																	urlJumpMessageId={
+																		isPaneActive && urlJump && urlJump.sessionId === paneState.sessionId
+																			? urlJump.messageId
+																			: null
+																	}
+																	onUrlJumpDone={onUrlJumpDone}
+																	userPromptNonce={userPromptNonce}
+																/>
+															);
+															return (
+																<>
+																	{hasPreview &&
+																		previewConvId &&
+																		renderPane(
+																			previewConvId,
+																			{
+																				...chat.state,
+																				conversationId: previewConvId,
+																				sessionFile: chat.transition!.previewSessionFile,
+																				historyStart: 0,
+																				historyTotal: chat.transition!.previewMessages!.length,
+																				messages: chat.transition!.previewMessages!,
+																				streamingMessage: null,
+																				isStreaming: false,
+																				pendingQuestion: null,
+																				pendingApproval: null,
+																			},
+																			true,
+																			true,
+																		)}
+																	{keepIds.map((id) => {
+																		const isCurrent = id === curConvId;
+																		const paneState = isCurrent ? chat.state : chat.cachedStates?.[id];
+																		if (!paneState) return null;
+																		const isPaneActive = isCurrent && !hasPreview;
+																		return renderPane(id, paneState, isPaneActive, false);
+																	})}
+																</>
+															);
+														})()}
 													</>
 												) : (
 													<div className="boot-wait">{chat.ready ? t("loadingSession") : t("connectingServer")}</div>
@@ -898,7 +943,7 @@ export function WorkspaceShell({
 																	} catch {}
 																}}
 															>
-																✕
+																<HostIcon name="x" />
 															</button>
 														</div>
 														{pluginDialog.kind === "select" && (
@@ -1299,7 +1344,6 @@ export function WorkspaceShell({
 				</div>
 			</TemplateProvider>
 			<FooterBar
-				onCreateCli={openNativeCliCreate}
 				chat={chat}
 				bottombarItems={uiSlots["bottombar"]}
 				onUiAction={onUiAction}
@@ -1314,5 +1358,12 @@ export function WorkspaceShell({
 			/>
 			{children}
 		</div>
+	);
+
+	// 右键「隐藏」的唯一注入点：会话级 `uiLayout` + 顶栏插件菜单项，渲染层用 hook / 锚点自取。
+	return (
+		<UiEntryMenuProvider layout={chat.settings?.uiLayout} uiContextEntries={uiSlots["contextmenu.topbar"]}>
+			{shell}
+		</UiEntryMenuProvider>
 	);
 }

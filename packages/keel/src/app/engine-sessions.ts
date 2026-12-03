@@ -24,6 +24,7 @@ import { subscribePluginSessionEvents } from "./plugin-engine-hooks.js";
 import { applyQueueUpdateEvent, applySessionCompactionEvent } from "./session-compaction.js";
 import { createToolGating } from "./tool-gating.js";
 import { SessionRegistry } from "./session-registry.js";
+import { resolveWorkspaceSessionDir } from "../remote-workspace.js";
 import type { OpenedSession } from "../adapters/sdk/session-opener.js";
 import type { Conversation } from "../kernel/conversation/index.js";
 import type { BotChatPort, BotChatSessionEntry } from "../contracts/bots.js";
@@ -298,6 +299,7 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 		});
 		const created = (registry = new SessionRegistry({
 			agentDir: deps.agentDir,
+			dataDir: deps.stateStore.dataDir,
 			// 扩展的 UI 上下文：子代理用 headless（dialog 立刻 null、不等浏览器），真对话用浏览器那份。
 			uiContextOf: (conv) =>
 				deps.getFaces().uiBridge?.uiContextFor(conv.meta.kind === "subagent" ? undefined : conv.id),
@@ -342,7 +344,7 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 							}
 						})(),
 						...createGuardedBuiltinTools({
-							cwd: deps.cwd,
+							cwd: resolveWorkspaceSessionDir(deps.stateStore.dataDir, conv.meta.cwd),
 							...(deps.remoteOpsOf ? { remoteOpsOf: deps.remoteOpsOf } : {}),
 							getLang: () => deps.langOf(deps.clientId),
 							getRules: getApprovalRules,

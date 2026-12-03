@@ -149,7 +149,7 @@ describe("左栏行归属（rowKind）", () => {
 describe("分叉角标", () => {
 	it("open 行只有引擎的 forked 标记（重启后 forkFrom 丢了）也出分支角标", () => {
 		const c = mount([{ ...baseConv, rowKind: "open", forked: true }], [baseSession]);
-		expect(forkBadges(c)).toEqual(["🌿分支"]);
+		expect(forkBadges(c)).toEqual(["分支"]);
 	});
 
 	it("open 行落回匹配的历史行 parentSessionPath 也认得分叉", () => {
@@ -157,7 +157,7 @@ describe("分叉角标", () => {
 			[{ ...baseConv, rowKind: "open" }],
 			[{ ...baseSession, parentSessionPath: "/w/.sessions/parent.jsonl" }],
 		);
-		expect(forkBadges(c)).toEqual(["🌿分支"]);
+		expect(forkBadges(c)).toEqual(["分支"]);
 	});
 
 	it("elsewhere 行带 forked 时同样出分支角标（不再只有“别处”角标）", () => {
@@ -172,6 +172,6 @@ describe("分叉角标", () => {
 			},
 		];
 		const c = mount([], [baseSession], elsewhere);
-		expect(forkBadges(c)).toEqual(["🌿分支"]);
+		expect(forkBadges(c)).toEqual(["分支"]);
 	});
 });

@@ -25,6 +25,7 @@
 @import "./styles/settings.css" layer(base);
 @import "./styles/icon-editor.css" layer(base);
 @import "./styles/topbar.css" layer(base);
+@import "./styles/icon-button.css" layer(base);
 @import "./styles/messages.css" layer(base);
 @import "./styles/composer.css" layer(base);
 @import "./styles/quick-ask.css" layer(base);
@@ -721,12 +722,6 @@
 	/* 状态栏那条留白跟顶栏同色，看起来是顶栏延伸上去而不是断带。 */
 	html.pi-native body {
 		background: var(--topbar-bg, var(--bg-elev));
-	}
-
-	button > svg {
-		min-width: 1em;
-		min-height: 1em;
-		flex-shrink: 0;
 	}
 
 	.app {

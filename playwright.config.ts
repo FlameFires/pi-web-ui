@@ -1,0 +1,20 @@
+import { defineConfig } from "@playwright/test";
+import { CHROME_PATH } from "./tests/lib/chrome.mjs";
+
+export default defineConfig({
+	testDir: "./tests/e2e-pw",
+	timeout: 60_000,
+	expect: { timeout: 10_000 },
+	fullyParallel: false,
+	workers: process.env.CI ? 2 : 3,
+	retries: process.env.CI ? 1 : 0,
+	reporter: [["list"], ["html", { open: "never", outputFolder: "playwright-report" }]],
+	use: {
+		headless: true,
+		launchOptions: CHROME_PATH ? { executablePath: CHROME_PATH } : undefined,
+		trace: "on-first-retry",
+		screenshot: "only-on-failure",
+		locale: "zh-CN",
+		viewport: { width: 1280, height: 900 },
+	},
+});

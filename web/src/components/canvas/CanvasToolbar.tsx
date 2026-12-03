@@ -6,6 +6,7 @@
 import { useMemo, useState, useRef, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { useT } from "../../i18n";
+import { HostIcon } from "../../host-icon";
 import { useFloatingPanel } from "../../use-floating-panel";
 import type { CanvasCustomCard, CanvasGraph, CanvasGraphSummary, CanvasNodeRole } from "../../types";
 import { getSquadTemplates } from "./CanvasTemplates";
@@ -201,7 +202,7 @@ export function CanvasToolbar({
 						onClick={() => setShowGraphMenu(!showGraphMenu)}
 						title={t("canvas.toolbar.projectMenu")}
 					>
-						▾
+						<HostIcon name="chevron-down" />
 					</button>
 					{showGraphMenu &&
 						createPortal(
@@ -240,7 +241,7 @@ export function CanvasToolbar({
 												setShowGraphMenu(false);
 											}}
 										>
-											✓
+											<HostIcon name="check" />
 										</button>
 									</div>
 								) : (
@@ -330,7 +331,7 @@ export function CanvasToolbar({
 						onClick={() => setShowNodeMenu(!showNodeMenu)}
 						title={t("canvas.toolbar.availableNodesUnimplementedRolesAreHidden")}
 					>
-						{t("canvas.toolbar.nodeLibrary")} ▾
+						{t("canvas.toolbar.nodeLibrary")} <HostIcon name="chevron-down" />
 					</button>
 
 					{showNodeMenu &&
@@ -366,7 +367,9 @@ export function CanvasToolbar({
 														(c.instruction ? ": " + c.instruction.slice(0, 80) : "")
 													}
 												>
-													<b>🧩 {c.title}</b>
+													<b>
+														<HostIcon name="boxes" /> {c.title}
+													</b>
 													<small>{ROLE_METAS[c.role]?.label ?? c.role}</small>
 												</button>
 												<button
@@ -375,7 +378,7 @@ export function CanvasToolbar({
 													onClick={() => onDeleteCard?.(c.id)}
 													title={t("canvas.toolbar.deleteCard", { name: c.title })}
 												>
-													×
+													<HostIcon name="x" />
 												</button>
 											</div>
 										))}
@@ -398,8 +401,7 @@ export function CanvasToolbar({
 													title={m.blurb}
 												>
 													<b>
-														<span style={{ marginRight: 6 }}>{m.icon}</span>
-														{m.label}
+														<HostIcon name={m.icon} /> {m.label}
 													</b>
 													<small>{m.blurb}</small>
 												</button>
@@ -418,7 +420,7 @@ export function CanvasToolbar({
 						onClick={() => setShowSquadMenu(!showSquadMenu)}
 						title={t("canvas.toolbar.loadASequentialWorkflowReviewTasksAndAcceptance")}
 					>
-						<FiUsers /> {t("canvas.toolbar.sequentialTemplates")} ▾
+						<FiUsers /> {t("canvas.toolbar.sequentialTemplates")} <HostIcon name="chevron-down" />
 					</button>
 
 					{showSquadMenu &&
@@ -496,7 +498,7 @@ export function CanvasToolbar({
 					disabled={canUndo === false}
 					title={t("canvas.toolbar.undo")}
 				>
-					↩
+					<HostIcon name="undo" />
 				</button>
 				<button
 					type="button"
@@ -513,7 +515,7 @@ export function CanvasToolbar({
 					onClick={onDuplicate}
 					title={t("canvas.toolbar.duplicateNode")}
 				>
-					⧉
+					<HostIcon name="copy" />
 				</button>
 				<button
 					type="button"
@@ -521,7 +523,7 @@ export function CanvasToolbar({
 					onClick={onAutoLayout}
 					title={t("canvas.toolbar.autoLayout")}
 				>
-					⛶
+					<HostIcon name="grid" />
 				</button>
 			</div>
 

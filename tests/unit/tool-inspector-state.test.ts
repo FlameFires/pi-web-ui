@@ -231,12 +231,12 @@ describe("resolveInspectorStatus 检查器状态机单源化", () => {
 
 		expect(meta.isRunning).toBe(true);
 		expect(meta.badgeClass).toBe("run");
-		expect(meta.statusIcon).toBe("⟳");
+		expect(meta.statusIcon).toBe("hourglass");
 		expect(meta.badgeText).toBe("执行中...");
 		expect(meta.footerText).toBe("执行中...");
 		expect(meta.badgeText).not.toContain("已完成");
 		expect(meta.footerText).not.toContain("执行完成");
-		expect(meta.statusIcon).not.toBe("✓");
+		expect(meta.statusIcon).not.toBe("check");
 	});
 
 	it("在完成态下：顶底栏显示完成态与耗时", () => {
@@ -253,7 +253,7 @@ describe("resolveInspectorStatus 检查器状态机单源化", () => {
 
 		expect(meta.isRunning).toBe(false);
 		expect(meta.badgeClass).toBe("ok");
-		expect(meta.statusIcon).toBe("✓");
+		expect(meta.statusIcon).toBe("check");
 		expect(meta.badgeText).toBe("已完成 (1.2s)");
 		expect(meta.footerText).toBe("执行完成");
 	});
@@ -273,7 +273,7 @@ describe("resolveInspectorStatus 检查器状态机单源化", () => {
 
 		expect(meta.isRunning).toBe(false);
 		expect(meta.badgeClass).toBe("err");
-		expect(meta.statusIcon).toBe("✕");
+		expect(meta.statusIcon).toBe("x");
 		expect(meta.footerText).toBe("exit 127");
 	});
 });

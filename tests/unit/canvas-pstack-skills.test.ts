@@ -68,12 +68,12 @@ describe("Canvas Roles: pstack & skill", () => {
 		expect(ROLE_METAS.pstack).toBeDefined();
 		expect(ROLE_METAS.pstack.group).toBe("agent");
 		expect(ROLE_METAS.pstack.needsLlm).toBe(true);
-		expect(ROLE_METAS.pstack.icon).toBe("🥔");
+		expect(ROLE_METAS.pstack.icon).toBe("flask");
 
 		expect(ROLE_METAS.skill).toBeDefined();
 		expect(ROLE_METAS.skill.group).toBe("agent");
 		expect(ROLE_METAS.skill.needsLlm).toBe(true);
-		expect(ROLE_METAS.skill.icon).toBe("✨");
+		expect(ROLE_METAS.skill.icon).toBe("sparkles");
 	});
 
 	it("前端 ROLE_FIELDS 应为 pstack 导出 58 个 skill 下拉选项", () => {

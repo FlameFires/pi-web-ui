@@ -3,7 +3,6 @@ import { createPortal } from "react-dom";
 import { BrandDeviceMenu } from "./BrandDeviceMenu";
 import {
 	FiBox,
-	FiCommand,
 	FiDownload,
 	FiEdit2,
 	FiEye,
@@ -37,13 +36,14 @@ import { Dropdown, DropdownItem } from "./Dropdown";
 import type { ViewName } from "./BarItem";
 import { BrowserControl, BrowserControlModal } from "./BrowserControl";
 import { BROWSER_PAGE_TOOL_NAME } from "../../../server/tool-manager.js";
-import { PluginIcon } from "../plugin-icon";
+import { hostEntryIcon } from "../host-icon";
 import { pluginDisplayName } from "../plugin-name";
 import { formatCostDisplay } from "../cost-format";
 import { isZhLocale, useI18n, localeShort } from "../i18n";
 import { useQuietMode, saveQuietModeSettings } from "../quiet-mode";
 import { useBgTasks } from "../bg-task-state";
 import { isPluginViewItem, setPluginViewOrder, setPluginViewPinned, type UiSlotEntry } from "../ui-slots";
+import { useUiEntryMenu } from "../ui-entry-menu";
 import { sortOverflowMenuItems } from "../topbar-fit";
 import { appSend, useEngineCapabilities } from "../app-globals";
 import { PluginMenu } from "./PluginMenu";
@@ -55,7 +55,6 @@ import { BarItem } from "./BarItem";
 import { EnginePicker } from "./EnginePicker";
 import { WindowControls } from "./WindowControls";
 import { TopbarOverflowMenu, useIsMobileTopbar } from "../features/topbar/TopbarOverflowMenu";
-import { useTopbarItemMenu } from "../features/topbar/use-topbar-item-menu";
 import { useTopbarUpdate } from "../features/topbar/use-topbar-update";
 import { useTopbarMeasure, type TopbarFlowItem } from "../features/topbar/use-topbar-measure";
 import { useTopbarDrag } from "../features/topbar/use-topbar-drag";
@@ -99,7 +98,6 @@ interface TopBarProps {
 	uiPrimary?: UiSlotEntry[];
 	uiOverflow?: UiSlotEntry[];
 	onUiAction?: (item: UiSlotEntry, value?: string) => void;
-	uiContextTopbar?: UiSlotEntry[];
 	onOpenPanel: (side: "left" | "right") => void;
 	onOpenSettings: () => void;
 	onManagePlugins: () => void;
@@ -125,7 +123,6 @@ interface TopBarProps {
 	/** 打开项目选择器：由 App 持有单实例，顶栏 / 停靠栏 / cwd chip 共用。 */
 	onOpenProjectPicker: () => void;
 	isProjectPickerOpen?: boolean;
-	onCreateCli?: (cwd?: string) => void;
 }
 
 export function TopBar({
@@ -138,7 +135,6 @@ export function TopBar({
 	plugins,
 	uiPrimary,
 	uiOverflow,
-	uiContextTopbar,
 	onUiAction,
 	onViewChange,
 	onOpenPanel,
@@ -157,7 +153,6 @@ export function TopBar({
 	onOpenSandboxModal,
 	onOpenProjectPicker,
 	isProjectPickerOpen = false,
-	onCreateCli,
 }: TopBarProps) {
 	const { locale, setLocale, t, packs } = useI18n();
 	// 安静模式的快捷开关（issue #956）：与 zen mode 同形的一键 flip-flop，偏好走 quiet-mode.ts 单源。
@@ -225,7 +220,6 @@ export function TopBar({
 		"host:update",
 		"host:github",
 		"host:new-chat",
-		"host:new-cli",
 		"host:new-ephemeral-chat",
 		"host:new-sandbox",
 		"host:files",
@@ -265,9 +259,6 @@ export function TopBar({
 				onViewChange("chat");
 				appSend({ type: "new_chat" });
 				focusComposer();
-				return true;
-			case "host:new-cli":
-				onCreateCli?.();
 				return true;
 			case "host:new-ephemeral-chat":
 				onViewChange("chat");
@@ -311,7 +302,7 @@ export function TopBar({
 		}
 	};
 
-	const openItemMenu = useTopbarItemMenu({ chat, uiContextTopbar });
+	const openEntryMenu = useUiEntryMenu();
 	const {
 		appVersion,
 		managed,
@@ -397,19 +388,6 @@ export function TopBar({
 				<span>{t("newChat")}</span>
 			</button>
 		) : null,
-		"host:new-cli":
-			onCreateCli && tabOn("terminal") ? (
-				<button
-					type="button"
-					className="chip native-cli-inline-button"
-					data-tip={t("nativeCliCreate")}
-					aria-label={t("nativeCliCreate")}
-					onClick={() => onCreateCli()}
-				>
-					<FiCommand />
-					<span>{t("nativeCli")}</span>
-				</button>
-			) : null,
 		"host:new-ephemeral-chat": !supportsEphemeral ? null : (
 			<button
 				type="button"
@@ -806,9 +784,9 @@ export function TopBar({
 					className={`tb-tab plugin-tab${view === target ? " active" : ""}${meta?.error ? " broken" : ""}`}
 					data-tip={tip}
 					onClick={() => onViewChange(target as typeof view)}
-					onContextMenu={(e) => openItemMenu(e, entry.id, entry.label)}
+					onContextMenu={(e) => openEntryMenu(e, entry)}
 				>
-					<PluginIcon icon={entry.icon} iconSvg={entry.iconSvg} />
+					{hostEntryIcon(entry)}
 					<span>{entry.label}</span>
 				</button>
 			);
@@ -822,7 +800,7 @@ export function TopBar({
 					aria-label={entry.label}
 					value={entry.options.some((o) => o.value === entry.value) ? (entry.value as string) : entry.options[0]!.value}
 					onChange={(e) => onUiAction?.(entry, e.target.value)}
-					onContextMenu={(e) => openItemMenu(e, entry.id, entry.label)}
+					onContextMenu={(e) => openEntryMenu(e, entry)}
 				>
 					{entry.options.map((o) => (
 						<option key={o.value} value={o.value}>
@@ -839,9 +817,9 @@ export function TopBar({
 				className="plugin-topbar-item"
 				data-tip={entry.hint ?? entry.label}
 				onClick={() => onUiAction?.(entry)}
-				onContextMenu={(e) => openItemMenu(e, entry.id, entry.label)}
+				onContextMenu={(e) => openEntryMenu(e, entry)}
 			>
-				<PluginIcon icon={entry.icon} iconSvg={entry.iconSvg} />
+				{hostEntryIcon(entry)}
 				<span>{entry.label}</span>
 			</button>
 		);
@@ -878,11 +856,9 @@ export function TopBar({
 					}
 					isPluginMenuOpen={pluginMenuAnchor !== null}
 					onUiAction={onUiAction}
-					uiContextEntries={uiContextTopbar}
 					zenMode={zenMode}
 					onToggleZenMode={onToggleZenMode}
 					onOpenSandboxModal={onOpenSandboxModal}
-					onCreateCli={onCreateCli}
 					dropdownProps={{
 						theme,
 						themes,
@@ -919,7 +895,6 @@ export function TopBar({
 				plugins={plugins}
 				onViewChange={onViewChange}
 				onUiAction={onUiAction}
-				uiContextEntries={uiContextTopbar}
 			/>
 		);
 		if (node) flowItems.push({ id: b.id, entry: b, node });
@@ -1106,8 +1081,6 @@ export function TopBar({
 					center={updateCenter}
 					inDesktopShell={inDesktopShell}
 					updater={desktopUpdater}
-					updatesAll={chat.updatesAll}
-					updatesSdk={chat.updatesSdk}
 					latestPublishedAt={chat.update?.latestPublishedAt ?? null}
 					busy={chat.status === "open"}
 					serviceName={service?.name ?? null}

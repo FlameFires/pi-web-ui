@@ -3,6 +3,7 @@ import { FiTarget, FiLock, FiUnlock, FiX, FiChevronUp, FiArrowUpRight, FiSquare 
 import type { GoalStatus, ModelInfo } from "../types";
 import { isZhLocale, useT, useI18n } from "../i18n";
 import { appSend, useEngineCapabilities } from "../app-globals";
+import { HostIcon } from "../host-icon";
 import { composeToComposer, focusComposer } from "../composer-bridge";
 import {
 	setGoalCompose,
@@ -276,7 +277,9 @@ export const GoalBar = memo(function GoalBar({
 			<div className={`goalbar goalbar-active ${wizardActive ? "wizard" : ""}`}>
 				<div className="goalbar-active-row">
 					<span className="goalbar-icon">
-						<span className="goalbar-spin">🔍</span>
+						<span className="goalbar-spin">
+							<HostIcon name="search" />
+						</span>
 					</span>
 					<span className="goalbar-text" title={goal.wizard?.draft ?? ""}>
 						{t("goalWizardRunning")}: {goal.wizard?.draft}
@@ -314,7 +317,9 @@ export const GoalBar = memo(function GoalBar({
 		return (
 			<div className={`goalbar goalbar-active ${goal.reviewing ? "reviewing" : ""}`}>
 				<div className="goalbar-active-row">
-					<span className="goalbar-icon">{goal.reviewing ? <span className="goalbar-spin">◌</span> : "🎯"}</span>
+					<span className="goalbar-icon">
+						{goal.reviewing ? <span className="goalbar-spin">◌</span> : <HostIcon name="target" />}
+					</span>
 					<span className="goalbar-text" title={goal.goal ?? ""}>
 						{goal.goal}
 					</span>
@@ -435,7 +440,13 @@ export const GoalBar = memo(function GoalBar({
 							>
 								<span className="dd-model-cell" title={h.goal}>
 									<span className="dd-model-name">
-										{h.verdict === "pass" ? "✅ " : h.verdict === "fail" ? "❌ " : "⚠️ "}
+										{h.verdict === "pass" ? (
+											<HostIcon name="check" />
+										) : h.verdict === "fail" ? (
+											<HostIcon name="x" />
+										) : (
+											<HostIcon name="alert" />
+										)}{" "}
 										{h.goal.length > 42 ? `${h.goal.slice(0, 42)}…` : h.goal}
 									</span>
 									<span className="dd-model-meta">

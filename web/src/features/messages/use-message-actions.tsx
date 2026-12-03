@@ -18,6 +18,7 @@ import { contextMenuItems, openContextMenu } from "../../context-menu-state";
 import { messageMarkdown, messagePlainText } from "../../copy-text";
 import { openExportImage } from "../../export-image-state";
 import { useT } from "../../i18n";
+import { useUiEntryMenu } from "../../ui-entry-menu";
 import { buildSessionDeepLink, parseSessionHash } from "../../session-url";
 import {
 	isSpeaking,
@@ -69,6 +70,11 @@ export function useMessageActions({
 	onUiAction,
 }: UseMessageActionsOptions) {
 	const t = useT();
+	// 消息操作栏也是插槽条目（设置 → 界面布局能隐藏）：右键同样是「隐藏」。
+	const openEntryMenu = useUiEntryMenu();
+	const entryMenuProps = (entry: UiSlotEntry) => ({
+		onContextMenu: (event: MouseEvent) => openEntryMenu(event, entry),
+	});
 	const [copyState, setCopyState] = useState<{ id: string; ok: boolean } | null>(null);
 	const copyTimer = useRef(0);
 	const wholeMarkdown = messageMarkdown(message.content);
@@ -388,6 +394,7 @@ export function useMessageActions({
 						title={label}
 						aria-label={label}
 						onClick={deleteMessage}
+						{...entryMenuProps(entry)}
 					>
 						{slotIcon(entry.icon)} <span className="msg-action-label">{label}</span>
 					</MessageActionButton>,
@@ -404,6 +411,7 @@ export function useMessageActions({
 						title={t("reaskDirectlyTip")}
 						aria-label={label}
 						onClick={directReask}
+						{...entryMenuProps(entry)}
 					>
 						{slotIcon(entry.icon)} <span className="msg-action-label">{label}</span>
 					</MessageActionButton>,
@@ -419,6 +427,7 @@ export function useMessageActions({
 						className="msg-action"
 						title={t("editReaskTip")}
 						onClick={startEdit}
+						{...entryMenuProps(entry)}
 					>
 						{slotIcon(entry.icon)} <span className="msg-action-label">{label}</span>
 					</MessageActionButton>,
@@ -435,6 +444,7 @@ export function useMessageActions({
 						title={t("forkSessionTip")}
 						aria-label={label}
 						onClick={() => appSend({ type: "fork_session", messageId: message.id, position: "at" })}
+						{...entryMenuProps(entry)}
 					>
 						{slotIcon(entry.icon)} <span className="msg-action-label">{label}</span>
 					</MessageActionButton>,
@@ -453,6 +463,7 @@ export function useMessageActions({
 						onClick={() => {
 							rollbackEdit();
 						}}
+						{...entryMenuProps(entry)}
 					>
 						{slotIcon(entry.icon)} <span className="msg-action-label">{label}</span>
 					</MessageActionButton>,
@@ -479,6 +490,7 @@ export function useMessageActions({
 						className="msg-action msg-action-select"
 						title={label}
 						aria-label={label}
+						{...entryMenuProps(entry)}
 						value={
 							entry.options.some((o) => o.value === entry.value) ? (entry.value as string) : entry.options[0]!.value
 						}
@@ -501,6 +513,7 @@ export function useMessageActions({
 					title={label}
 					aria-label={label}
 					onClick={() => onUiAction?.(entry)}
+					{...entryMenuProps(entry)}
 				>
 					{slotIcon(entry.icon)} <span className="msg-action-label">{label}</span>
 					{entry.badge ? <span className="msg-action-count">{entry.badge}</span> : null}

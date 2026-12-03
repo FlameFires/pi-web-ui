@@ -1,6 +1,7 @@
 import { Fragment, useState } from "react";
 import { FiEdit2, FiSliders } from "react-icons/fi";
 import { useT } from "../../i18n";
+import { HostIcon } from "../../host-icon";
 import type { UiAlign, UiLayoutPrefs, UiSlotId } from "../../types";
 import { ICON_EDIT_ALIGNS, alignLabel } from "../../ui-layout-edit";
 import {
@@ -174,8 +175,7 @@ export function LayoutTab({
 							open={uiDiagnostics.some((d) => d.level === "error")}
 						>
 							<summary>
-								{hasIssues ? "⚠ " : "ℹ "}
-								{t("uiLayoutDiagTitle", { n: uiDiagnostics.length })}
+								<HostIcon name={hasIssues ? "alert" : "info"} /> {t("uiLayoutDiagTitle", { n: uiDiagnostics.length })}
 							</summary>
 							<ul className="set-ui-diag-list">
 								{uiDiagnostics.map((d, i) => (

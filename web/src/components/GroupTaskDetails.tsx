@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef } from "react";
 import { requestJson } from "../api-client";
 import { useT } from "../i18n";
+import { HostIcon } from "../host-icon";
 import type {
 	DeviceTaskDetails,
 	DeviceTaskJournalEntry,
@@ -373,7 +374,8 @@ export function GroupTaskDetails({ roomId, taskId, onClose }: GroupTaskDetailsPr
 							<div className="gtd-tab-content">
 								{journalPage?.truncated && (
 									<div className="gtd-truncation-notice">
-										⚠️ {t("groupTaskDetails.journalTruncated", { count: journalPage.droppedCount })}
+										<HostIcon name="alert" />{" "}
+										{t("groupTaskDetails.journalTruncated", { count: journalPage.droppedCount })}
 									</div>
 								)}
 
@@ -486,14 +488,19 @@ export function GroupTaskDetails({ roomId, taskId, onClose }: GroupTaskDetailsPr
 										</div>
 										{reportMeta.quotaExceeded && (
 											<div className="gtd-callout gtd-callout-warning">
-												⚠️ {t("groupTaskDetails.quotaExceeded", { limit: reportMeta.quotaLimit })}
+												<HostIcon name="alert" />{" "}
+												{t("groupTaskDetails.quotaExceeded", { limit: reportMeta.quotaLimit })}
 											</div>
 										)}
 										{reportMeta.uploadPending && (
-											<div className="gtd-callout gtd-callout-info">⏳ {t("groupTaskDetails.uploadPending")}</div>
+											<div className="gtd-callout gtd-callout-info">
+												<HostIcon name="hourglass" /> {t("groupTaskDetails.uploadPending")}
+											</div>
 										)}
 										{reportMeta.missing && !reportMeta.uploadPending && (
-											<div className="gtd-callout gtd-callout-warning">⚠️ {t("groupTaskDetails.missing")}</div>
+											<div className="gtd-callout gtd-callout-warning">
+												<HostIcon name="alert" /> {t("groupTaskDetails.missing")}
+											</div>
 										)}
 									</div>
 								)}

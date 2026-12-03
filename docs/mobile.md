@@ -59,7 +59,7 @@ flowchart LR
 2. 设备中心模式下，绑定设备将最小事件持久化后转发到 Hub。Hub 使用设备真实执行凭据确定账号、设备 ID 和设备名，拒绝设备自行指定他人身份。直连模式由目标设备处理自己的权威事件。
 3. Hub 将事件放入账号隔离的持久 outbox；直连设备使用同一推送服务的本机 outbox。两者都通过极光 REST API 对安装设备的 registration ID 发送系统通知。
 4. Android 使用 `pi_tasks`（普通任务）和 `pi_attention`（问题 / 审批 / 错误）通知通道；iOS 通过 APNs 显示可见通知，不依赖后台 JavaScript 或持续 WebSocket。
-5. 点击后校验当前服务器实例与连接方式。Hub 模式必要时先切到来源设备，直连模式在当前设备定位原 owner / conversation；重载时的待打开目标同样绑定地址、方式和实例。外部执行会话使用只读共享查看，不重新加载或抢占原会话；pi 会话的既有问卷和单次审批答复仍发给原 owner。外部原生 CLI 仅展示状态与原生会话 ID，不挂接 PTY、注册 composer 或提供停止 / 重连控制；CLI 原生提问和权限操作仍需回到拥有该 CLI 的可写窗口处理，详见 [`architecture-terminal.md`](architecture-terminal.md)。
+5. 点击后校验当前服务器实例与连接方式。Hub 模式必要时先切到来源设备，直连模式在当前设备定位原 owner / conversation；重载时的待打开目标同样绑定地址、方式和实例。外部执行会话**没有只读共享视图可用**（该能力未实现），点击按「接手打开」处理：别处页面持有的对话会被接管过来（本页成为发送方），不在任何页面上（原生 CLI / 远端设备）时会明确提示去原窗口查看；pi 会话的既有问卷和单次审批答复仍发给原 owner。外部原生 CLI 仅展示状态与原生会话 ID，不挂接 PTY、注册 composer 或提供停止 / 重连控制；CLI 原生提问和权限操作仍需回到拥有该 CLI 的可写窗口处理，详见 [`architecture-terminal.md`](architecture-terminal.md)。
 
 默认文案只有任务状态与设备显示名；不会上传对话正文、工作路径、工具参数或用户输入到推送供应商。extras 仅携带事件、实例、设备、会话与 owner 标识。
 

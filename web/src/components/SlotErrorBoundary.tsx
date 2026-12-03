@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
+import { HostIcon } from "../host-icon";
 
 interface Props {
 	label: string;
@@ -37,7 +38,9 @@ export class SlotErrorBoundary extends Component<Props, State> {
 				aria-label={this.props.label}
 				onClick={() => console.error(`[ui-slot] ${tip}`)}
 			>
-				<span aria-hidden>⚠</span>
+				<span aria-hidden>
+					<HostIcon name="alert" />
+				</span>
 				<span>{this.props.label}</span>
 			</button>
 		);

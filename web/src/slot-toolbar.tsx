@@ -1,5 +1,6 @@
 import { Fragment, type ReactNode } from "react";
 import { SlotErrorBoundary } from "./components/SlotErrorBoundary";
+import { UiEntryMenuAnchor } from "./ui-entry-menu";
 import type { UiSlotEntry } from "./ui-slots";
 
 export function renderSlotToolbar(
@@ -16,7 +17,7 @@ export function renderSlotToolbar(
 					slot={entry.slot}
 					entryId={entry.id}
 				>
-					{renderSlotEntry(entry, i, onUiAction)}
+					<UiEntryMenuAnchor entry={entry}>{renderSlotEntry(entry, i, onUiAction)}</UiEntryMenuAnchor>
 				</SlotErrorBoundary>
 			))}
 		</span>
@@ -121,7 +122,7 @@ export function renderMergedToolbar(
 			<span key={key} className="slot-toolbar">
 				{run.map((e, i) => (
 					<SlotErrorBoundary key={`${e.id}#${i}`} label={e.label || e.id} slot={e.slot} entryId={e.id}>
-						{renderSlotEntry(e, i, onUiAction)}
+						<UiEntryMenuAnchor entry={e}>{renderSlotEntry(e, i, onUiAction)}</UiEntryMenuAnchor>
 					</SlotErrorBoundary>
 				))}
 			</span>,
@@ -133,7 +134,11 @@ export function renderMergedToolbar(
 			flush(`gap${i}`);
 			const node = hostNodes[e.id] ?? null;
 			if (node) visible = true;
-			out.push(<Fragment key={e.id}>{node}</Fragment>);
+			out.push(
+				<Fragment key={e.id}>
+					<UiEntryMenuAnchor entry={e}>{node}</UiEntryMenuAnchor>
+				</Fragment>,
+			);
 		} else {
 			run.push(e);
 		}

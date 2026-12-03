@@ -35,125 +35,7 @@
 		text-overflow: ellipsis;
 	}
 
-	.native-cli-create-options {
-		display: grid;
-		grid-template-columns: repeat(2, minmax(0, 1fr));
-		gap: 8px;
-	}
-
-	.native-cli-create-option {
-		display: flex;
-		align-items: center;
-		gap: 10px;
-		padding: 12px;
-		min-width: 0;
-		border: 1px solid var(--border);
-		border-radius: 8px;
-		background: var(--bg-elev2);
-		color: var(--text);
-		text-align: left;
-		cursor: pointer;
-	}
-
-	.native-cli-create-item {
-		display: flex;
-		flex-direction: column;
-		gap: 4px;
-		min-width: 0;
-	}
-
-	.native-cli-create-item > .native-cli-create-option {
-		flex: 1;
-	}
-
-	.native-cli-create-install {
-		display: inline-flex;
-		align-self: flex-start;
-		align-items: center;
-		gap: 4px;
-		padding: 3px 8px;
-		border: 1px solid var(--border);
-		border-radius: 999px;
-		background: transparent;
-		color: var(--text-dim);
-		font: inherit;
-		font-size: 11px;
-		line-height: 1.4;
-		text-decoration: none;
-		white-space: nowrap;
-		cursor: pointer;
-	}
-
-	.native-cli-create-install:hover:not(:disabled) {
-		border-color: var(--accent);
-		color: var(--accent);
-	}
-
-	.native-cli-create-install:disabled {
-		opacity: 0.5;
-		cursor: default;
-	}
-
-	.native-cli-create-install:focus-visible {
-		outline: 2px solid var(--accent);
-		outline-offset: 2px;
-	}
-
-	.native-cli-create-option > span {
-		display: flex;
-		flex: 1;
-		flex-direction: column;
-		gap: 4px;
-		min-width: 0;
-		overflow-wrap: anywhere;
-	}
-
-	.native-cli-create-option > svg {
-		flex-shrink: 0;
-	}
-
-	.native-cli-create-option small {
-		color: var(--text-dim);
-		font-size: 11px;
-	}
-
-	/* 只对路径类文本单行省略：提示语/报错仍可折行，不丢信息 */
-	.native-cli-create-option .native-cli-create-path {
-		display: block;
-		min-width: 0;
-		white-space: nowrap;
-		overflow: hidden;
-		text-overflow: ellipsis;
-	}
-
-	.native-cli-create-option:hover:not(:disabled),
-	.native-cli-create-option[aria-expanded="true"] {
-		border-color: var(--accent);
-		background: var(--accent-soft);
-	}
-
-	.native-cli-create-option:focus-visible,
-	.native-cli-create-hover-button:focus-visible {
-		outline: 2px solid var(--accent);
-		outline-offset: 2px;
-	}
-
-	.native-cli-create-option:disabled,
-	.native-cli-create-hover-button:disabled {
-		opacity: 0.5;
-		cursor: default;
-	}
-
-	.native-cli-create-config {
-		display: flex;
-		flex-direction: column;
-		gap: 12px;
-		min-width: 0;
-		padding-top: 12px;
-		border-top: 1px solid var(--border);
-	}
-
-	.native-cli-create-config label {
+	.native-cli-create-body label {
 		display: flex;
 		flex-direction: column;
 		gap: 6px;
@@ -161,8 +43,8 @@
 		font-size: 12px;
 	}
 
-	.native-cli-create-config input,
-	.native-cli-create-config textarea {
+	.native-cli-create-body input:not([type="checkbox"]),
+	.native-cli-create-body textarea {
 		box-sizing: border-box;
 		width: 100%;
 		min-width: 0;
@@ -174,94 +56,29 @@
 		font: inherit;
 	}
 
-	.native-cli-create-config textarea {
+	.native-cli-create-body textarea {
 		resize: vertical;
+	}
+
+	/* 「记入我的 CLI」：整行一个checkbox，别跟着上面的字段变成竖排。 */
+	.native-cli-create-body .native-cli-create-remember label {
+		flex-direction: row;
+		align-items: center;
+		gap: 8px;
+		font-size: 12px;
+		color: var(--text-dim);
+		cursor: pointer;
+	}
+
+	.native-cli-create-body .native-cli-create-remember input[type="checkbox"] {
+		width: auto;
+		margin: 0;
+		flex-shrink: 0;
 	}
 
 	.native-cli-create-actions {
 		display: flex;
 		justify-content: flex-end;
-	}
-
-	.native-cli-create-entry {
-		--native-cli-action-width: 22px;
-		position: relative;
-		display: inline-flex;
-		flex-shrink: 0;
-		align-items: stretch;
-		vertical-align: middle;
-		margin-left: 0;
-		border-radius: 5px;
-		box-shadow: inset 0 0 0 1px transparent;
-		transition:
-			margin-left 140ms ease,
-			background-color 140ms ease,
-			box-shadow 140ms ease;
-	}
-
-	.native-cli-create-entry[data-cli-expanded] {
-		margin-left: calc(-1 * var(--native-cli-action-width));
-		background: var(--bg-elev2);
-		color: var(--text);
-		box-shadow: inset 0 0 0 1px var(--border);
-	}
-
-	.lp-project-actions:has(.native-cli-create-entry[data-cli-expanded]) {
-		display: inline-flex;
-	}
-
-	.lp-project-head-row:has(.native-cli-create-entry[data-cli-expanded]) .project-time {
-		opacity: 0;
-		pointer-events: none;
-	}
-
-	.native-cli-create-hover {
-		order: -1;
-		display: flex;
-		flex-shrink: 0;
-		width: 0;
-		overflow: hidden;
-		border-radius: 5px 0 0 5px;
-		opacity: 0;
-		pointer-events: none;
-		transition:
-			width 140ms ease,
-			opacity 140ms ease;
-	}
-
-	.native-cli-create-entry[data-cli-expanded] > .native-cli-create-hover {
-		width: var(--native-cli-action-width);
-		opacity: 1;
-		pointer-events: auto;
-	}
-
-	.native-cli-create-hover-button {
-		box-sizing: border-box;
-		display: inline-flex;
-		flex-shrink: 0;
-		align-items: center;
-		justify-content: center;
-		width: var(--native-cli-action-width);
-		padding: 0;
-		border: none;
-		border-radius: 0;
-		background: transparent;
-		color: inherit;
-		font: inherit;
-		font-size: 11px;
-		line-height: 1;
-		cursor: pointer;
-	}
-
-	.native-cli-create-hover-button:focus-visible {
-		outline-offset: -2px;
-	}
-
-	@media (prefers-reduced-motion: reduce) {
-		.native-cli-create-entry,
-		.native-cli-create-hover {
-			transition: none;
-		}
 	}
 
 	.native-cli-conversation-icon {
@@ -280,42 +97,4 @@
 	.native-cli-conversation-icon.is-exited {
 		opacity: 0.5;
 	}
-
-	@media (max-width: 480px) {
-		.native-cli-create-options {
-			grid-template-columns: minmax(0, 1fr);
-		}
-	}
-}
-
-/* hover 变体才把触发按钮压成图标方块、隐藏文字；inline 变体保留触发按钮自己的 chip 样式与文案。 */
-.native-cli-create-entry:not([data-cli-variant="inline"]) > button {
-	box-sizing: border-box;
-	flex-shrink: 0;
-	width: var(--native-cli-action-width);
-	min-width: var(--native-cli-action-width);
-	padding-inline: 0;
-	gap: 0;
-	justify-content: center;
-}
-
-.native-cli-create-entry:not([data-cli-variant="inline"]) > button > :is(.bar-item-text, span:not([class])) {
-	display: none;
-}
-
-.native-cli-create-entry[data-cli-expanded] > button {
-	border-color: transparent;
-	border-radius: 0 5px 5px 0;
-	background: transparent;
-	color: inherit;
-	box-shadow: none;
-}
-
-/* inline（顶栏）：CLI 是排在触发按钮右侧的独立 chip，不用负边距、不遮挡相邻控件。 */
-.native-cli-create-entry[data-cli-variant="inline"] {
-	gap: 4px;
-}
-
-.native-cli-create-entry[data-cli-variant="inline"] > .native-cli-inline-button {
-	flex-shrink: 0;
 }
