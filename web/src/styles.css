@@ -5998,6 +5998,11 @@
 .lp-panel .lp-section {
 	border-bottom: none;
 }
+/* 顶部工具行按面板宽度自行降级（窄栏压缩间距 / 新建按钮收成图标） */
+.lp-panel .panel-projects {
+	container-type: inline-size;
+	container-name: lp-projects;
+}
 .lp-panel .lp-section-body.projects-scroll {
 	padding: 2px 10px 12px;
 	scrollbar-width: auto;
@@ -6052,14 +6057,34 @@
 .lp-new-chat-split {
 	position: relative;
 	flex: 1;
-	min-width: 0;
+	min-width: 28px;
 	display: flex;
 	align-items: stretch;
 	container-type: inline-size;
 }
+/* 窄栏降级第一级：先收引擎图标，文字仍单行省略 */
 @container (max-width: 112px) {
-	.lp-new-chat-primary > .lp-new-chat-label {
+	.lp-new-chat-primary > .lp-new-chat-engine-glyph {
 		display: none;
+	}
+	.lp-new-chat-split .lp-new-chat-primary {
+		border-radius: 8px;
+	}
+}
+/* 窄栏降级第二级：只留「+」，引擎下拉整体收起（引擎仍可在会话/设置里切换） */
+@container (max-width: 76px) {
+	.lp-new-chat-primary {
+		padding: 0;
+	}
+	.lp-new-chat-primary > .lp-new-chat-label,
+	.lp-new-chat-engine-btn {
+		display: none;
+	}
+}
+/* 面板拖到最窄（180px）时压缩顶部行间距，保证 4 个图标 + 新建按钮都不外溢 */
+@container lp-projects (max-width: 210px) {
+	.lp-c-top-header {
+		gap: 4px;
 	}
 }
 .lp-new-chat-split .lp-new-chat-primary {
