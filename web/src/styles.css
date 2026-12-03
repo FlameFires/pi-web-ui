@@ -6249,6 +6249,7 @@
 	align-items: center;
 	justify-content: center;
 	gap: 6px;
+	padding: 0 8px;
 	border: none;
 	border-radius: 8px;
 	background: var(--accent);
@@ -6256,10 +6257,22 @@
 	font-family: inherit;
 	font-size: 12.5px;
 	font-weight: 600;
+	white-space: nowrap;
+	overflow: hidden;
 	cursor: pointer;
 	transition:
 		opacity 0.15s ease,
 		transform 0.1s ease;
+}
+.lp-new-chat-primary > span:not(.lp-engine-glyph) {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.lp-new-chat-primary > svg,
+.lp-new-chat-primary > .lp-engine-glyph {
+	flex-shrink: 0;
 }
 .lp-new-chat-primary:hover {
 	opacity: 0.9;
