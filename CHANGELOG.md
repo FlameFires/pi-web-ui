@@ -10,6 +10,25 @@
 
 ## [Unreleased]
 
+## [0.130.1] - 2026-12-04
+
+### Changed
+
+- **对话右键菜单文案精简**：精简侧栏及搜索对话右键菜单项文字（重命名、钉住、子代理清理、强行关闭、复制 ID/文件路径/链接、引用到输入框等），减少菜单宽度占用。
+
+### Fixed
+
+- **子代理模型设置保留 `this` 绑定**：修复 `createSubagentModelChoice` 解构 `session.setModel` 导致类实例会话丢失 `this` 上下文的问题。
+
+<!-- auto-i18n:start -->
+
+### i18n
+
+- 前端中文变更（11）：`renameSession`、`pinConversation`、`dismissFinishedSubagents`、`dismissFinishedSubagentsScoped`、`forceDismissConversation`、`forceDismissConfirm`、`noFinishedSubagents`、`copyConversationId`、`copyConversationPath`、`copyConversationLink`、`quoteConversation`
+- 前端英文变更（10）：`renameSession`、`pinConversation`、`dismissFinishedSubagentsScoped`、`forceDismissConversation`、`forceDismissConfirm`、`noFinishedSubagents`、`copyConversationId`、`copyConversationPath`、`copyConversationLink`、`quoteConversation`
+
+<!-- auto-i18n:end -->
+
 ## [0.130.0] - 2026-12-04
 
 ### Added
@@ -2819,7 +2838,8 @@ when?, children?}`，也收 `topbar` / `settings` 这类简写别名）；宿主
 [0.90.1]: https://github.com/xing-shuyin/pi-web-ui/releases/tag/v0.90.1
 [0.90.0]: https://github.com/xing-shuyin/pi-web-ui/releases/tag/v0.90.0
 [0.89.0]: https://github.com/xing-shuyin/pi-web-ui/releases/tag/v0.89.0
-[Unreleased]: https://github.com/xing-shuyin/keel/compare/v0.128.0...main
+[Unreleased]: https://github.com/xing-shuyin/keel/compare/v0.130.1...main
+[0.130.1]: https://github.com/xing-shuyin/keel/releases/tag/v0.130.1
 [0.130.0]: https://github.com/xing-shuyin/keel/releases/tag/v0.130.0
 [0.129.0]: https://github.com/xing-shuyin/keel/releases/tag/v0.129.0
 [0.128.0]: https://github.com/xing-shuyin/keel/releases/tag/v0.128.0

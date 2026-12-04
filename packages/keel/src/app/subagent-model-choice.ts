@@ -49,8 +49,7 @@ export function createSubagentModelChoice(deps: SubagentModelChoiceDeps): Subage
 		parentId: string,
 		spec: SubagentSpawnSpec,
 	): Promise<void> => {
-		const setModel = session.setModel;
-		if (!setModel) return;
+		if (!session.setModel) return;
 		const parentSession = (ownerRuntime.options.sessions ?? sessions).get(parentId)?.session;
 		const resolve = ownerRuntime.options.resolveModel ?? runtime.options.resolveModel;
 		const resolveOrThrow = async (wantedId: string, isExplicit: boolean) => {
@@ -74,7 +73,7 @@ export function createSubagentModelChoice(deps: SubagentModelChoiceDeps): Subage
 				throw err;
 			}
 			try {
-				await setModel(resolved);
+				await session.setModel!(resolved);
 			} catch (error) {
 				if (isExplicit) {
 					const reason = error instanceof Error ? error.message : String(error);
@@ -113,7 +112,7 @@ export function createSubagentModelChoice(deps: SubagentModelChoiceDeps): Subage
 
 		if (!parentSession?.model) return;
 		try {
-			await setModel(parentSession.model);
+			await session.setModel(parentSession.model);
 		} catch (error) {
 			const reason = error instanceof Error ? error.message : String(error);
 			deps.sendWarning(

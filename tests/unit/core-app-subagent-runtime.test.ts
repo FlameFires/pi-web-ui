@@ -308,4 +308,92 @@ describe("app · 子代理派发的运行态", () => {
 		// inheritor 模板 model 为空，默认模型解析不到，应降级到父对话模型
 		expect(childSession.setModel).toHaveBeenCalledWith(parentModel);
 	});
+
+	it("类实例会话的 setModel 依赖 this 时，子代理仍能正常继承父对话模型与设置显式模型", async () => {
+		class ClassSession {
+			model: unknown = undefined;
+			thinkingLevel = "off";
+			private _marker = "ok";
+			async setModel(m: unknown) {
+				if (this._marker !== "ok") throw new Error("lost this");
+				this.model = m;
+			}
+			setThinkingLevel(level: string) {
+				if (this._marker !== "ok") throw new Error("lost this");
+				this.thinkingLevel = level;
+			}
+			dispose() {}
+		}
+
+		const registry = new ConversationRegistry<Conversation>();
+		let seq = 0;
+		const parentModel = { provider: "anthropic", id: "claude-sonnet-4" };
+		const explicitModel = { provider: "google", id: "gemini-2.5-pro" };
+		const childA = new ClassSession();
+		const childB = new ClassSession();
+		const ensureQueue = [childA, childB];
+		const parentSession = { model: parentModel, thinkingLevel: "low", dispose: () => {} };
+		const sessions = {
+			get: (id: string) => (id === "parent" ? { session: parentSession } : undefined),
+			ensure: vi.fn(async () => ({ session: ensureQueue.shift()!, sessionId: "s-child", dispose: () => {} })),
+			close: vi.fn(),
+		};
+		const transport = { send: vi.fn(), isClosed: () => false };
+		const runtime = {
+			clientId: "client-1",
+			registry,
+			turns: { start: vi.fn(async () => "done" as const), steer: vi.fn(async () => {}) },
+			options: {
+				clientId: "client-1",
+				sessions,
+				transport,
+				settingsFrame: () => ({ subagentTemplates: () => [] }),
+				stateStore: () => ({ getSettingsSnapshot: () => ({ subagentDefaultModel: null }) }),
+				resolveModel: async (provider: string, id: string) =>
+					provider === "google" && id === "gemini-2.5-pro" ? explicitModel : undefined,
+			},
+			activeConversationId: () => "parent",
+			openChildConversation: (init: { parentId: string; title: string; cwd?: string }) => {
+				const conv = new Conversation({
+					id: `sa-${++seq}`,
+					clientId: "client-1",
+					cwd: init.cwd ?? "/work",
+					kind: "subagent",
+					createdAt: 1,
+					parentId: init.parentId,
+					title: init.title,
+				});
+				registry.add(conv);
+				return conv;
+			},
+		} as unknown as ClientRuntime;
+
+		const subagents = createSubagentRuntime({
+			runtime,
+			sessions: sessions as unknown as SessionRegistry,
+			now: () => 1000,
+		});
+		const tool = subagents.toolFor("parent") as {
+			execute: (
+				id: string,
+				params: Record<string, unknown>,
+				s: unknown,
+				u: unknown,
+				ctx: { cwd: string },
+			) => Promise<unknown>;
+		};
+
+		await tool.execute("t1", { action: "spawn", prompt: "继承父模型" }, undefined, undefined, { cwd: "/work" });
+		expect(childA.model).toBe(parentModel);
+		expect(transport.send).not.toHaveBeenCalled();
+
+		await tool.execute(
+			"t2",
+			{ action: "spawn", prompt: "显式指定模型", model: "google/gemini-2.5-pro" },
+			undefined,
+			undefined,
+			{ cwd: "/work" },
+		);
+		expect(childB.model).toBe(explicitModel);
+	});
 });
