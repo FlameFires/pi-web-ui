@@ -23,7 +23,6 @@ import type {
 	PluginToolEvent,
 } from "../contracts/plugin.js";
 import type { AskUserWaiter, createApprovalWaiter } from "../domains/interactions/index.js";
-
 type ApprovalWaiter = ReturnType<typeof createApprovalWaiter>;
 import { DEFAULT_PI_CAPABILITIES } from "../engine-capabilities.js";
 import type { AgentEngineCapabilities } from "../protocol.js";
