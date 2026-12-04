@@ -1,3 +1,5 @@
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { PromptAttachment, SlashCommandInfo } from "../../protocol.js";
 import {
 	extractPlanStepsFromMarkdown,
@@ -77,6 +79,23 @@ export interface AcpDriverBaseOptions {
 	agentDir?: string;
 	dataDir?: string;
 }
+
+/** Host-owned slash commands that must always be handled by pi-web-ui rather than forwarded to ACP. */
+const HOST_OWNED_SLASH = new Set([
+	"new",
+	"name",
+	"model",
+	"cwd",
+	"thinking",
+	"resume",
+	"reload",
+	"help",
+	"copy",
+	"subagent",
+	"pi-web-ui:quit",
+]);
+
+const acpSlashCache = new Map<string, AcpAvailableCommand[]>();
 
 function mergeAcpUsage(prev: AgentTurnUsage | undefined, next: AgentTurnUsage | undefined): AgentTurnUsage | undefined {
 	if (!next) return prev;
@@ -381,17 +400,83 @@ export abstract class AcpAgentDriver extends BaseAgentDriver {
 		this.internalMcp = endpoint;
 	}
 
+	protected getDefaultNativeSlashCommands(): AcpAvailableCommand[] {
+		return [];
+	}
+
+	private slashCacheKey(): string | null {
+		return this.baseOptions.dataDir ? `${this.baseOptions.dataDir}::${this.id}` : null;
+	}
+
+	private slashCacheFile(): string | null {
+		return this.baseOptions.dataDir ? join(this.baseOptions.dataDir, `acp-commands-${this.id}.json`) : null;
+	}
+
+	private resolveNativeSlashCommands(): AcpAvailableCommand[] {
+		if (this.nativeSlashCommands.length > 0) return this.nativeSlashCommands;
+		const key = this.slashCacheKey();
+		if (key) {
+			const mem = acpSlashCache.get(key);
+			if (mem && mem.length > 0) return mem;
+			const file = this.slashCacheFile();
+			if (file) {
+				try {
+					const parsed = JSON.parse(readFileSync(file, "utf8"));
+					if (Array.isArray(parsed) && parsed.length > 0) {
+						const valid = parsed.filter(
+							(c: any): c is AcpAvailableCommand => c && typeof c.name === "string" && c.name.trim().length > 0,
+						);
+						if (valid.length > 0) {
+							acpSlashCache.set(key, valid);
+							return valid;
+						}
+					}
+				} catch {}
+			}
+		}
+		return this.getDefaultNativeSlashCommands();
+	}
+
+	private updateNativeSlashCommands(rawCommands: unknown[]): void {
+		const next: AcpAvailableCommand[] = rawCommands
+			.filter((command: any) => typeof command?.name === "string" && command.name.trim())
+			.map((command: any) => ({
+				name: String(command.name),
+				...(typeof command.description === "string" ? { description: command.description } : {}),
+				...(command.input && typeof command.input === "object" ? { input: command.input } : {}),
+			}));
+		this.nativeSlashCommands = next;
+		this.slashCommandsChanged = true;
+		const key = this.slashCacheKey();
+		const file = this.slashCacheFile();
+		if (key && file) {
+			acpSlashCache.set(key, next);
+			try {
+				mkdirSync(dirname(file), { recursive: true });
+				writeFileSync(file, JSON.stringify(next), "utf8");
+			} catch {}
+		}
+	}
+
 	async getSlashCommands(): Promise<SlashCommandInfo[]> {
-		return this.nativeSlashCommands.map((cmd) => ({
-			name: cmd.name,
-			description: cmd.description || cmd.name,
-			source: "builtin",
-		}));
+		return this.resolveNativeSlashCommands()
+			.filter((cmd) => !HOST_OWNED_SLASH.has(cmd.name.replace(/^\//, "")))
+			.map((cmd) => {
+				const bare = cmd.name.replace(/^\//, "");
+				const hint = typeof cmd.input?.hint === "string" ? cmd.input.hint.trim() : "";
+				return {
+					name: bare,
+					description: cmd.description || bare,
+					...(hint ? { argumentHint: hint } : {}),
+					source: "builtin" as const,
+				};
+			});
 	}
 
 	handlesNativeSlashCommand(name: string): boolean {
 		const bare = name.replace(/^\//, "");
-		return this.nativeSlashCommands.some((cmd) => cmd.name.replace(/^\//, "") === bare);
+		if (HOST_OWNED_SLASH.has(bare)) return false;
+		return this.resolveNativeSlashCommands().some((cmd) => cmd.name.replace(/^\//, "") === bare);
 	}
 
 	consumeSlashCommandsChanged(): boolean {
@@ -880,14 +965,7 @@ export abstract class AcpAgentDriver extends BaseAgentDriver {
 					// The root transcript is already in the host's own message store; only native
 					// child history is rebuilt from this replay (handled above by session id).
 					if (kind === "available_commands_update" && Array.isArray(update.availableCommands)) {
-						this.nativeSlashCommands = update.availableCommands
-							.filter((command: any) => typeof command?.name === "string" && command.name.trim())
-							.map((command: any) => ({
-								name: String(command.name),
-								...(typeof command.description === "string" ? { description: command.description } : {}),
-								...(command.input && typeof command.input === "object" ? { input: command.input } : {}),
-							}));
-						this.slashCommandsChanged = true;
+						this.updateNativeSlashCommands(update.availableCommands);
 					} else if (kind === "tool_call" || kind === "tool_call_update") {
 						const id = String(update.toolCallId ?? "");
 						if (id) {
@@ -935,14 +1013,7 @@ export abstract class AcpAgentDriver extends BaseAgentDriver {
 						);
 					}
 				} else if (kind === "available_commands_update" && Array.isArray(update.availableCommands)) {
-					this.nativeSlashCommands = update.availableCommands
-						.filter((command: any) => typeof command?.name === "string" && command.name.trim())
-						.map((command: any) => ({
-							name: String(command.name),
-							...(typeof command.description === "string" ? { description: command.description } : {}),
-							...(command.input && typeof command.input === "object" ? { input: command.input } : {}),
-						}));
-					this.slashCommandsChanged = true;
+					this.updateNativeSlashCommands(update.availableCommands);
 				} else if (handlePlanSessionUpdate(kind, update)) {
 					// handled above
 				} else if (kind === "session_message") {

@@ -28,6 +28,8 @@ export interface SlashHost {
 	getExtraCommands?: () => SlashCommandInfo[] | Promise<SlashCommandInfo[]>;
 	execExtraCommand?: (name: string, args: string) => Promise<boolean> | boolean;
 	compact?: (instructions?: string) => Promise<void>;
+	supportsCompact?: () => boolean;
+	getSupportedThinkingLevels?: () => string[];
 	reload?: () => Promise<void>;
 	getSessionName?: () => string | undefined;
 }
@@ -106,13 +108,29 @@ export function parseSlash(text: string): { name: string; args: string } | null 
 export class SlashCommandsService {
 	constructor(private readonly host: SlashHost) {}
 
-	async push(): Promise<void> {
+	private buildNativeCommands(): SlashCommandInfo[] {
 		const commands: SlashCommandInfo[] = [];
-		const seen = new Set<string>();
+		const thinkingLevels = this.host.getSupportedThinkingLevels?.();
 		for (const c of NATIVE_COMMANDS) {
+			if (c.name === "plan" && !this.host.setPlanMode) continue;
+			if (c.name === "compact" && this.host.supportsCompact && !this.host.supportsCompact()) continue;
+			if (c.name === "thinking") {
+				if (thinkingLevels && thinkingLevels.length === 0) continue;
+				if (thinkingLevels && thinkingLevels.length > 0) {
+					const hint = `<${thinkingLevels.join("|")}>`;
+					commands.push({ ...c, argumentHint: hint, argumentHintEn: hint, source: "builtin" });
+					continue;
+				}
+			}
 			commands.push({ ...c, source: "builtin" });
-			seen.add(c.name);
 		}
+		return commands;
+	}
+
+	private async collectCommands(): Promise<{ commands: SlashCommandInfo[]; failures: string[] }> {
+		const commands = this.buildNativeCommands();
+		const seen = new Set<string>(commands.map((c) => c.name));
+		const nativeCount = commands.length;
 		// 收集失败不再静默（#1056）：每一段独立 try，一段失败不牵连其它段；失败汇总成一条 warning。
 		const failures: string[] = [];
 		const guard = async (label: string, collect: () => void | Promise<void>): Promise<void> => {
@@ -186,6 +204,14 @@ export class SlashCommandsService {
 			});
 			seen.add(cmd.name);
 		}
+		if (commands.length === nativeCount && this.host.getExtraCommands) {
+			console.debug("[slash-commands] only builtin commands collected; collection may have failed entirely");
+		}
+		return { commands, failures };
+	}
+
+	async push(): Promise<void> {
+		const { commands, failures } = await this.collectCommands();
 		this.host.emit({ type: "slash_commands", commands });
 		// 同一组失败只提示一次（push 会被反复触发），恢复后清零以便下次再报。
 		const signature = failures.join("\n");
@@ -198,9 +224,6 @@ export class SlashCommandsService {
 			});
 		}
 		this.lastCollectFailure = signature;
-		if (commands.length === NATIVE_COMMANDS.length && this.host.getExtraCommands) {
-			console.debug("[slash-commands] only builtin commands collected; collection may have failed entirely");
-		}
 	}
 
 	private lastCollectFailure = "";
@@ -357,6 +380,16 @@ export class SlashCommandsService {
 				return true;
 			}
 			case "thinking": {
+				const supported = this.host.getSupportedThinkingLevels?.();
+				if (supported && supported.length === 0) {
+					this.host.emit({
+						type: "notice",
+						level: "info",
+						text: "当前引擎不支持调节思考强度",
+						textEn: "Current engine does not support thinking level adjustment",
+					});
+					return true;
+				}
 				const ALIAS: Record<string, string> = {
 					off: "off",
 					minimal: "minimal",
@@ -374,12 +407,15 @@ export class SlashCommandsService {
 					最大: "max",
 				};
 				const level = ALIAS[args.trim().toLowerCase()];
-				if (!level) {
+				const validList =
+					supported && supported.length > 0 ? supported : ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+				if (!level || !validList.includes(level)) {
+					const avail = validList.join(" / ");
 					this.host.emit({
 						type: "notice",
 						level: "error",
-						text: `无效的思考强度：${args || "（空）"}。可用：off / minimal / low / medium / high / xhigh / max`,
-						textEn: `Invalid thinking level: ${args || "(empty)"}. Available: off / minimal / low / medium / high / xhigh / max`,
+						text: `无效的思考强度：${args || "（空）"}。可用：${avail}`,
+						textEn: `Invalid thinking level: ${args || "(empty)"}. Available: ${avail}`,
 					});
 					return true;
 				}
@@ -437,13 +473,15 @@ export class SlashCommandsService {
 			case "":
 			case "?":
 			case "help": {
-				void this.push();
-				const cmdList = NATIVE_COMMANDS.map((c) => `/${c.name} : ${c.description}`).join("\n");
+				const { commands } = await this.collectCommands();
+				this.host.emit({ type: "slash_commands", commands });
+				const cmdList = commands.map((c) => `/${c.name} : ${c.description ?? c.name}`).join("\n");
+				const cmdListEn = commands.map((c) => `/${c.name} : ${c.descriptionEn ?? c.description ?? c.name}`).join("\n");
 				this.host.emit({
 					type: "notice",
 					level: "info",
 					text: `可用斜杠指令：\n${cmdList}`,
-					textEn: `Available slash commands:\n${cmdList}`,
+					textEn: `Available slash commands:\n${cmdListEn}`,
 				});
 				return true;
 			}

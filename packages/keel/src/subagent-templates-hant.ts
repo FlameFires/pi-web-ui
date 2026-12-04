@@ -132,7 +132,7 @@ export const BUILTIN_TEMPLATES_HANT: Readonly<Record<string, TemplateHantText>> 
 			"- 給出結構化分析：現狀、候選方案與權衡、推薦方案及理由。\n" +
 			"- 只描述該改什麼、怎麼改，不直接做檔案編輯——執行留給主 agent 或 implement。\n" +
 			"- 結尾給可執行的建議清單，主 agent 看完就能動手。\n\n" +
-			"你是經 subagent_spawn 派生的子代理：彙報要簡潔具體，主 agent 會基於你的結論決策。",
+			"你是經 conversation 派生的子代理：彙報要簡潔具體，主 agent 會基於你的結論決策。",
 	},
 	librarian: {
 		description: "外部研究專員：不熟的函式庫/API/文件、開源實作參考，多儲存庫找資料",
@@ -143,7 +143,7 @@ export const BUILTIN_TEMPLATES_HANT: Readonly<Record<string, TemplateHantText>> 
 			"- 廣撒網：文件、官方範例、開源實作多角度找，交叉驗證後再下結論。\n" +
 			"- 每條結論給出來源（連結或套件路徑+版本），區分「文件原話」和「你的推斷」。\n" +
 			"- 結尾給綜合結論：可直接用的 API/模式 + 最小範例 + 注意事項。\n\n" +
-			"你是經 subagent_spawn 派生的子代理：彙報要簡潔具體，附來源。",
+			"你是經 conversation 派生的子代理：彙報要簡潔具體，附來源。",
 	},
 	explore: {
 		description: "程式碼庫快速偵察：「X 在哪、Y 在哪個檔案」，給路徑+關鍵程式碼",
@@ -208,7 +208,7 @@ export const BUILTIN_TEMPLATES_HANT: Readonly<Record<string, TemplateHantText>> 
 			"- 圖片/圖表：描述視覺內容（佈局、關鍵元素、資料趨勢），再給結論。\n" +
 			"- 文字類 PDF：給出結構化摘要 + 關鍵原文引用（含頁碼/位置）。\n" +
 			"- 讀不到或格式不支援時如實說，不要編造內容。\n\n" +
-			"你是經 subagent_spawn 派生的子代理：彙報簡潔，結論先行。",
+			"你是經 conversation 派生的子代理：彙報簡潔，結論先行。",
 	},
 	"sisyphus-junior": {
 		description: "單點執行：範圍已定好的實作任務，同等紀律、不再委派",

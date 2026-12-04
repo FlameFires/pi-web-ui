@@ -9,6 +9,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { resolveDefaultDataDir } from "../../shared/data-dir.js";
 import { isDefaultConversationTitle } from "../../packages/keel/src/conversation-rows.js";
+import { applySubagentModelPolicy } from "../../packages/keel/src/subagent-model-policy.js";
 import type { DispatchSession, TerminalManagerLike } from "../engine-service.js";
 import { buildSnapshotProduct, SnapshotSinkSet } from "../snapshot-sinks.js";
 import type { SnapshotProduct } from "../snapshot-channel.js";
@@ -25,6 +26,7 @@ import type {
 	UiMessage,
 	UiState,
 	UiSettingsState,
+	UiVisionBridgeModel,
 	UiContentBlock,
 	UiTextBlock,
 	UiToolCallBlock,
@@ -705,6 +707,11 @@ export class UniversalSession implements DispatchSession {
 			compact: async (args) => {
 				await this.compactActiveConversation(args);
 			},
+			supportsCompact: () => Boolean(this.driver.handlesNativeSlashCommand?.("compact")),
+			getSupportedThinkingLevels: () =>
+				typeof this.driver.getSupportedThinkingLevels === "function"
+					? this.driver.getSupportedThinkingLevels(this.currentModel)
+					: ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
 			reload: async () => {
 				await this.reloadSessionResources();
 			},
@@ -3929,8 +3936,8 @@ export class UniversalSession implements DispatchSession {
 			markers: this.markerSvc.listForUi(),
 			subagentTemplates: this.subagentTemplates.list(),
 			subagentDefaultTemplates: DEFAULT_TEMPLATES.map((t) => t.name),
-			subagentDefaultModel: null,
-			subagentModels: [],
+			subagentDefaultModel: s?.subagentDefaultModel ?? null,
+			subagentModels: this.collectSubagentModels(),
 			quickPhrases: s?.quickPhrases ?? [],
 			quickPhrasesEnabled: s?.quickPhrasesEnabled ?? true,
 			minimalNewChat: s?.minimalNewChat ?? false,
@@ -3938,6 +3945,24 @@ export class UniversalSession implements DispatchSession {
 			quickPhrasesSeeded: this.stateStore?.getQuickPhrasesSeeded() ?? true,
 		};
 		this.send({ type: "settings_state", settings });
+	}
+
+	private collectSubagentModels(): UiVisionBridgeModel[] {
+		const seen = new Set<string>();
+		const out: UiVisionBridgeModel[] = [];
+		for (const m of this.modelsMap.values()) {
+			const key = `${m.provider}/${m.id}`;
+			if (seen.has(key)) continue;
+			seen.add(key);
+			out.push({
+				provider: m.provider,
+				id: m.id,
+				label: `${m.name ?? m.id} (${m.provider})`,
+			});
+		}
+		return out.sort((a, b) =>
+			a.provider === b.provider ? a.label.localeCompare(b.label) : a.provider.localeCompare(b.provider),
+		);
 	}
 
 	async setSettings(partial: Record<string, unknown>): Promise<void> {
@@ -4743,8 +4768,82 @@ export class UniversalSession implements DispatchSession {
 		const effectiveParentId = parentId || this.activeConvId;
 		const effectiveType = type || "general";
 		const effectiveTitle = title ?? subagentTitle(prompt);
-		const effectiveModel = model ?? (template?.model?.trim() || null) ?? this.currentModel;
 		const targetCwd = cwd || this.cwd;
+
+		let subDriver: BaseAgentDriver;
+		if (this.driverFactory) {
+			subDriver = this.driverFactory(targetCwd);
+		} else if ((this.driver.constructor as any) && typeof (this.driver.constructor as any) === "function") {
+			try {
+				subDriver = new (this.driver.constructor as any)(targetCwd);
+			} catch {
+				subDriver = this.driver;
+			}
+		} else {
+			subDriver = this.driver;
+		}
+
+		const settingsDefaultModel = this.stateStore?.getSettings(this.clientId)?.subagentDefaultModel ?? null;
+		const modelPolicy = await applySubagentModelPolicy({
+			input: {
+				requestedModel: model,
+				templateModel: template?.model,
+				defaultModel: settingsDefaultModel,
+				parentModel: this.currentModel,
+			},
+			tryApply: async (candidateModel, source) => {
+				let modelError: string | undefined;
+				if (typeof subDriver.setModel !== "function") {
+					modelError = pick(
+						this.lang as ServerLang,
+						`${subDriver.name} 引擎不支持切换模型`,
+						`The ${subDriver.name} engine cannot switch models`,
+					);
+				} else {
+					try {
+						await subDriver.setModel(candidateModel);
+					} catch (err: unknown) {
+						modelError = err instanceof Error ? err.message : String(err);
+					}
+				}
+				if (modelError === undefined) return;
+				if (source === "explicit") {
+					if (subDriver !== this.driver) {
+						try {
+							void subDriver.dispose();
+						} catch {}
+					}
+					throw new Error(
+						pick(
+							this.lang as ServerLang,
+							`子代理跑在同一引擎（${this.engine}）上，模型「${candidateModel}」不在它的模型目录里：${modelError}。` +
+								`要派给 keel 侧模型，请在 keel 引擎的会话里派发（或用不指定 --model 的本引擎模型）。`,
+							`Subagents run on the SAME engine (${this.engine}); model "${candidateModel}" is not in its catalog: ${modelError}. ` +
+								`To delegate to a keel-side model, dispatch from a keel-engine conversation (or omit --model to use this engine's model).`,
+						),
+					);
+				}
+				throw new Error(modelError);
+			},
+			onFallbackWarning: (source, failedModel, err) => {
+				const reason = err instanceof Error ? err.message : String(err);
+				if (source === "default") {
+					this.emitNotice(
+						"warning",
+						`子代理默认模型在当前引擎不可用（将尝试跟随主对话）：${failedModel}（${reason}）`,
+						`Subagent default model unavailable on ${this.engine}, falling back to parent: ${failedModel} (${reason})`,
+					);
+				} else {
+					this.emitNotice(
+						"warning",
+						`子代理继承主对话模型失败（将按引擎默认模型运行）：${failedModel}（${reason}）`,
+						`Failed to inherit parent model for subagent, keeping engine default: ${failedModel} (${reason})`,
+					);
+				}
+			},
+		});
+
+		const effectiveModel = modelPolicy.appliedModel ?? undefined;
 
 		const subConv: UniversalConversation = {
 			id: convId,
@@ -4775,63 +4874,10 @@ export class UniversalSession implements DispatchSession {
 		if (persist) {
 			await this.store.saveConversation(targetCwd, subConv);
 		}
+		this.subagentDrivers.set(convId, subDriver);
 
 		this.flushSnapshot();
 		void this.refreshSessions();
-
-		let subDriver: BaseAgentDriver;
-		if (this.driverFactory) {
-			subDriver = this.driverFactory(targetCwd);
-		} else if ((this.driver.constructor as any) && typeof (this.driver.constructor as any) === "function") {
-			try {
-				subDriver = new (this.driver.constructor as any)(targetCwd);
-			} catch {
-				subDriver = this.driver;
-			}
-		} else {
-			subDriver = this.driver;
-		}
-
-		this.subagentDrivers.set(convId, subDriver);
-
-		// 换模型失败必须出声：以前这里是 `catch {}`，于是「已派给 liteLLM/xxx」的卡片
-		// 底下跑的其实是引擎默认模型 —— 用户以为派到了内网模型，实际没派过去（issue #1079）。
-		// 子代理只在**同一引擎**里起，所以引擎目录里没有的模型只能如实拒绝。
-		if (effectiveModel) {
-			let modelError: string | undefined;
-			if (typeof subDriver.setModel !== "function") {
-				modelError = pick(
-					this.lang as ServerLang,
-					`${subDriver.name} 引擎不支持切换模型`,
-					`The ${subDriver.name} engine cannot switch models`,
-				);
-			} else {
-				try {
-					await subDriver.setModel(effectiveModel);
-				} catch (err: unknown) {
-					modelError = err instanceof Error ? err.message : String(err);
-				}
-			}
-			if (modelError !== undefined) {
-				// 收尾：这枚子代理从没跑起来，别把它留在列表里当「运行中」。
-				this.subagentDrivers.delete(convId);
-				this.conversations.delete(convId);
-				try {
-					void subDriver.dispose();
-				} catch {}
-				if (persist) await this.store.deleteConversation(targetCwd, convId).catch(() => undefined);
-				this.flushSnapshot();
-				throw new Error(
-					pick(
-						this.lang as ServerLang,
-						`子代理跑在同一引擎（${this.engine}）上，模型「${effectiveModel}」不在它的模型目录里：${modelError}。` +
-							`要派给 keel 侧模型，请在 keel 引擎的会话里派发（或用不指定 --model 的本引擎模型）。`,
-						`Subagents run on the SAME engine (${this.engine}); model "${effectiveModel}" is not in its catalog: ${modelError}. ` +
-							`To delegate to a keel-side model, dispatch from a keel-engine conversation (or omit --model to use this engine's model).`,
-					),
-				);
-			}
-		}
 
 		if (this.disposed || generation !== this.projectGeneration || this.subagentDrivers.get(convId) !== subDriver)
 			return { convId };

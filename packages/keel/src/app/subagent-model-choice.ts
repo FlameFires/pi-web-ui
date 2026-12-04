@@ -6,6 +6,7 @@
  */
 import type { SubagentSpawnSpec, SubagentTemplateInfo } from "../domains/subagents/host.js";
 import { parseModelId } from "../domains/models/project-memory.js";
+import { applySubagentModelPolicy, normalizeSubagentModelId } from "../subagent-model-policy.js";
 import type { TurnCapableSession } from "../contracts/session.js";
 import type { ClientRuntime } from "./client-runtime.js";
 import type { SessionRegistry } from "./session-registry.js";
@@ -48,57 +49,71 @@ export function createSubagentModelChoice(deps: SubagentModelChoiceDeps): Subage
 		parentId: string,
 		spec: SubagentSpawnSpec,
 	): Promise<void> => {
-		if (!session.setModel) return;
-		// 显式来源：调用方传的 model 或模板绑定的 model；继承来源：全局默认或派发者模型。
-		const explicitId = spec.model?.trim() || templateOf(spec)?.model?.trim() || "";
-		const wantedId = explicitId || defaultModelOf(ownerRuntime);
-		const isExplicit = Boolean(explicitId);
+		const setModel = session.setModel;
+		if (!setModel) return;
 		const parentSession = (ownerRuntime.options.sessions ?? sessions).get(parentId)?.session;
-
-		if (wantedId) {
+		const resolve = ownerRuntime.options.resolveModel ?? runtime.options.resolveModel;
+		const resolveOrThrow = async (wantedId: string, isExplicit: boolean) => {
 			const parsed = parseModelId(wantedId);
-			const resolve = ownerRuntime.options.resolveModel ?? runtime.options.resolveModel;
 			const resolved = parsed && resolve ? await resolve(parsed.provider, parsed.id) : undefined;
-			if (resolved) {
-				try {
-					await session.setModel(resolved);
-					return;
-				} catch (error) {
-					const reason = error instanceof Error ? error.message : String(error);
-					if (isExplicit) {
+			if (!resolved) {
+				if (isExplicit) {
+					if (!parsed) {
 						throw new Error(
-							`子代理指定的模型设置失败：${wantedId}（${reason}）` +
-								`\nFailed to apply the requested subagent model: ${wantedId} (${reason})`,
+							`子代理指定的模型 id 缺少供应商前缀：${wantedId}（应写成 provider/model，例如 liteLLM/${wantedId}）` +
+								`\nSubagent model id is missing the provider prefix: ${wantedId} (expected format: provider/model, e.g. liteLLM/${wantedId})`,
 						);
 					}
-					deps.sendWarning(
-						`子代理模型设置失败（将尝试跟随主对话）：${wantedId}（${reason}）`,
-						`Failed to set subagent model, falling back to parent: ${wantedId} (${reason})`,
-					);
-				}
-			} else if (isExplicit) {
-				// 显式指定但解析不到——区分「缺前缀」与「真没注册」两种原因。
-				if (!parsed) {
 					throw new Error(
-						`子代理指定的模型 id 缺少供应商前缀：${wantedId}（应写成 provider/model，例如 liteLLM/${wantedId}）` +
-							`\nSubagent model id is missing the provider prefix: ${wantedId} (expected format: provider/model, e.g. liteLLM/${wantedId})`,
+						`子代理指定的模型不存在或供应商未注册：${wantedId}（用 /models 确认可用模型）` +
+							`\nSubagent model not found or provider not registered: ${wantedId} (use /models to list available models)`,
 					);
 				}
-				throw new Error(
-					`子代理指定的模型不存在或供应商未注册：${wantedId}（用 /models 确认可用模型）` +
-						`\nSubagent model not found or provider not registered: ${wantedId} (use /models to list available models)`,
-				);
-			} else {
-				deps.sendWarning(
-					`子代理默认模型不可用（将尝试跟随主对话）：${wantedId}`,
-					`Subagent default model unavailable, falling back to parent: ${wantedId}`,
-				);
+				const err = new Error(`unavailable:${wantedId}`);
+				err.name = "SubagentDefaultModelUnavailableError";
+				throw err;
 			}
-		}
+			try {
+				await setModel(resolved);
+			} catch (error) {
+				if (isExplicit) {
+					const reason = error instanceof Error ? error.message : String(error);
+					throw new Error(
+						`子代理指定的模型设置失败：${wantedId}（${reason}）` +
+							`\nFailed to apply the requested subagent model: ${wantedId} (${reason})`,
+					);
+				}
+				throw error;
+			}
+		};
+
+		const result = await applySubagentModelPolicy({
+			input: {
+				requestedModel: normalizeSubagentModelId(spec.model),
+				templateModel: normalizeSubagentModelId(templateOf(spec)?.model),
+				defaultModel: normalizeSubagentModelId(defaultModelOf(ownerRuntime)),
+			},
+			tryApply: (wantedId, source) => resolveOrThrow(wantedId, source === "explicit"),
+			onFallbackWarning: (_source, wantedId, error) => {
+				if (error instanceof Error && error.name === "SubagentDefaultModelUnavailableError") {
+					deps.sendWarning(
+						`子代理默认模型不可用（将尝试跟随主对话）：${wantedId}`,
+						`Subagent default model unavailable, falling back to parent: ${wantedId}`,
+					);
+					return;
+				}
+				const reason = error instanceof Error ? error.message : String(error);
+				deps.sendWarning(
+					`子代理模型设置失败（将尝试跟随主对话）：${wantedId}（${reason}）`,
+					`Failed to set subagent model, falling back to parent: ${wantedId} (${reason})`,
+				);
+			},
+		});
+		if (result.appliedModel) return;
 
 		if (!parentSession?.model) return;
 		try {
-			await session.setModel(parentSession.model);
+			await setModel(parentSession.model);
 		} catch (error) {
 			const reason = error instanceof Error ? error.message : String(error);
 			deps.sendWarning(

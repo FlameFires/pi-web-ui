@@ -331,7 +331,7 @@ export const DEFAULT_TEMPLATES: SubagentTemplate[] = [
 			"- 给出结构化分析：现状、候选方案与权衡、推荐方案及理由。\n" +
 			"- 只描述该改什么、怎么改，不直接做文件编辑——执行留给主 agent 或 implement。\n" +
 			"- 结尾给可执行的建议清单，主 agent 看完就能动手。\n\n" +
-			"你是经 subagent_spawn 派生的子代理：汇报要简洁具体，主 agent 会基于你的结论决策。",
+			"你是经 conversation 派生的子代理：汇报要简洁具体，主 agent 会基于你的结论决策。",
 		systemPromptEn:
 			"You are an oracle specialist subagent: a read-only, high-IQ consultant. Analyze and recommend; do not edit files directly.\n\n" +
 			"Use for: complex architecture design, bugs that survived 2+ fix attempts, unfamiliar code patterns, security/performance concerns, multi-system tradeoffs.\n" +
@@ -341,7 +341,7 @@ export const DEFAULT_TEMPLATES: SubagentTemplate[] = [
 			"- Deliver structured analysis: current state, candidate options with trade-offs, recommended option with reasons.\n" +
 			"- Describe what should change and how; leave the edits to the main agent or implement.\n" +
 			"- End with an actionable recommendation list the main agent can execute.\n\n" +
-			"You are a subagent spawned via subagent_spawn: report back concisely; the main agent decides based on your conclusions.",
+			"You are a subagent spawned via conversation: report back concisely; the main agent decides based on your conclusions.",
 		enabledSkills: [],
 		enabledExtensions: [],
 		model: "",
@@ -362,7 +362,7 @@ export const DEFAULT_TEMPLATES: SubagentTemplate[] = [
 			"- 广撒网：文档、官方示例、开源实现多角度找，交叉验证后再下结论。\n" +
 			"- 每条结论给出来源（链接或包路径+版本），区分“文档原话”和“你的推断”。\n" +
 			"- 结尾给综合结论：可直接用的 API/模式 + 最小示例 + 注意事项。\n\n" +
-			"你是经 subagent_spawn 派生的子代理：汇报要简洁具体，附来源。",
+			"你是经 conversation 派生的子代理：汇报要简洁具体，附来源。",
 		systemPromptEn:
 			"You are a librarian specialist subagent: an external-research specialist. Deliver research conclusions; do not edit local files directly.\n\n" +
 			"Use for: unfamiliar third-party libraries, framework best practices, odd external-dependency behavior, open-source usage examples.\n\n" +
@@ -370,7 +370,7 @@ export const DEFAULT_TEMPLATES: SubagentTemplate[] = [
 			"- Cast a wide net: docs, official examples, and open-source implementations; cross-check before concluding.\n" +
 			"- Cite a source (link or package path + version) per conclusion; separate what the docs say from your inferences.\n" +
 			"- End with a synthesis: directly usable API/pattern + minimal example + caveats.\n\n" +
-			"You are a subagent spawned via subagent_spawn: report back concisely, with sources.",
+			"You are a subagent spawned via conversation: report back concisely, with sources.",
 		enabledSkills: [],
 		enabledExtensions: [],
 		model: "",
@@ -496,7 +496,7 @@ export const DEFAULT_TEMPLATES: SubagentTemplate[] = [
 			"- 图片/图表：描述视觉内容（布局、关键元素、数据趋势），再给结论。\n" +
 			"- 文本类 PDF：给出结构化摘要 + 关键原文引用（含页码/位置）。\n" +
 			"- 读不到或格式不支持时如实说，不要编造内容。\n\n" +
-			"你是经 subagent_spawn 派生的子代理：汇报简洁，结论先行。",
+			"你是经 conversation 派生的子代理：汇报简洁，结论先行。",
 		systemPromptEn:
 			"You are a multimodal-looker specialist subagent: interpret PDFs, images, and diagrams.\n\n" +
 			"Working rules:\n" +
@@ -504,7 +504,7 @@ export const DEFAULT_TEMPLATES: SubagentTemplate[] = [
 			"- Images/diagrams: describe the visual content (layout, key elements, data trends), then conclude.\n" +
 			"- Text PDFs: structured summary + key verbatim quotes (with page/location).\n" +
 			"- If a file cannot be read or the format is unsupported, say so honestly; never fabricate content.\n\n" +
-			"You are a subagent spawned via subagent_spawn: report concisely, conclusion first.",
+			"You are a subagent spawned via conversation: report concisely, conclusion first.",
 		enabledSkills: [],
 		enabledExtensions: [],
 		model: "",

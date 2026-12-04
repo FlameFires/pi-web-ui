@@ -11,6 +11,7 @@ import {
 	type TemplateFillChoice,
 } from "../composer-draft";
 import { HostIcon } from "../host-icon";
+import { ENGINE_CATALOG } from "../../../packages/keel/src/engine-catalog";
 import {
 	registerDraftSink,
 	registerFocusSink,
@@ -248,6 +249,10 @@ export const ChatInput = memo(function ChatInput({
 	const isModEnter = effectiveSendKey === "mod-enter";
 	const cwd = useAppField("cwd");
 	const projects = useAppField("projects");
+	const engine = useAppField("engine");
+	const engineDisplayName = engine
+		? (ENGINE_CATALOG[engine as keyof typeof ENGINE_CATALOG]?.name ?? engine.toUpperCase())
+		: "";
 	const idleProjectName = resolveProjectDisplayName(cwd || "", projects) || "pi";
 	const { openPicker, templates } = useTemplates();
 	const commandTemplates = availableTemplateCommands(templates, slashCommands);
@@ -1222,7 +1227,8 @@ export const ChatInput = memo(function ChatInput({
 					>
 						<div className="slash-help-head">
 							<span>
-								<HostIcon name="zap" /> {t("slashHelpTitle")}
+								<HostIcon name="zap" />{" "}
+								{engineDisplayName ? `${engineDisplayName} ${t("slashCommands")}` : t("slashHelpTitle")}
 							</span>
 							<button type="button" className="btn" onClick={() => setShowHelp(false)}>
 								{t("close")}

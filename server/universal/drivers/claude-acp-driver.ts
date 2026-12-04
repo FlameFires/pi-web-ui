@@ -77,6 +77,10 @@ export class ClaudeAcpDriver extends AcpAgentDriver {
 		return "Claude ACP";
 	}
 
+	protected override getDefaultNativeSlashCommands() {
+		return [{ name: "compact", description: "Compact conversation context", input: { hint: "[instructions]" } }];
+	}
+
 	/**
 	 * Opt in to ACP native subagent child sessions (the RFD form) and plan operations
 	 * (`plan_update` / `plan_removed`, including approved `ExitPlanMode` markdown plans).
