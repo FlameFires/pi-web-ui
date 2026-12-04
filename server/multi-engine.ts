@@ -508,6 +508,7 @@ export class MultiEngineBroker {
 			cs.pushSettings?.();
 			cs.pushDefaultModel?.();
 			void cs.listModels?.();
+			void cs.pushSlashCommands?.();
 		}
 		this.emitMergedConversations();
 		return cs;

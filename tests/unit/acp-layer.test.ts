@@ -1,4 +1,7 @@
 import { EventEmitter } from "node:events";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -599,6 +602,53 @@ describe("AcpAgentDriver", () => {
 		expect(await driver.getSlashCommands()).toEqual([
 			{ name: "compact", description: "Compact context", source: "builtin" },
 		]);
+	});
+
+	it("protects host-owned slash commands, preserves argumentHint, and caches commands in dataDir", async () => {
+		const dataDir = mkdtempSync(join(tmpdir(), "acp-cmd-cache-"));
+		try {
+			let pendingPromptId: number | undefined;
+			const child = makeFakeChild((msg) => {
+				if (msg.method === "initialize") return { protocolVersion: 1, agentCapabilities: { loadSession: false } };
+				if (msg.method === "session/new") return { sessionId: "acp-cache-1" };
+				if (msg.method === "session/prompt") {
+					pendingPromptId = msg.id;
+					child.emitUpdate({
+						sessionUpdate: "available_commands_update",
+						availableCommands: [
+							{ name: "model", description: "ACP model" },
+							{ name: "new", description: "ACP new" },
+							{ name: "review", description: "Review changes", input: { hint: "[target]" } },
+						],
+					});
+					return undefined;
+				}
+				return undefined;
+			});
+			spawnMock.mockReturnValueOnce(child);
+
+			const driver1 = new TestAcpDriver(process.cwd(), { dataDir });
+			const sink = makeSink();
+			const done = driver1.sendPrompt("hi", undefined, sink as unknown as AgentEventSink);
+			await vi.waitFor(() => expect(pendingPromptId).toBeDefined());
+			child.emitJson({ id: pendingPromptId, result: { stopReason: "end_turn" } });
+			await done;
+
+			expect(driver1.handlesNativeSlashCommand("model")).toBe(false);
+			expect(driver1.handlesNativeSlashCommand("new")).toBe(false);
+			expect(driver1.handlesNativeSlashCommand("review")).toBe(true);
+			expect(await driver1.getSlashCommands()).toEqual([
+				{ name: "review", description: "Review changes", argumentHint: "[target]", source: "builtin" },
+			]);
+
+			const driver2 = new TestAcpDriver(process.cwd(), { dataDir });
+			expect(driver2.handlesNativeSlashCommand("review")).toBe(true);
+			expect(await driver2.getSlashCommands()).toEqual([
+				{ name: "review", description: "Review changes", argumentHint: "[target]", source: "builtin" },
+			]);
+		} finally {
+			rmSync(dataDir, { recursive: true, force: true });
+		}
 	});
 
 	it("falls back to session/new when agentCapabilities.loadSession is false and routes custom requests", async () => {

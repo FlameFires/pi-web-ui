@@ -3529,6 +3529,7 @@ wss.on("connection", (ws) => {
 				void newCs.refreshSessions();
 				void newCs.pushProjects();
 				void newCs.listModels();
+				void newCs.pushSlashCommands();
 				pluginMgr
 					.ensureLoaded(() => newCs.getLang())
 					.then((plugins) => {
@@ -4420,6 +4421,7 @@ wss.on("connection", (ws) => {
 						nextCs.pushDefaultModel?.();
 						void nextCs.listModels();
 						void nextCs.pushProjects();
+						void nextCs.pushSlashCommands();
 					},
 				});
 				// 过户到本页的对话可能属于另一台引擎：搬完就把本页切过去，用户直接看到它。

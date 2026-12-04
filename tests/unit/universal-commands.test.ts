@@ -185,10 +185,41 @@ describe("通用底座与多引擎 / 和 @ 命令体系测试", () => {
 			expect(names).toContain("model");
 			expect(names).toContain("cwd");
 			expect(names).toContain("thinking");
+			expect(names).not.toContain("plan");
+			expect(names).not.toContain("compact");
 
 			expect(names).toContain("skill:code-doc");
 
 			expect(names).toContain("mock-echo");
+
+			session.dispose();
+		});
+
+		it("按驱动能力裁剪 /thinking 提示并校验不支持的思考档位", async () => {
+			const store = new UniversalSessionStore(tempDir);
+			const driver = new MockAgentDriver(workspaceDir);
+			vi.spyOn(driver, "getSupportedThinkingLevels").mockReturnValue(["off", "low", "high"]);
+			const messages: ServerMessage[] = [];
+			const session = new UniversalSession({
+				clientId: "test-client-thinking",
+				cwd: workspaceDir,
+				agentDir,
+				send: (msg) => messages.push(msg),
+				store,
+				driver,
+			});
+
+			await session.pushSlashCommands();
+			const slashMsg = messages.find(
+				(m): m is Extract<ServerMessage, { type: "slash_commands" }> => m.type === "slash_commands",
+			);
+			const thinkingCmd = slashMsg?.commands.find((c) => c.name === "thinking");
+			expect(thinkingCmd?.argumentHint).toBe("<off|low|high>");
+
+			await session.prompt("/thinking medium");
+			const errNotice = messages.find((m): m is Extract<ServerMessage, { type: "notice" }> => m.type === "notice");
+			expect(errNotice?.level).toBe("error");
+			expect(errNotice?.text).toContain("off / low / high");
 
 			session.dispose();
 		});
