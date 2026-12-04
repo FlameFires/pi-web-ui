@@ -219,6 +219,15 @@ export function assembleClient(ctx: ClientAssemblyContext): {
 		onRunEvent: (ev) => ctx.onRunEvent?.(ev),
 	});
 
+	// 行内暗号执行面：宿主给了就每轮收口递一次「最后一条 assistant 原文」。
+	// 在这之前它只把说明塞进提示词、没人执行——教了却做不到，比不教更糟。
+	const markerPort = options.markers?.({
+		clientId,
+		emit: deliver,
+		isDisposed: () => ctx.runtimes.get(clientId) !== runtime,
+		lang: () => ctx.langOf(clientId),
+	});
+
 	runtime = new ClientRuntime({
 		clientId,
 		cwd,
@@ -232,6 +241,11 @@ export function assembleClient(ctx: ClientAssemblyContext): {
 				ctx.notifyExternalRunning(runtime.clientId);
 			},
 			onTurnSettled: (conversationId, outcome) => {
+				// 暗号（rename / notify）在这一轮最后一条 assistant 原文上执行；文本惰性取。
+				markerPort?.onTurnSettled(conversationId, () => {
+					const opened = sessions.get(conversationId);
+					return opened?.session.getLastAssistantText?.() ?? "";
+				});
 				subagents?.settle(conversationId, outcome === "done" ? "done" : outcome === "aborted" ? "stopped" : "failed");
 				goalPort?.onTurnSettled?.(conversationId, outcome);
 				runtime.pushConversations();
@@ -332,6 +346,8 @@ export function assembleClient(ctx: ClientAssemblyContext): {
 		checkParallelWork: (conv) => ctx.checkParallelWork?.(runtime.clientId, conv),
 		viewOf: (conv) => ({
 			...conversationViewFromSession(conv, sessions.get(conv.id)?.session),
+			// `[[action:suggest:…]]` 的产物：与正文同源，每次出帧都要带上（快照整体替换 state）。
+			...(markerPort?.actionsOf?.(conv.id)?.length ? { actionSuggestions: markerPort.actionsOf!(conv.id) } : {}),
 			planMode: chatModes.planModeOf(conv.id),
 			delegateMode: chatModes.delegateModeOf(conv.id),
 			delegateConvId: chatModes.delegateConvIdOf(conv.id),

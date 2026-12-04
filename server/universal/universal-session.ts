@@ -770,6 +770,8 @@ export class UniversalSession implements DispatchSession {
 				if (convId === this.activeConvId) this.flushSnapshot();
 			},
 			lang: () => this.getLang() as any,
+			// 这条路径有 actionSuggestions overlay（`getActionSuggestions`），action/suggest 可以执行。
+			capabilities: () => ({ actions: true }),
 		});
 		if (opts.driver.id === "claude-code") {
 			this.currentModel = "default";
@@ -3336,6 +3338,8 @@ export class UniversalSession implements DispatchSession {
 						},
 					}
 				: {}),
+			// 取回被上下文打包外置的工具输出：objects 落在 agentDir/sessions 下。
+			...(this.agentDir ? { obsRecall: { sessionsDir: join(this.agentDir, "sessions") } } : {}),
 			// 画布：runtime/broadcaster 是服务端单源，工具只认 dataDir 与 cwd。
 			canvas: { dataDir: this.dataDir },
 			skills: () => this.bridgeSkills(cwd),

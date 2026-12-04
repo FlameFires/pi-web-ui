@@ -73,6 +73,11 @@ export interface HostToolPorts {
 	browserDesign?(ctx: HostToolMountContext, pageCall: PageCallFn): unknown;
 	/** 并行认领表（宿主叶子 `server/claim-files-tool.ts`；认领表实例是全局单源）。 */
 	claimFiles?(ctx: HostToolMountContext & { title: string }): unknown;
+	/**
+	 * 取回被上下文打包层（Sol-Pi observation pack）外置的工具输出原文
+	 * （宿主叶子 `server/obs-recall-tool.ts`）：objects 目录在 agentDir 下，内核不碰文件系统。
+	 */
+	obsRecall?(ctx: HostToolMountContext): unknown;
 	/** 画布流水线编辑（宿主叶子 `server/canvas/canvas-agent-tool.ts`；只读 dataDir + cwd）。 */
 	canvas?(ctx: HostToolMountContext): unknown;
 	/**

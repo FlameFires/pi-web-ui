@@ -91,4 +91,30 @@ export interface CoreEngineOptions extends HostFaceFactories {
 	 * 内核用它落「上次压缩被中断」标记（进程在压缩中途被杀后，重启打开要能提示一句）。
 	 */
 	compactionMarker?: import("./session-compaction.js").CompactionMarkerPort;
+	/**
+	 * 行内暗号（`[[conv:rename:…]]` / `[[notify:…]]`）执行面：宿主实现 `server/marker-service.ts`。
+	 *
+	 * 只在**回合收口**时把该轮 assistant 的原始文本（尚未 strip 标记的那份）交给宿主——
+	 * 暗号是「写在正文里、由前端隐藏」的状态指令，落点必须和正文同源，所以不能事后从投影里反推。
+	 * 缺省 = 能力未接：宿主不接这条线时，提示词里也不该教这些标记（见 `buildGuidance` 的能力门）。
+	 */
+	markers?: (sinks: TurnMarkerSinks) => TurnMarkerPort | undefined;
+}
+
+/** 暗号执行端要用的几件宿主侧能力（与 `settingsFrame` 同一套语义：只给窄面）。 */
+export interface TurnMarkerSinks {
+	clientId: string;
+	emit: (msg: ServerMessage) => void;
+	isDisposed: () => boolean;
+	lang: () => ServerLang;
+}
+
+/** 回合收口时内核回调宿主：`textOf()` 惰性取「该轮最后一条 assistant 原文」。 */
+export interface TurnMarkerPort {
+	onTurnSettled(conversationId: string, textOf: () => string): void;
+	/**
+	 * 该对话当前的「建议操作」按钮（`[[action:suggest:…]]` 的产物）。
+	 * 快照每次整体替换客户端 state，所以这项必须**每次出帧都带上**，否则按钮亮一帧就消失。
+	 */
+	actionsOf?(conversationId: string): import("../protocol.js").UiActionSuggestion[] | null;
 }

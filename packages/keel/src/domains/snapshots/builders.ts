@@ -76,6 +76,10 @@ export function buildSnapshotState(rev: number, env: SnapshotEnvView, conv: Snap
 		...(conv.pendingApprovals && conv.pendingApprovals.length > 0 ? { pendingApprovals: conv.pendingApprovals } : {}),
 		...sandboxAndWorktree(env),
 		pendingQuestion: conv.pendingQuestion ?? null,
+		// 建议按钮：只在有内容时出键（旧帧形状不变）。
+		...(conv.actionSuggestions && conv.actionSuggestions.length > 0
+			? { actionSuggestions: conv.actionSuggestions }
+			: {}),
 		bot: conv.bot ?? null,
 		...(conv.nativeCli ? { nativeCli: conv.nativeCli } : {}),
 		tools: [...conv.tools],

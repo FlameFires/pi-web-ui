@@ -2901,6 +2901,8 @@
 		"planUpdateOffHint": "Kapalı: AI artık yapılandırılmış plan panosunu güncelleyemez",
 		"compactContextEnabledDesc": "Mevcut soruna göre bağlamı aktif olarak sıkıştır: AI'nın sıkıştırma odağını kendisinin belirlemesine, görevle ilgili çekirdek bağlamı korumasına, alakasız geçmiş ayrıntılarını atmasına ve tutulacak kapsamı kontrol etmesine izin verir; tur sonunda etkili olur.",
 		"compactContextOffHint": "Kapalı: AI bağlam sıkıştırma aracını aktif olarak çağıramaz (/compact komutu veya yumuşak limit otomatik sıkıştırması hâlâ kullanılabilir)",
+		"obsRecallEnabledDesc": "Read back a tool output that a context-packing layer replaced with a compact placeholder (uses the obs_ id shown in the placeholder, no re-run needed).",
+		"obsRecallOffHint": "Disabled: placeholders can no longer be expanded, so the model has to re-run the original command",
 		"mcpManageEnabledDesc": "MCP sunucu denetimi ve kurulum yönetimi (list / check / install / remove / reload): AI'nın belirli bir MCP sunucusunun kurulu olup olmadığını denetlemesine ve npm paketlerini ya da uzak MCP sunucularını yapılandırmaya ekleyip anında etkin yüklemesine olanak tanır.",
 		"mcpManageOffHint": "Kapalı: AI mcp_manage aracını çağırarak MCP sunucularını denetleyemez veya kuramaz",
 		"evalEnabledDesc": "Python veya JavaScript/TypeScript kodunu kalıcı değişkenlerle izole bir kod değerlendirme sandbox'ında çalıştırır; anlık matematik hesaplamaları, veri işleme ve algoritma doğrulama için uygundur (araç şişmesini önlemek için varsayılan olarak kapalı).",

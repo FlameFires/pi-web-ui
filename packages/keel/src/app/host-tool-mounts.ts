@@ -61,6 +61,9 @@ export function hostOwnedToolsOf(mounts: HostToolMounts): unknown[] {
 		if (claim) tools.push(claim);
 		const canvas = mounts.hostTools?.canvas?.(ctx);
 		if (canvas) tools.push(canvas);
+		// 取回被外置的工具输出：只读且与会话绑定，子代理的打包外置同样需要这个入口。
+		const obsRecall = mounts.hostTools?.obsRecall?.(ctx);
+		if (obsRecall) tools.push(obsRecall);
 	}
 
 	// Bot 私聊（有固定私聊会话，非群/设备任务）若在能力范围中勾选了 `schedule`，允许挂载并投回该私聊。
