@@ -57,6 +57,8 @@ export interface CoreEngineOptions extends HostFaceFactories {
 	version: string;
 	attach?: boolean;
 	agentDir?: string;
+	/** 孤儿运行时过户给新 clientId 时的回调（让宿主把按 clientId 索引的视图/映射一起迁移）。 */
+	onClientAdopted?(oldId: string, newId: string): void;
 	/** 设置存储端口实例（宿主 `server/core-state-adapter.ts`）；引擎的设置/项目/模型记忆全读它。 */
 	stateStore: SettingsStorePort;
 	/** 模型/供应商管理面工厂（宿主实现：`server/core-model-adapter.ts`）；缺省 = 能力未接。 */

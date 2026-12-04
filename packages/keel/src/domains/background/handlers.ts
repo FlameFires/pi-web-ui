@@ -37,7 +37,7 @@ export interface BackgroundHandlers {
 	/** 后台任务终态 / 进度：落进原对话的转录（面板从转录派生，notice 帧它看不见）。 */
 	noteStructured(
 		conversationId: string,
-		message: { customType: string; text: string; details?: unknown },
+		message: { customType: string; text: string; details?: unknown; triggerTurn?: boolean },
 	): Promise<void>;
 }
 
@@ -98,6 +98,7 @@ export function createBackgroundHandlers(options: BackgroundHandlersOptions): Ba
 			return deliver(conversationId, message.text, {
 				customType: message.customType || BG_TASK_NOTIFICATION_TYPE,
 				details: message.details,
+				...(message.triggerTurn !== undefined ? { triggerTurn: message.triggerTurn } : {}),
 			});
 		},
 	};

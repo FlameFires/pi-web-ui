@@ -2199,6 +2199,7 @@ function ensureEngine(engine: EngineId): EngineService {
 			// 与通用引擎（`UniversalService` 的 `getAppVersion()`）同一语义；SDK 版本另有 `piVersion`。
 			version: appVersion(),
 			agentDir: getAgentDir(),
+			onClientAdopted: (oldId, newId) => backgroundTasks.rebindClient(oldId, newId),
 			// 设置/项目/模型记忆的唯一写者：进程里共用这一份（两套实例写同一个文件会互相覆盖）。
 			stateStore: sharedStateStore,
 			modelAdmin: (sinks) =>
@@ -2250,7 +2251,7 @@ function ensureEngine(engine: EngineId): EngineService {
 				createCoreBackground({
 					dataDir: DATA_DIR,
 					...sinks,
-					jobs: backgroundTasks.registryFor(sinks.clientId),
+					jobs: backgroundTasks.registryFor(sinks.clientId, sinks.getClientId),
 				}),
 			plugins: (sinks) =>
 				createCorePlugins({

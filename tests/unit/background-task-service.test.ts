@@ -290,6 +290,7 @@ describe("引擎无关的后台任务宿主服务", () => {
 			"conv-origin",
 			expect.objectContaining({
 				customType: "background-task-notification",
+				triggerTurn: false,
 				details: {
 					job: expect.objectContaining({
 						id: "j-done",
@@ -300,6 +301,77 @@ describe("引擎无关的后台任务宿主服务", () => {
 						exitCode: 1,
 					}),
 				},
+			}),
+		);
+	});
+
+	it("后台任务完成（onTerminal）时带 triggerTurn: true 回调给原对话唤醒 AI", async () => {
+		service.registryFor("client-1");
+		h.hostHooks.onTerminal(
+			{
+				id: "mx8h9t8g01",
+				pid: 1234,
+				command: "sleep 5 && echo done",
+				label: "sleep 5 && echo done",
+				cwd: dir,
+				clientId: "client-1",
+				origin: "conv-1",
+				since: 100,
+				logPath: "/tmp/mx8h9t8g01.output",
+				state: "exited",
+				exitCode: 0,
+				reason: "exit",
+			},
+			"done",
+		);
+		expect(session.noteStructured).toHaveBeenCalledWith(
+			"conv-1",
+			expect.objectContaining({
+				customType: "background-task-notification",
+				triggerTurn: true,
+				details: {
+					job: expect.objectContaining({
+						id: "mx8h9t8g01",
+						status: "completed",
+					}),
+				},
+			}),
+		);
+	});
+
+	it("孤儿运行时过户（rebindClient）后，旧 clientId 的后台任务完成仍能回调到新会话", () => {
+		const newSession = fakeSession(dir, "conv-adopted");
+		const svc = new BackgroundTaskService({
+			dataDir: dir,
+			getSession: (id) => (id === "client-new" ? newSession : undefined),
+		});
+		svc.registryFor("client-old");
+		svc.rebindClient("client-old", "client-new");
+
+		h.hostHooks.onTerminal(
+			{
+				id: "j-rebound",
+				pid: 1234,
+				command: "sleep 1 && echo ok",
+				label: "sleep 1 && echo ok",
+				cwd: dir,
+				clientId: "client-old",
+				origin: "conv-adopted",
+				since: 100,
+				logPath: "/tmp/j-rebound.output",
+				state: "exited",
+				exitCode: 0,
+				reason: "exit",
+			},
+			"ok",
+		);
+
+		expect(newSession.emitNotice).toHaveBeenCalled();
+		expect(newSession.noteStructured).toHaveBeenCalledWith(
+			"conv-adopted",
+			expect.objectContaining({
+				customType: "background-task-notification",
+				triggerTurn: true,
 			}),
 		);
 	});

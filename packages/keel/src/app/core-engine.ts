@@ -194,6 +194,7 @@ export class CoreEngine implements EngineService {
 				connectFrames: this.connectFrames,
 				clearOffline: (id) => this.clearOffline(id),
 				bindSender: (id, s) => this.bindSender(id, s),
+				...(this.options.onClientAdopted ? { onClientAdopted: this.options.onClientAdopted } : {}),
 			});
 			this.notifyExternalRunning();
 			sendGlobalInteractionsTo(this.globalInteractionsDeps(), clientId);

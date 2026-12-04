@@ -86,6 +86,24 @@ export class TurnRunner {
 		await feedSteer(session, text);
 	}
 
+	/** 以结构化自定义消息开启一轮（如后台任务完成通知），复用统一的相位与 streaming 生命周期。 */
+	async startCustom(conv: Conversation, deliver: () => Promise<void>): Promise<TurnOutcome> {
+		this.assertAcceptsTurns(conv);
+		if (conv.phase !== "idle") throw new TurnRejectedError(conv.id, `a turn is already running in phase ${conv.phase}`);
+
+		const at = this.deps.clock.now();
+		conv.beginTurn(at);
+		this.setStreaming(conv.id, true, at);
+		let outcome: SettledOutcome = "failed";
+		try {
+			await deliver();
+			outcome = "done";
+			return "done";
+		} finally {
+			this.settle(conv, outcome);
+		}
+	}
+
 	private settle(conv: Conversation, outcome: SettledOutcome): void {
 		const at = this.deps.clock.now();
 		// 相位可能已被退役路径带走（running → retiring）：跳过 endTurn，别让它掩盖原始错误。

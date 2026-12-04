@@ -51,14 +51,19 @@ export function toJobSpec(spec: JobRegistrySpec, clientId?: string): BgTaskSpec 
 }
 
 export class ClientJobs implements BackgroundJobsPort {
+	private readonly resolveClientId: () => string | undefined;
+
 	constructor(
 		private readonly registry: BgTaskRegistry,
-		private readonly clientId?: string,
-	) {}
+		clientId?: string | (() => string | undefined),
+	) {
+		this.resolveClientId = typeof clientId === "function" ? clientId : () => clientId;
+	}
 
 	/** 这个客户端能不能看见这条任务（没有 clientId 视图 = 全看得见）。 */
 	private visible(task: BgTaskSnapshot): boolean {
-		return this.clientId === undefined || task.clientId === this.clientId;
+		const id = this.resolveClientId();
+		return id === undefined || task.clientId === id;
 	}
 
 	private mine(): BgTaskSnapshot[] {
@@ -66,7 +71,7 @@ export class ClientJobs implements BackgroundJobsPort {
 	}
 
 	start(spec: JobRegistrySpec): JobSnapshotCompat {
-		return toJobSnapshot(this.registry.start(toJobSpec(spec, this.clientId)));
+		return toJobSnapshot(this.registry.start(toJobSpec(spec, this.resolveClientId())));
 	}
 
 	list(): JobSnapshotCompat[] {

@@ -157,6 +157,8 @@ export interface CoreBackgroundJobNotice {
 
 export interface CoreBackgroundSinks {
 	clientId: string;
+	/** 实时读取当前客户端 id（孤儿运行时过户后会变成新 id）。 */
+	getClientId?(): string;
 	emit(msg: ServerMessage): void;
 	flushSnapshot(): void;
 	isDisposed(): boolean;
@@ -479,6 +481,7 @@ export function createHostFaces(deps: HostFaceDeps): HostFaces {
 	};
 	const background = deps.background?.({
 		clientId,
+		getClientId: () => runtime.clientId,
 		emit: (msg) => transport.send(msg),
 		flushSnapshot: () => runtime.publisher.request(),
 		isDisposed: () => deps.isDisposed(),

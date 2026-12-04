@@ -17,6 +17,8 @@ export interface BgJobNotice {
 	text: string;
 	/** 载荷：`{ job }`，与工具回执的 `details.job` 同形。 */
 	details: { job: BgJobRow };
+	/** 是否触发 AI 回合（终态完成通知为 true：空闲起新一轮，运行中插队 steer）。 */
+	triggerTurn?: boolean;
 }
 
 /** 收场原因 → 人话（`killed` 只来自用户停止；超时 / 看门狗 / 起不来算失败）。 */
@@ -37,6 +39,7 @@ export function jobExitNotice(job: BgJobRowInput, tail?: string): BgJobNotice {
 		customType: BG_TASK_NOTIFICATION_TYPE,
 		text: `${head}${body}`,
 		details: { job: bgJobRow(job) },
+		triggerTurn: true,
 	};
 }
 

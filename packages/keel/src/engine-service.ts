@@ -88,7 +88,7 @@ export interface DispatchSession {
 	 */
 	noteStructured?(
 		conversationId: string,
-		message: { customType: string; text: string; details?: unknown },
+		message: { customType: string; text: string; details?: unknown; triggerTurn?: boolean },
 	): Promise<void>;
 	newChat(
 		preset?: string,

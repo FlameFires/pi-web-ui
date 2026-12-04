@@ -584,4 +584,54 @@ describe("app · 结构化旁述（noteConversation 带 structured）", () => {
 			/cannot append custom messages/,
 		);
 	});
+
+	it("triggerTurn: true 且对话空闲时：走 TurnRunner 管理回合相位并以 triggerTurn: true 发送", async () => {
+		let phaseDuringCall: string | undefined;
+		const runtime = runtimeWithSession({
+			sendCustomMessage: vi.fn(async () => {
+				phaseDuringCall = runtime.registry.get("c1")?.phase;
+			}),
+		});
+
+		await runtime.noteConversation("c1", "job a1 completed", {
+			customType: "background-task-notification",
+			details: { job: { id: "a1", status: "completed" } },
+			triggerTurn: true,
+		});
+
+		expect(phaseDuringCall).toBe("running");
+		expect(runtime.registry.get("c1")?.phase).toBe("idle");
+	});
+
+	it("triggerTurn: true 且对话正在运行时：直接走 sendCustomMessage(triggerTurn: true) 插队", async () => {
+		const sendCustomMessage = vi.fn(async (_msg: unknown, _opts?: unknown) => {});
+		const runtime = runtimeWithSession({ sendCustomMessage });
+		runtime.registry.get("c1")?.beginTurn(10);
+
+		await runtime.noteConversation("c1", "job a1 completed", {
+			customType: "background-task-notification",
+			details: { job: { id: "a1", status: "completed" } },
+			triggerTurn: true,
+		});
+
+		expect(sendCustomMessage).toHaveBeenCalledTimes(1);
+		expect(sendCustomMessage.mock.calls[0]?.[1]).toEqual({ triggerTurn: true });
+		expect(runtime.registry.get("c1")?.phase).toBe("running");
+	});
+
+	it("triggerTurn: true 且压缩门关闭时：降级为 triggerTurn: false 落盘不报错", async () => {
+		const sendCustomMessage = vi.fn(async (_msg: unknown, _opts?: unknown) => {});
+		const runtime = runtimeWithSession({ sendCustomMessage });
+		const conv = runtime.registry.get("c1")!;
+		conv.setCompaction({ reason: "auto", startedAt: 10 });
+
+		await runtime.noteConversation("c1", "job a1 completed", {
+			customType: "background-task-notification",
+			details: { job: { id: "a1", status: "completed" } },
+			triggerTurn: true,
+		});
+
+		expect(sendCustomMessage).toHaveBeenCalledTimes(1);
+		expect(sendCustomMessage.mock.calls[0]?.[1]).toEqual({ triggerTurn: false });
+	});
 });

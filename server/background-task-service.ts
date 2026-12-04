@@ -40,6 +40,8 @@ const SCRIPT_NAME_MAX = 80;
  */
 export class BackgroundTaskService {
 	private readonly views = new Map<string, ClientJobs>();
+	/** 孤儿运行时过户映射：`oldClientId -> newClientId`，避免过户前启动的任务终态找不到会话。 */
+	private readonly rebinds = new Map<string, string>();
 
 	constructor(
 		private readonly options: {
@@ -48,9 +50,33 @@ export class BackgroundTaskService {
 		},
 	) {}
 
+	/** 孤儿运行时过户给新 clientId 时迁移视图并记录映射，确保此前在跑的任务终态仍能回调到新会话。 */
+	rebindClient(oldId: string, newId: string): void {
+		if (!oldId || !newId || oldId === newId) return;
+		this.rebinds.set(oldId, newId);
+		const oldView = this.views.get(oldId);
+		if (oldView) {
+			this.views.delete(oldId);
+			if (!this.views.has(newId)) this.views.set(newId, oldView);
+		}
+	}
+
+	private resolveClientId(clientId: string): string {
+		let cur = clientId;
+		const seen = new Set<string>();
+		while (cur && !seen.has(cur)) {
+			seen.add(cur);
+			const next = this.rebinds.get(cur);
+			if (!next) break;
+			cur = next;
+		}
+		return cur;
+	}
+
 	/** 该客户端的任务视图（共享注册表 + `clientId` 过滤）。 */
-	registryFor(clientId: string): ClientJobs {
-		const existing = this.views.get(clientId);
+	registryFor(clientId: string, getClientId?: () => string): ClientJobs {
+		const resolved = this.resolveClientId(clientId);
+		const existing = this.views.get(resolved);
 		if (existing) return existing;
 		const registry = backgroundTaskHost(this.options.dataDir, {
 			onChange: () => this.refreshAll(),
@@ -62,8 +88,8 @@ export class BackgroundTaskService {
 				if (task.clientId) this.notifyProgress(task.clientId, { ...toJobSnapshot(task), tail });
 			},
 		});
-		const view = new ClientJobs(registry, clientId);
-		this.views.set(clientId, view);
+		const view = new ClientJobs(registry, getClientId ?? resolved);
+		this.views.set(resolved, view);
 		return view;
 	}
 
@@ -222,17 +248,21 @@ export class BackgroundTaskService {
 		const snapshot = jobs.get(id);
 		const origin = snapshot?.origin ?? session.activeConversationId?.();
 		if (!origin) return;
-		const notice = snapshot
-			? jobExitNotice({ ...snapshot, origin }, jobs.tail(id, 40) || undefined)
-			: jobExitNotice({
-					id,
-					command: id,
-					origin,
-					status: "killed",
-					reason: "killed",
-					endTime: Date.now(),
-					error: "Background job does not exist or has ended",
-				});
+		const notice: BgJobNotice = {
+			...(snapshot
+				? jobExitNotice({ ...snapshot, origin }, jobs.tail(id, 40) || undefined)
+				: jobExitNotice({
+						id,
+						command: id,
+						origin,
+						status: "killed",
+						reason: "killed",
+						endTime: Date.now(),
+						error: "Background job does not exist or has ended",
+					})),
+			// 仅补写转录让面板不再卡在 running，不唤醒 AI。
+			triggerTurn: false,
+		};
 		try {
 			await session.noteStructured(origin, notice);
 		} catch {}
@@ -244,22 +274,24 @@ export class BackgroundTaskService {
 	}
 
 	private refresh(clientId: string): void {
+		const targetId = this.resolveClientId(clientId);
 		try {
 			void this.options
-				.getSession(clientId)
+				.getSession(targetId)
 				?.listBgServers()
 				?.catch(() => {});
 		} catch {}
 	}
 
 	private notice(clientId: string, level: "info" | "warning" | "error", text: string, textEn: string): void {
-		this.options.getSession(clientId)?.emitNotice(level, text, textEn);
+		this.options.getSession(this.resolveClientId(clientId))?.emitNotice(level, text, textEn);
 	}
 
 	private notifyExit(clientId: string, job: JobSnapshotCompat): void {
+		const targetId = this.resolveClientId(clientId);
 		const reason = job.reason ?? "exit";
 		this.notice(
-			clientId,
+			targetId,
 			reason === "spawn-error" ? "error" : "info",
 			`后台任务 ${job.id} 已结束（${reason}，退出码 ${job.exitCode ?? "null"}）：${job.command}`,
 			`Background job ${job.id} finished (${reason}, exit=${job.exitCode ?? "null"}): ${job.command}`,
@@ -268,9 +300,10 @@ export class BackgroundTaskService {
 	}
 
 	private notifyProgress(clientId: string, job: JobSnapshotCompat): void {
+		const targetId = this.resolveClientId(clientId);
 		const elapsed = Math.max(1, Math.round((Date.now() - job.since) / 1000));
 		this.notice(
-			clientId,
+			targetId,
 			"info",
 			`后台任务 ${job.id} 已运行 ${elapsed} 秒：${job.command}`,
 			`Background job ${job.id} has been running for ${elapsed}s: ${job.command}`,
@@ -288,11 +321,16 @@ export class BackgroundTaskService {
 	private noteTranscript(job: JobSnapshotCompat, notice: BgJobNotice): void {
 		const origin = job.origin;
 		if (!origin) return;
-		const session = this.options.getSession(job.clientId ?? "");
+		const targetId = this.resolveClientId(job.clientId ?? "");
+		const session = this.options.getSession(targetId);
 		if (!session?.noteStructured) return;
 		try {
-			void session.noteStructured(origin, notice).catch(() => {});
-		} catch {}
+			void session.noteStructured(origin, notice).catch((err) => {
+				console.error("[bg-tasks] noteStructured failed:", err);
+			});
+		} catch (err) {
+			console.error("[bg-tasks] noteStructured threw:", err);
+		}
 	}
 }
 

@@ -24,6 +24,7 @@ export function adoptOrphanRuntime(deps: {
 	connectFrames: Map<string, () => void>;
 	clearOffline: (id: string) => void;
 	bindSender: (id: string, send: FrameSender) => void;
+	onClientAdopted?: (oldId: string, newId: string) => void;
 }): void {
 	const { orphan, clientId, send } = deps;
 	deps.runtimes.delete(orphan.oldId);
@@ -32,6 +33,7 @@ export function adoptOrphanRuntime(deps: {
 	moveMapKey(deps.approvalWaiters, orphan.oldId, clientId);
 	deps.runtimes.set(clientId, orphan.runtime);
 	orphan.runtime.updateClientId(clientId);
+	deps.onClientAdopted?.(orphan.oldId, clientId);
 	deps.bindSender(clientId, send);
 	moveMapKey(deps.connectFrames, orphan.oldId, clientId);
 	send({

@@ -439,7 +439,37 @@ export class ClientRuntime {
 		const sessions = this.options.sessions;
 		if (!sessions) throw new Error("core: session registry is not wired");
 		const opened = await sessions.ensure(conv);
-		if (structured) return await deliverStructuredNote(opened.session, text, structured);
+		if (structured) {
+			if (!structured.triggerTurn) return await deliverStructuredNote(opened.session, text, structured);
+			if (typeof opened.session.sendCustomMessage !== "function") {
+				throw new Error("core: this engine cannot append custom messages");
+			}
+			// 压缩期间只落盘不触发轮次，避免 SDK 拒收 `compaction is in progress`。
+			if (conv.compaction) {
+				return await deliverStructuredNote(opened.session, text, { ...structured, triggerTurn: false });
+			}
+			// 正在跑一轮时直接走 steer 插队；空闲态走 TurnRunner 统一管理回合相位与 streaming。
+			if (conv.phase === "running") {
+				return await deliverStructuredNote(opened.session, text, structured);
+			}
+			this.turnInFlight.add(conv.id);
+			this.pushConversations();
+			try {
+				await this.turns.startCustom(conv, () => deliverStructuredNote(opened.session, text, structured));
+			} catch (error) {
+				if (isCompactionRejection(error)) {
+					await deliverStructuredNote(opened.session, text, { ...structured, triggerTurn: false });
+				} else if (this.options.onTurnError) {
+					this.options.onTurnError(conv.id, error);
+				} else {
+					console.error("[core] structured turn failed:", error);
+				}
+			} finally {
+				this.turnInFlight.delete(conv.id);
+				flushConversationAndPeer(this, conv, this.options.findRuntime);
+			}
+			return;
+		}
 		if (conv.phase === "running") await this.turns.steer(conv, opened.session, text);
 		else await this.turns.start(conv, opened.session, text);
 	}

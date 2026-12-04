@@ -44,18 +44,19 @@ export interface TurnCapableSession {
 	 */
 	sendCustomMessage?(
 		message: { customType: string; content: unknown; display: boolean; details?: unknown },
-		options?: { triggerTurn?: boolean },
+		options?: { triggerTurn?: boolean; deliverAs?: "steer" | "followUp" | "nextTurn" },
 	): Promise<void>;
 	settingsManager?: SessionSettingsPort;
 }
 
 /**
  * **结构化旁述**的载荷：`customType` 决定前端把它读成哪一类，`details` 是给派生/展示的结构化事实
- * （不进模型上下文）。
+ * （不进模型上下文）。`triggerTurn: true` 时在空闲态自动开新一轮、在流式态插队（steer）发给 AI。
  */
 export interface NoteStructured {
 	customType: string;
 	details?: unknown;
+	triggerTurn?: boolean;
 }
 
 export interface TurnStartOptions {

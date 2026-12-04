@@ -18,7 +18,7 @@ export type { NoteStructured };
 interface CustomMessageCapable {
 	sendCustomMessage?(
 		message: { customType: string; content: unknown; display: boolean; details?: unknown },
-		options?: { triggerTurn?: boolean },
+		options?: { triggerTurn?: boolean; deliverAs?: "steer" | "followUp" | "nextTurn" },
 	): Promise<void>;
 }
 
@@ -37,7 +37,7 @@ export async function deliverStructuredNote(
 			display: true,
 			...(structured.details === undefined ? {} : { details: structured.details }),
 		},
-		// 旁述不改相位、不起新一轮；流式中追加会推到本轮末，不插在工具调用中间。
-		{ triggerTurn: false },
+		// 默认旁述不改相位、不起新一轮；`triggerTurn: true` 时空闲起新一轮、流式中插队 steer。
+		{ triggerTurn: structured.triggerTurn === true },
 	);
 }

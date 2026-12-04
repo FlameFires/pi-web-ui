@@ -134,12 +134,17 @@ describe("后台任务状态送进转录（noteStructured）", () => {
 			customType: "background-task-notification",
 			text: "[Background job j1 exited with code 0]",
 			details: { job: { id: "j1", status: "completed" } },
+			triggerTurn: true,
 		});
 		expect(seen).toEqual([
 			[
 				"conv-9",
 				"[Background job j1 exited with code 0]",
-				{ customType: "background-task-notification", details: { job: { id: "j1", status: "completed" } } },
+				{
+					customType: "background-task-notification",
+					details: { job: { id: "j1", status: "completed" } },
+					triggerTurn: true,
+				},
 			],
 		]);
 	});

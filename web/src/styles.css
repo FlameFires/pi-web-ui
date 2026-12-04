@@ -6577,55 +6577,75 @@
 	margin-top: 6px;
 }
 
-/* 后台任务完成通知卡（`pi-background-tasks` 的 customType）—— 把插件给模型看的 XML 正文
-   换成结构化通知：任务名 + 状态 + 输出文件；展开才看 summary/guidance 原文。 */
+/* 后台任务完成通知卡（终端回执样式，`background-task-notification`）—— 顶部微缩元数据栏 +
+   主体命令与可点击预览的输出路径；展开才看 summary/guidance 原文。 */
 .bgn {
 	display: flex;
 	flex-direction: column;
-	gap: 6px;
 	min-width: 0;
 	max-width: 100%;
 	margin-top: 8px;
-	padding: 8px 10px;
 	border: 1px solid var(--border-soft);
-	border-radius: 8px;
+	border-radius: 9px;
 	background: var(--chip-bg, var(--code-bg));
+	overflow: hidden;
 }
-.bgn-head {
+.bgn-bar {
 	display: flex;
 	align-items: center;
+	justify-content: space-between;
 	gap: 8px;
 	min-width: 0;
 	max-width: 100%;
+	padding: 6px 10px;
+	border-bottom: 1px solid var(--border-soft);
+	background: color-mix(in srgb, var(--text) 2.5%, transparent);
 }
-.bgn-toggle {
+.bgn-bar-left {
 	display: flex;
 	align-items: center;
-	gap: 6px;
+	gap: 7px;
 	flex: 1 1 auto;
 	min-width: 0;
-	padding: 0;
+}
+.bgn-actions {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	flex: none;
+}
+.bgn-toggle,
+.bgn-action-btn,
+.bgn-copy {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	padding: 3px 5px;
 	background: transparent;
-	border: 0;
-	color: var(--text);
-	font-size: 12.5px;
-	text-align: left;
+	border: 1px solid transparent;
+	border-radius: 5px;
+	color: var(--text-dim);
 	cursor: pointer;
 }
-.bgn-toggle:disabled {
-	cursor: default;
+.bgn-toggle:hover,
+.bgn-action-btn:hover,
+.bgn-copy:hover {
+	color: var(--text);
+	background: color-mix(in srgb, var(--text) 6%, transparent);
+	border-color: var(--border-soft);
 }
 .bgn-caret {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	flex: none;
 	width: 12px;
-	color: var(--text-dim);
 }
 .bgn-name {
 	min-width: 0;
+	font-size: 12px;
 	font-weight: 600;
+	color: var(--text);
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -6636,30 +6656,44 @@
 	font-size: 11px;
 	color: var(--text-faint);
 }
-.bgn-status {
+.bgn-duration {
 	flex: none;
-	padding: 0 6px;
+	font-family: var(--mono);
+	font-size: 11px;
+	color: var(--text-dim);
+}
+.bgn-status {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	flex: none;
+	padding: 1px 7px;
 	border: 1px solid var(--border-soft);
 	border-radius: 999px;
 	font-size: 11px;
-	line-height: 1.6;
+	font-weight: 500;
+	line-height: 1.5;
 	color: var(--text-dim);
 }
 .bgn-status.running {
 	color: var(--accent);
-	border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+	background: color-mix(in srgb, var(--accent) 12%, transparent);
+	border-color: color-mix(in srgb, var(--accent) 32%, transparent);
 }
 .bgn-status.completed {
 	color: var(--green);
-	border-color: color-mix(in srgb, var(--green) 35%, transparent);
+	background: color-mix(in srgb, var(--green) 12%, transparent);
+	border-color: color-mix(in srgb, var(--green) 32%, transparent);
 }
 .bgn-status.failed {
 	color: var(--red-text, var(--red));
-	border-color: color-mix(in srgb, var(--red, #ef4444) 35%, transparent);
+	background: color-mix(in srgb, var(--red, #ef4444) 12%, transparent);
+	border-color: color-mix(in srgb, var(--red, #ef4444) 32%, transparent);
 }
 .bgn-status.killed {
 	color: var(--amber-text, var(--amber));
-	border-color: color-mix(in srgb, var(--amber, #f59e0b) 35%, transparent);
+	background: color-mix(in srgb, var(--amber, #f59e0b) 12%, transparent);
+	border-color: color-mix(in srgb, var(--amber, #f59e0b) 32%, transparent);
 }
 .bgn-exit {
 	flex: none;
@@ -6667,26 +6701,22 @@
 	font-size: 11px;
 	color: var(--red-text, var(--red));
 }
-.bgn-copy {
-	display: inline-flex;
-	align-items: center;
-	flex: none;
-	padding: 0 2px;
-	background: transparent;
-	border: 0;
-	color: var(--text-dim);
-	cursor: pointer;
-}
-.bgn-copy:hover {
-	color: var(--text);
+.bgn-body {
+	display: flex;
+	flex-direction: column;
+	gap: 5px;
+	min-width: 0;
+	max-width: 100%;
+	padding: 8px 10px;
 }
 .bgn-command {
 	display: flex;
+	align-items: baseline;
 	gap: 6px;
 	min-width: 0;
 	max-width: 100%;
 	font-family: var(--mono);
-	font-size: 11.5px;
+	font-size: 12px;
 	color: var(--text-dim);
 }
 .bgn-command code {
@@ -6697,7 +6727,17 @@
 }
 .bgn-prompt {
 	flex: none;
+	font-weight: 600;
 	color: var(--text-faint);
+}
+.bgn-completed .bgn-prompt {
+	color: var(--green);
+}
+.bgn-failed .bgn-prompt {
+	color: var(--red-text, var(--red));
+}
+.bgn-killed .bgn-prompt {
+	color: var(--amber-text, var(--amber));
 }
 .bgn-output {
 	min-width: 0;
@@ -6714,8 +6754,9 @@
 	font-family: var(--mono);
 	font-size: 11px;
 	color: var(--text-faint);
-	overflow-wrap: anywhere;
-	word-break: break-word;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
 	cursor: pointer;
 }
 .bgn-path:hover {
@@ -6736,8 +6777,9 @@
 	display: flex;
 	flex-direction: column;
 	gap: 4px;
-	padding-top: 6px;
+	padding: 7px 10px;
 	border-top: 1px dashed var(--border-soft);
+	background: var(--code-bg);
 }
 .bgn-detail-row {
 	display: flex;
