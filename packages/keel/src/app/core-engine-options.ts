@@ -117,4 +117,6 @@ export interface TurnMarkerPort {
 	 * 快照每次整体替换客户端 state，所以这项必须**每次出帧都带上**，否则按钮亮一帧就消失。
 	 */
 	actionsOf?(conversationId: string): import("../protocol.js").UiActionSuggestion[] | null;
+	/** 客户端运行时销毁时调用，供宿主清理客户端级状态（如 `markerServices` 表项）。 */
+	dispose?(): void;
 }

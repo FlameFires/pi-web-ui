@@ -2172,8 +2172,7 @@ function ensureEngine(engine: EngineId): EngineService {
 			emit: sinks.emit,
 			isDisposed: sinks.isDisposed,
 			getActiveConversationId: () => piServiceInstance?.get(clientId)?.activeConversationId?.() ?? "",
-			// action/suggest 的 overlay 要读状态快照：pi→keel 路径还没有这一层，传 undefined
-			// （`markers/store.ts` 对此是允许的），并用下面 capabilities 声明「别教也别执行」。
+			// `action` / `suggest` 已通过 `client-assembly` 的 `viewOf` 投影进快照（无需会话状态管理器的 overlay）。
 			getSessionManager: () => undefined,
 			renameConversation: (conversationId, title) => {
 				const engine = piServiceInstance?.get(clientId);
@@ -2233,6 +2232,9 @@ function ensureEngine(engine: EngineId): EngineService {
 						void service.handleAssistantText(conversationId, text);
 					},
 					actionsOf: (conversationId) => service.getActionSuggestions(conversationId) ?? null,
+					dispose: () => {
+						markerServices.delete(sinks.clientId);
+					},
 				};
 			},
 			slashCommands: (sinks) => createCoreSlashCommands(sinks),

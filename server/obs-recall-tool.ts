@@ -11,7 +11,7 @@
  * 这份实现只做三件事：**定位对象文件 → 按 UTF-8 边界切片 → 告诉调用方下一段从哪读**。
  * 不重跑原命令、不缓存内容、不改任何文件。
  */
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { closeSync, fstatSync, openSync, readdirSync, readSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { Type } from "typebox";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
@@ -43,17 +43,16 @@ export function objectsDirOfSessionFile(sessionFile: string): string | undefined
  * 另一个会话的历史，`id` 是内容哈希级别的唯一键，多处命中取最新）。
  */
 export function findObservationObject(host: ObsRecallHost, id: string): string | undefined {
-	const candidates: string[] = [];
 	const current = host.sessionFile?.();
 	if (current) {
 		const dir = objectsDirOfSessionFile(current);
-		if (dir) candidates.push(join(dir, `${id}.txt`));
-	}
-	for (const dir of candidates) {
-		try {
-			if (statSync(dir).isFile()) return dir;
-		} catch {
-			// 本会话没有，继续走兜底扫描。
+		if (dir) {
+			const candidate = join(dir, `${id}.txt`);
+			try {
+				if (statSync(candidate).isFile()) return candidate;
+			} catch {
+				// 本会话没有，继续走兜底扫描。
+			}
 		}
 	}
 	let projects: string[] = [];
@@ -137,25 +136,42 @@ export function makeObsRecallTool(host: ObsRecallHost): ToolDefinition {
 					`obs_recall: no packed object "${id}" under ${host.sessionsDir} — the output may have expired or been cleaned up`,
 				);
 			}
-			const buffer = readFileSync(path);
 			const offset = Number.isFinite(p.offset) ? Math.max(0, Math.trunc(Number(p.offset))) : 0;
 			const limit = Number.isFinite(p.limit)
 				? Math.max(1, Math.min(MAX_LIMIT, Math.trunc(Number(p.limit))))
 				: DEFAULT_LIMIT;
-			if (offset >= buffer.length) {
-				return {
-					content: [
-						{ type: "text", text: `(end of object: total ${buffer.length} bytes, offset ${offset} is past it)` },
-					],
-					details: { id, total_bytes: buffer.length, next_offset: null, has_more: false },
-				} as never;
+			let totalBytes = 0;
+			let chunk: Buffer;
+			const fd = openSync(path, "r");
+			try {
+				totalBytes = fstatSync(fd).size;
+				if (offset >= totalBytes) {
+					return {
+						content: [
+							{ type: "text", text: `(end of object: total ${totalBytes} bytes, offset ${offset} is past it)` },
+						],
+						details: { id, total_bytes: totalBytes, next_offset: null, has_more: false },
+					} as never;
+				}
+				const toRead = Math.min(limit, totalBytes - offset);
+				chunk = Buffer.allocUnsafe(toRead);
+				let bytesRead = 0;
+				while (bytesRead < toRead) {
+					const n = readSync(fd, chunk, bytesRead, toRead - bytesRead, offset + bytesRead);
+					if (n <= 0) break;
+					bytesRead += n;
+				}
+				if (bytesRead < toRead) chunk = chunk.subarray(0, bytesRead);
+			} finally {
+				closeSync(fd);
 			}
-			const { text, end } = sliceUtf8(buffer, offset, limit);
-			const hasMore = end < buffer.length;
-			const header = `[obs_recall ${id} · bytes ${offset}-${end}/${buffer.length}${hasMore ? ` · next_offset ${end}` : " · end"}]`;
+			const { text, end: relEnd } = sliceUtf8(chunk, 0, limit);
+			const end = offset + relEnd;
+			const hasMore = end < totalBytes;
+			const header = `[obs_recall ${id} · bytes ${offset}-${end}/${totalBytes}${hasMore ? ` · next_offset ${end}` : " · end"}]`;
 			return {
 				content: [{ type: "text", text: `${header}\n${text}` }],
-				details: { id, offset, next_offset: hasMore ? end : null, total_bytes: buffer.length, has_more: hasMore },
+				details: { id, offset, next_offset: hasMore ? end : null, total_bytes: totalBytes, has_more: hasMore },
 			} as never;
 		},
 	} as unknown as ToolDefinition;

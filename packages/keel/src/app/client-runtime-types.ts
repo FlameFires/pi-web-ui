@@ -94,6 +94,8 @@ export interface ClientRuntimeOptions extends GoalHostPorts {
 	sessions?: SessionRegistry;
 	turnEvents?: TurnRunnerDeps["events"];
 	onTurnError?: (conversationId: ConversationId, error: unknown) => void;
+	/** 运行时销毁时的统一收口回调（如释放客户端级宿主端口）。 */
+	onDispose?: () => void;
 	/** 模型/供应商管理面（宿主实现）；缺省 = 该能力未接，相关 handler 抛 `CoreEngineNotReadyError`。 */
 	modelAdmin?: ModelAdminPort;
 	/** 设置帧/预设/审批规则库面（宿主实现）：用 thunk 才不会与运行时的帧出口成环。 */

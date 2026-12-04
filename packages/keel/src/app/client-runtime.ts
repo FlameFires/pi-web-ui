@@ -455,6 +455,7 @@ export class ClientRuntime {
 		this.options.plugins?.()?.dispose?.();
 		// UI 桥的挂起表（页面 / 手机 / dialog / overlay）：断开时全部结算，不留永不 settle 的 Promise。
 		this.assembly?.dispose();
+		this.options.onDispose?.();
 		this.options.sessions?.closeAll();
 		for (const conv of this.registry.list()) {
 			if (conv.acceptsTurns) conv.retire();

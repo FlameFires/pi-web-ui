@@ -231,6 +231,7 @@ export function assembleClient(ctx: ClientAssemblyContext): {
 	runtime = new ClientRuntime({
 		clientId,
 		cwd,
+		onDispose: () => markerPort?.dispose?.(),
 		workspaceRoots: cwd ? stateStore.getWorkspaceRoots(clientId, cwd) : [],
 		clock: systemClock,
 		transport,
@@ -344,33 +345,36 @@ export function assembleClient(ctx: ClientAssemblyContext): {
 		findSessionOwner: (target) => ctx.findSessionOwner?.(target, runtime.clientId),
 		...(ctx.takeOverElsewhere ? { takeOverElsewhere: (owner) => ctx.takeOverElsewhere!(clientId, owner) } : {}),
 		checkParallelWork: (conv) => ctx.checkParallelWork?.(runtime.clientId, conv),
-		viewOf: (conv) => ({
-			...conversationViewFromSession(conv, sessions.get(conv.id)?.session),
-			// `[[action:suggest:…]]` 的产物：与正文同源，每次出帧都要带上（快照整体替换 state）。
-			...(markerPort?.actionsOf?.(conv.id)?.length ? { actionSuggestions: markerPort.actionsOf!(conv.id) } : {}),
-			planMode: chatModes.planModeOf(conv.id),
-			delegateMode: chatModes.delegateModeOf(conv.id),
-			delegateConvId: chatModes.delegateConvIdOf(conv.id),
-			...conversationPresetViewOf({
-				conversationId: conv.id,
-				queued: conv.queues.total(),
-				session: sessions.get(conv.id)?.session,
-				settings: stateStore.getSettingsSnapshot(runtime.clientId),
-				presets,
-				chatModes,
-				lang: ctx.langOf(runtime.clientId),
-			}),
-			pendingApprovals: approvalWaiter.pendingForSnapshot(conv.id),
-			pendingQuestion: askWaiter.pendingForSnapshot(conv.id)[0]
-				? {
-						id: askWaiter.pendingForSnapshot(conv.id)[0].id,
-						questions: askWaiter.pendingForSnapshot(conv.id)[0].questions,
-						conversationId: conv.id,
-						conversationTitle: conv.meta.title,
-					}
-				: null,
-			bot: conv.meta.botId ? { id: conv.meta.botId, name: conv.meta.botName ?? conv.meta.botId } : null,
-		}),
+		viewOf: (conv) => {
+			const actionSuggestions = markerPort?.actionsOf?.(conv.id);
+			return {
+				...conversationViewFromSession(conv, sessions.get(conv.id)?.session),
+				// `[[action:suggest:…]]` 的产物：与正文同源，每次出帧都要带上（快照整体替换 state）。
+				...(actionSuggestions?.length ? { actionSuggestions } : {}),
+				planMode: chatModes.planModeOf(conv.id),
+				delegateMode: chatModes.delegateModeOf(conv.id),
+				delegateConvId: chatModes.delegateConvIdOf(conv.id),
+				...conversationPresetViewOf({
+					conversationId: conv.id,
+					queued: conv.queues.total(),
+					session: sessions.get(conv.id)?.session,
+					settings: stateStore.getSettingsSnapshot(runtime.clientId),
+					presets,
+					chatModes,
+					lang: ctx.langOf(runtime.clientId),
+				}),
+				pendingApprovals: approvalWaiter.pendingForSnapshot(conv.id),
+				pendingQuestion: askWaiter.pendingForSnapshot(conv.id)[0]
+					? {
+							id: askWaiter.pendingForSnapshot(conv.id)[0].id,
+							questions: askWaiter.pendingForSnapshot(conv.id)[0].questions,
+							conversationId: conv.id,
+							conversationTitle: conv.meta.title,
+						}
+					: null,
+				bot: conv.meta.botId ? { id: conv.meta.botId, name: conv.meta.botName ?? conv.meta.botId } : null,
+			};
+		},
 		env: () => ({
 			settingsVersion: stateStore.getSettingsVersion(),
 			piConfigured: faces.uiBridge?.probe().piConfigured ?? false,
