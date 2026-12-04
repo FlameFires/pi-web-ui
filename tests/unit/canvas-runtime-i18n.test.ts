@@ -59,7 +59,7 @@ describe("Canvas runtime message metadata", () => {
 	afterEach(() => {
 		runtime.stopAll("runtime");
 		vi.restoreAllMocks();
-		rmSync(dir, { recursive: true, force: true });
+		rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 	});
 
 	it.each([

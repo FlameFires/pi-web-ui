@@ -1,4 +1,5 @@
-import { existsSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import type { SessionManager } from "@earendil-works/pi-coding-agent";
 import { basename, isAbsolute, posix, relative, resolve, sep } from "node:path";
 import type { NativeCliConfig, PromptAttachment, ServerMessage } from "./protocol.js";
@@ -48,6 +49,7 @@ export function persistNativeCliConfig(manager: SessionManager, config: NativeCl
 	manager.appendSessionInfo(title);
 	const path = manager.getSessionFile();
 	if (manager.isPersisted() && path && !existsSync(path)) {
+		mkdirSync(dirname(path), { recursive: true });
 		writeFileSync(
 			path,
 			[manager.getHeader(), ...manager.getEntries()].map((entry) => JSON.stringify(entry)).join("\n") + "\n",

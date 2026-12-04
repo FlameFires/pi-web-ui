@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 
 describe("Force-Reset Session Hijack Prevention & Ephemeral Capacity (#335)", () => {
@@ -11,6 +11,7 @@ describe("Force-Reset Session Hijack Prevention & Ephemeral Capacity (#335)", ()
 			const histSm = SessionManager.create(tempCwd);
 			const histFile = histSm.getSessionFile();
 			if (histFile) {
+				mkdirSync(dirname(histFile), { recursive: true });
 				writeFileSync(histFile, JSON.stringify({ type: "session", id: "old-session" }) + "\n");
 			}
 

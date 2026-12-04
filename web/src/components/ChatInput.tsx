@@ -1,7 +1,15 @@
 import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { FiList, FiSquare, FiPaperclip, FiArrowUp, FiBookOpen, FiMic, FiCamera, FiTarget } from "react-icons/fi";
-import type { FileSearchResult, GoalStatus, ModelInfo, ProviderKeyInfo, ProviderStatus } from "../types";
-import type { SlashCommandInfo, UiMessage, UiState } from "../types";
+import type {
+	FileSearchResult,
+	GoalStatus,
+	ModelInfo,
+	ProviderKeyInfo,
+	ProviderStatus,
+	SlashCommandInfo,
+	UiMessage,
+	UiState,
+} from "../types";
 import { isZhLocale, useT, useI18n } from "../i18n";
 import { appSend, useAppField, useEngineCapabilities } from "../app-globals";
 import {
@@ -11,7 +19,7 @@ import {
 	type TemplateFillChoice,
 } from "../composer-draft";
 import { HostIcon } from "../host-icon";
-import { ENGINE_CATALOG } from "../../../packages/keel/src/engine-catalog";
+import { SlashHelpModal } from "./SlashHelpModal";
 import {
 	registerDraftSink,
 	registerFocusSink,
@@ -37,7 +45,6 @@ import { resolveProjectDisplayName } from "../title-settings";
 import { copyTextToClipboard } from "../use-copy-feedback";
 import { useImeCompositionGuard } from "../use-ime-composition-guard";
 import { groupByAlign } from "../ui-slots";
-
 import { ModelThinking } from "./ModelThinking";
 import { SystemScreenshotButton } from "./SystemScreenshotButton";
 import { UiEntryMenuAnchor } from "../ui-entry-menu";
@@ -250,9 +257,6 @@ export const ChatInput = memo(function ChatInput({
 	const cwd = useAppField("cwd");
 	const projects = useAppField("projects");
 	const engine = useAppField("engine");
-	const engineDisplayName = engine
-		? (ENGINE_CATALOG[engine as keyof typeof ENGINE_CATALOG]?.name ?? engine.toUpperCase())
-		: "";
 	const idleProjectName = resolveProjectDisplayName(cwd || "", projects) || "pi";
 	const { openPicker, templates } = useTemplates();
 	const commandTemplates = availableTemplateCommands(templates, slashCommands);
@@ -1219,39 +1223,15 @@ export const ChatInput = memo(function ChatInput({
 				</div>
 			)}
 			{showHelp && (
-				<div className="modal-backdrop" onClick={() => setShowHelp(false)}>
-					<div
-						className="slash-help"
-						style={helpWidth ? { width: helpWidth } : undefined}
-						onClick={(e) => e.stopPropagation()}
-					>
-						<div className="slash-help-head">
-							<span>
-								<HostIcon name="zap" />{" "}
-								{engineDisplayName ? `${engineDisplayName} ${t("slashCommands")}` : t("slashHelpTitle")}
-							</span>
-							<button type="button" className="btn" onClick={() => setShowHelp(false)}>
-								{t("close")}
-							</button>
-						</div>
-						<div className="slash-help-body">
-							{allSlashCommands.length === 0 ? (
-								<div className="slash-help-empty">{t("slashLoading")}</div>
-							) : (
-								allSlashCommands.map((c) => (
-									<div className="slash-help-row" key={c.name}>
-										<span className="slash-help-cmd">/{c.name}</span>
-										<span className={`slash-source ${c.source}`}>{SOURCE_LABEL[c.source]}</span>
-										<span className="slash-help-desc">
-											{slashDesc(c)}
-											{c.argumentHint && <span className="slash-hint">{slashHint(c)}</span>}
-										</span>
-									</div>
-								))
-							)}
-						</div>
-					</div>
-				</div>
+				<SlashHelpModal
+					engine={engine}
+					helpWidth={helpWidth}
+					commands={allSlashCommands}
+					sourceLabel={SOURCE_LABEL}
+					slashDesc={slashDesc}
+					slashHint={slashHint}
+					onClose={() => setShowHelp(false)}
+				/>
 			)}
 			{quickPhrasesEnabled && quickPhrases.length > 0 && (
 				<div className="quick-row" aria-label={t("quickPhrases")} ref={quickRowRef}>

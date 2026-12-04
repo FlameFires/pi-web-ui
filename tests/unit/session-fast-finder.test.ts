@@ -114,6 +114,7 @@ describe("findMostRecentSessionFileFast", () => {
 			await utimes(legacyFile, new Date(1_000), new Date(1_000));
 
 			const projectDir = SessionManager.create(workdir).getSessionDir();
+			await mkdir(projectDir, { recursive: true });
 			const newFile = join(projectDir, "new.jsonl");
 			await writeFile(newFile, JSON.stringify({ type: "session", id: "s-new", cwd: workdir }) + "\n", "utf8");
 			await utimes(newFile, new Date(10_000), new Date(10_000));
